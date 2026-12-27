@@ -694,15 +694,20 @@ namespace Ink_Canvas
             Settings.Canvas.InkStyle = isOn ? 3 : 2;
             SyncPenStyleToggleUi();
 
-            if (inkCanvas != null)
-            {
-                inkCanvas.DefaultDrawingAttributes.IgnorePressure =
-                    Settings.Canvas.DisablePressure
-                    || (Settings.Canvas.PointerBrushTipMode == 1 && Settings.Canvas.PenPressureWidthMode == 2);
-            }
-
+            SyncDrawingAttributesIgnorePressure();
             EnsureRealtimeStylusPipelineBinding();
+            UpdateWinRTInkStyle();
             SaveSettingsToFile();
+        }
+
+        internal void SyncDrawingAttributesIgnorePressure()
+        {
+            if (inkCanvas == null || Settings?.Canvas == null) return;
+            inkCanvas.DefaultDrawingAttributes.IgnorePressure =
+                penType == 1
+                || penType == 2
+                || Settings.Canvas.DisablePressure
+                || (Settings.Canvas.PointerBrushTipMode == 1 && Settings.Canvas.PenPressureWidthMode == 2);
         }
 
 
@@ -804,6 +809,15 @@ namespace Ink_Canvas
 
         private void LaserPenFadeTimeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
+            if (isLoaded && !_isUpdatingSliders && sender is Slider source)
+            {
+                _isUpdatingSliders = true;
+                if (source == BoardLaserPenFadeTimeSlider && LaserPenFadeTimeSlider != null)
+                    LaserPenFadeTimeSlider.Value = source.Value;
+                else if (source == LaserPenFadeTimeSlider && BoardLaserPenFadeTimeSlider != null)
+                    BoardLaserPenFadeTimeSlider.Value = source.Value;
+                _isUpdatingSliders = false;
+            }
             UpdateSliderText(LaserPenFadeTimeSlider, LaserPenFadeTimeText, "{0:0}s");
             UpdateSliderText(BoardLaserPenFadeTimeSlider, BoardLaserPenFadeTimeText, "{0:0}s");
             if (!isLoaded) return;
@@ -818,6 +832,15 @@ namespace Ink_Canvas
 
         private void LaserPenFadeSpeedSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
+            if (isLoaded && !_isUpdatingSliders && sender is Slider source)
+            {
+                _isUpdatingSliders = true;
+                if (source == BoardLaserPenFadeSpeedSlider && LaserPenFadeSpeedSlider != null)
+                    LaserPenFadeSpeedSlider.Value = source.Value;
+                else if (source == LaserPenFadeSpeedSlider && BoardLaserPenFadeSpeedSlider != null)
+                    BoardLaserPenFadeSpeedSlider.Value = source.Value;
+                _isUpdatingSliders = false;
+            }
             UpdateSliderText(LaserPenFadeSpeedSlider, LaserPenFadeSpeedText, "{0:0.0}x");
             UpdateSliderText(BoardLaserPenFadeSpeedSlider, BoardLaserPenFadeSpeedText, "{0:0.0}x");
             if (!isLoaded) return;
@@ -1297,6 +1320,10 @@ namespace Ink_Canvas
             Settings.Canvas.IsShowCursor = false;
             Settings.Canvas.MouseCursorType = 0;
             Settings.Canvas.CustomMouseCursorPath = "";
+            Settings.Canvas.StylusCursorType = 0;
+            Settings.Canvas.CustomStylusCursorPath = "";
+            Settings.Canvas.TouchCursorType = 0;
+            Settings.Canvas.CustomTouchCursorPath = "";
             Settings.Canvas.PenCursorType = 0;
             Settings.Canvas.CustomPenCursorPath = "";
             Settings.CursorSettingsMigrated = true;

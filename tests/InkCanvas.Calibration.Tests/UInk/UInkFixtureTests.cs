@@ -277,11 +277,13 @@ namespace InkCanvas.Calibration.Tests.UInk
         private static void InkeysEraseClear(UInkChecks c, string path)
         {
             var result = Read(c, path, "000a", Annotation, 1, saveAs: true);
-            var p = Page(c, result, "000a", 0, 1, 0, 1, 3, 3);
-            // INK-11、CLEAR-7：B 仍是连续两点，A、矩形与两条橡皮均不可见。
-            InkItem(c, p, 0, Red, 2, (200, 760, 8), (700, 760, 8));
-            InkItem(c, p, 1, Green, 2, (900, 300, 8), (1300, 300, 8));
-            InkItem(c, p, 2, 8141549, 2, (410, 720, 6), (490, 800, 6));
+            var p = Page(c, result, "000a", 0, 1, 0, 1, 4, 4);
+            // INK-11、CLEAR-7：Clear 之前的 A/矩形/首条橡皮不可见；Clear 之后的第二条橡皮按对象流顺序截断红线 B
+            // 为左右两段（200..426 与 474..700），绿线与橡皮之后新画的蓝紫线保持完整。
+            InkItem(c, p, 0, Red, 2, (200, 760, 8), (426, 760, 8), ordinal: 0);
+            InkItem(c, p, 1, Red, 2, (474, 760, 8), (700, 760, 8), ordinal: 0);
+            InkItem(c, p, 2, Green, 2, (900, 300, 8), (1300, 300, 8), ordinal: 1);
+            InkItem(c, p, 3, 8141549, 2, (410, 720, 6), (490, 800, 6), ordinal: 3);
         }
 
         private static void CompatV10(UInkChecks c, string path)

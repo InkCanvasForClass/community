@@ -21,7 +21,12 @@ namespace Ink_Canvas
         private const int BoardWmMouseWheel = 0x020a;
         private const int BoardWmMouseHWheel = 0x020e;
         private static readonly TimeSpan BoardWheelGestureIdleDelay =
-            TimeSpan.FromMilliseconds(900);
+            TimeSpan.FromMilliseconds(950);
+
+        private TimeSpan GetBoardWheelGestureIdleDelay() =>
+            _gpuInkHost != null && _gpuInkHost.IsActive
+                ? _gpuInkHost.GetAdaptiveWheelGestureIdleDelay()
+                : BoardWheelGestureIdleDelay;
         private long _zoomDiagWheelSequence;
         private long _zoomDiagCurrentWheelSequence;
         private long _zoomDiagWheelBurstStartedTicks;
@@ -84,10 +89,37 @@ namespace Ink_Canvas
             {
                 if (ReferenceEquals(hit, inkCanvas) || ReferenceEquals(hit, eraserOverlayCanvas)
                     || ReferenceEquals(hit, RectangleSelectionInputLayer)
-                    || ReferenceEquals(hit, GridInkCanvasSelectionCover)) return true;
+                    || ReferenceEquals(hit, GridInkCanvasSelectionCover)
+                    || ReferenceEquals(hit, ImageSelectionOverlay)) return true;
                 hit = VisualTreeHelper.GetParent(hit);
             }
             return false;
+        }
+
+        private bool IsBoardCanvasChromeHit(DependencyObject hit)
+        {
+            if (hit == null) return true;
+            while (hit is Visual)
+            {
+                if (ReferenceEquals(hit, RectangleSelectionInputLayer)
+                    || ReferenceEquals(hit, EraserOverlayCanvas)
+                    || ReferenceEquals(hit, SelectedInkHighlightLayer)
+                    || ReferenceEquals(hit, StrokeErasePreviewLayer)
+                    || ReferenceEquals(hit, ImageSelectionOverlay))
+                    return true;
+                hit = VisualTreeHelper.GetParent(hit);
+            }
+            return false;
+        }
+
+        internal bool TryHandleForwardedChromeMouseWheel(int message, IntPtr wParam, IntPtr lParam, DependencyObject chromeHit)
+        {
+            if (!IsCanvasWheelNavigationAllowed
+                || (message != BoardWmMouseWheel && message != BoardWmMouseHWheel))
+                return false;
+            if (!IsBoardCanvasChromeHit(chromeHit))
+                return false;
+            return DispatchBoardMouseWheelMessage(message, wParam, lParam);
         }
 
         private static bool IsBoardWheelModifierKey(Key key) =>
@@ -98,6 +130,7 @@ namespace Ink_Canvas
 
         private void EndBoardTouchpadGestureFromEvent(string trigger)
         {
+            CommitSelectionWheelGesture();
             if (!_isBoardTouchpadGesture)
                 return;
             _zoomDiagEndTrigger = trigger;
@@ -124,6 +157,14 @@ namespace Ink_Canvas
                     250);
                 return IntPtr.Zero;
             }
+            handled = DispatchBoardMouseWheelMessage(message, wParam, lParam);
+            return IntPtr.Zero;
+        }
+
+        private bool DispatchBoardMouseWheelMessage(int message, IntPtr wParam, IntPtr lParam)
+        {
+            var packed = lParam.ToInt64();
+            var screenPoint = new Point(unchecked((short)packed), unchecked((short)(packed >> 16)));
             long keyState = wParam.ToInt64();
             int rawDelta = unchecked((short)(keyState >> 16));
             var decoded = DecodeBoardWheelMessage(message, wParam, Keyboard.Modifiers);
@@ -140,14 +181,14 @@ namespace Ink_Canvas
                 $"decodedDelta={decoded.Delta} horizontal={decoded.Horizontal} control={decoded.Control} " +
                 $"alt={decoded.Alt} shift={decoded.Shift} center={GpuInkZoomDiagnostics.Point(center)} " +
                 $"target={(_canvasGestureDeferredActive && _canvasGestureDeferredTarget != null ? "deferredParent" : "inkCanvas")}");
-            handled = HandleBoardTouchpadWheel(decoded.Delta,
+            bool handled = HandleBoardTouchpadWheel(decoded.Delta,
                 decoded.Horizontal, decoded.Control, decoded.Alt,
                 center);
             GpuInkZoomDiagnostics.Trace("board-wheel-output",
                 $"seq={sequence} handled={handled} boardGesture={_isBoardTouchpadGesture} " +
-                $"wheelGesture={_isBoardWheelGesture} " +
+                $"wheelGesture={_isBoardWheelGesture} selectionWheel={_isSelectionWheelGesture} " +
                 $"{_gpuInkHost?.DescribeZoomPreviewState() ?? "gpuHost=null"}");
-            return IntPtr.Zero;
+            return handled;
         }
 
         private static (int Delta, bool Horizontal, bool Control, bool Alt, bool Shift)
@@ -198,6 +239,9 @@ namespace Ink_Canvas
                     $"seq={sequence} reason={(delta == 0 ? "zero-delta" : "frozen-page")} delta={delta}");
                 return true;
             }
+            // 套索/框选选中墨迹时，鼠标滚轮仅控制选中墨迹，不再移动/缩放整个画布。
+            if (TryHandleSelectionWheel(delta, horizontal, control, alt, center))
+                return true;
             string mode = control ? "zoom" : alt ? "rotate" : horizontal ? "panH" : "panV";
             var matrix = Matrix.Identity;
             if (control)
@@ -236,10 +280,12 @@ namespace Ink_Canvas
             if (!_isBoardTouchpadGesture) _isBoardWheelGesture = false;
             if (_isBoardTouchpadGesture)
             {
+                TimeSpan idleDelay = GetBoardWheelGestureIdleDelay();
                 _boardTouchpadWheelTimer ??= new DispatcherTimer(DispatcherPriority.Background)
                 {
-                    Interval = BoardWheelGestureIdleDelay
+                    Interval = idleDelay
                 };
+                _boardTouchpadWheelTimer.Interval = idleDelay;
                 _boardTouchpadWheelTimer.Stop();
                 _boardTouchpadWheelTimer.Tick -= BoardTouchpadWheelCompleted;
                 _boardTouchpadWheelTimer.Tick += BoardTouchpadWheelCompleted;
@@ -303,6 +349,8 @@ namespace Ink_Canvas
                     $"deferredActive={_canvasGestureDeferredActive} gpuOnly={_canvasGestureDeferredGpuOnly} " +
                     $"{_gpuInkHost?.DescribeZoomPreviewState() ?? "gpuHost=null"}");
             }
+            if (TryHandleSelectionTouchpadDelta(canvasDelta))
+                return;
             _zoomDiagBoardApplySource = "native-touchpad";
             try
             {
@@ -430,6 +478,7 @@ namespace Ink_Canvas
             {
                 _canvasGestureStrokePoints = null;
                 _canvasGestureDrawingAttributes = null;
+                _canvasGestureGeometries = null;
                 _canvasGestureElementTransforms = null;
                 _canvasGestureCompactAffineHistory = false;
                 _canvasGestureCommittedAffine = null;

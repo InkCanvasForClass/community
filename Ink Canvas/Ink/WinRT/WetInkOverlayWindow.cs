@@ -68,7 +68,11 @@ namespace Ink_Canvas.Ink.WinRT
         private IDCompositionDevice _compositionDevice;
         private IDCompositionDevice3 _compositionDevice3;
         private IDCompositionTarget _compositionTarget;
+        private IDCompositionVisual _rootContainerVisual;
         private IDCompositionVisual _compositionVisual;
+        private IDCompositionEffectGroup _opacityEffectGroup;
+        private float _visualOpacity = 1.0f;
+        private bool _opacityApplied;
 
         /// <summary>
         /// UI-thread dispatcher captured at EnsureCreated time. Ink-thread callbacks use this
@@ -91,6 +95,45 @@ namespace Ink_Canvas.Ink.WinRT
         public IDCompositionDevice CompositionDevice => _compositionDevice;
 
         public IDCompositionDevice3 CompositionDevice3 => _compositionDevice3;
+
+        public float VisualOpacity => _visualOpacity;
+
+        /// <summary>
+        /// Sets the DirectComposition layer opacity applied to the wet-ink container visual.
+        /// WinRT InkPresenter ignores InkDrawingAttributes.Color.A (and DrawAsHighlighter uses
+        /// D2D darken/multiply blending that breaks over transparent WS_EX_NOREDIRECTIONBITMAP
+        /// overlays), so translucent tools such as highlighters render opaque inside the presenter
+        /// and composite through this DComp effect group to match D3D11 dry ink cleanly.
+        /// </summary>
+        public void SetVisualOpacity(float opacity)
+        {
+            var clamped = float.IsFinite(opacity) ? Math.Clamp(opacity, 0f, 1f) : 1f;
+            if (_opacityApplied && Math.Abs(clamped - _visualOpacity) < 0.002f)
+                return;
+
+            _visualOpacity = clamped;
+            if (_compositionDevice == null || _rootContainerVisual == null)
+                return;
+
+            ApplyVisualOpacityCore(clamped);
+            _compositionDevice.Commit().CheckError();
+        }
+
+        private void ApplyVisualOpacityCore(float clampedOpacity)
+        {
+            if (clampedOpacity >= 0.999f)
+            {
+                _rootContainerVisual.SetEffect(null).CheckError();
+            }
+            else
+            {
+                if (_opacityEffectGroup == null)
+                    _compositionDevice.CreateEffectGroup(out _opacityEffectGroup).CheckError();
+                _opacityEffectGroup.SetOpacity(clampedOpacity).CheckError();
+                _rootContainerVisual.SetEffect(_opacityEffectGroup).CheckError();
+            }
+            _opacityApplied = true;
+        }
 
         internal void InvokeOnUiThread(Action action)
         {
@@ -265,8 +308,14 @@ namespace Ink_Canvas.Ink.WinRT
             _compositionDevice3 = _compositionDevice.QueryInterface<IDCompositionDevice3>();
             _compositionDevice.CreateTargetForHwnd(_overlayHwnd, true, out _compositionTarget)
                 .CheckError();
+            _compositionDevice.CreateVisual(out _rootContainerVisual).CheckError();
             _compositionDevice.CreateVisual(out _compositionVisual).CheckError();
-            _compositionTarget.SetRoot(_compositionVisual).CheckError();
+            _rootContainerVisual.AddVisual(_compositionVisual, false, null).CheckError();
+            if (_visualOpacity < 0.999f)
+                ApplyVisualOpacityCore(_visualOpacity);
+            else
+                _opacityApplied = true;
+            _compositionTarget.SetRoot(_rootContainerVisual).CheckError();
             _compositionDevice.Commit().CheckError();
         }
 
@@ -278,6 +327,14 @@ namespace Ink_Canvas.Ink.WinRT
 
             var hwndForEntry = _overlayHwnd;
 
+            if (_opacityEffectGroup != null)
+            {
+                try { _opacityEffectGroup.Dispose(); } catch (Exception ex)
+                {
+                    LogHelper.WriteLogToFile($"[WinRTInk] 释放合成透明度效果组失败: {ex.Message}", LogHelper.LogType.Info);
+                }
+                _opacityEffectGroup = null;
+            }
             if (_compositionVisual != null)
             {
                 try { _compositionVisual.Dispose(); } catch (Exception ex)
@@ -285,6 +342,14 @@ namespace Ink_Canvas.Ink.WinRT
                     LogHelper.WriteLogToFile($"[WinRTInk] 释放合成视觉对象失败: {ex.Message}", LogHelper.LogType.Info);
                 }
                 _compositionVisual = null;
+            }
+            if (_rootContainerVisual != null)
+            {
+                try { _rootContainerVisual.Dispose(); } catch (Exception ex)
+                {
+                    LogHelper.WriteLogToFile($"[WinRTInk] 释放合成容器视觉对象失败: {ex.Message}", LogHelper.LogType.Info);
+                }
+                _rootContainerVisual = null;
             }
             if (_compositionTarget != null)
             {

@@ -26,10 +26,14 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar.Items
                          ?? new SolidColorBrush(Color.FromRgb(37, 99, 235));
             var normal = Application.Current?.TryFindResource("FloatingBarForegroundBrush") as Brush
                          ?? Brushes.White;
+            var redBrush = BoardToolbarRegistry.ResolveRedStyleBrush(view);
+            var inactiveIcon = BoardToolbarRegistry.GetUseRedStyleIcon(view) ? redBrush : normal;
+            var inactiveText = BoardToolbarRegistry.GetUseRedStyleText(view) ? redBrush : normal;
 
             view.Background = active ? accent : Brushes.Transparent;
-            view.IconBrush = active ? Brushes.White : normal;
-            view.Foreground = active ? Brushes.White : normal;
+            view.IconBrush = active ? Brushes.White : inactiveIcon;
+            view.Foreground = active ? Brushes.White : inactiveText;
+            BoardToolbarRegistry.ApplyGlyphForeground(view, active ? Brushes.White : inactiveIcon);
         }
     }
 }

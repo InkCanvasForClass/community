@@ -215,20 +215,25 @@ namespace Ink_Canvas
         /// 捕获会一直留在主窗口，之后所有按下（含工具栏上的）都被送回主窗口。
         /// 物理左键已松开就说明当前没有真实拖动，保留捕获只会让工具栏永久失灵。</para>
         /// </summary>
-        private void ReleaseStaleMouseCaptureOverFloatingBar()
+        internal void ReleaseStaleMouseCaptureOverFloatingBar()
         {
-            if (Mouse.Captured == null) return;
+            bool hasMouseCapture = Mouse.Captured != null;
+            bool hasStylusCapture = Stylus.Captured != null;
+            if (!hasMouseCapture && !hasStylusCapture) return;
 
             const int VK_LBUTTON = 0x01;
             if ((RawGetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0) return;
+            var currentStylus = Stylus.CurrentStylusDevice;
+            if (currentStylus != null && !currentStylus.InAir) return;
             if (!RawGetCursorPos(out var cursor)) return;
             if (!IsRawScreenOverFloatingToolbarWindow(cursor.X, cursor.Y)) return;
 
-            var captured = Mouse.Captured;
+            var captured = Mouse.Captured ?? (IInputElement)Stylus.Captured;
             LogHelper.WriteLogToFile(
                 $"[工具栏] 悬停释放遗留捕获 captured={captured?.GetType().Name}",
                 LogHelper.LogType.Trace);
-            Mouse.Capture(null);
+            if (hasStylusCapture) Stylus.Capture(null);
+            if (hasMouseCapture) Mouse.Capture(null);
         }
 
         [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetAsyncKeyState")]
@@ -237,28 +242,17 @@ namespace Ink_Canvas
         private void SyncFloatingBarTopmost()
         {
             if (_screenChromeWindow != null)
-            {
                 _screenChromeWindow.Topmost = Topmost;
-                _screenChromeWindow.EnsureAboveOwner();
-            }
-
+            if (_drawingCursorWindow != null)
+                _drawingCursorWindow.Topmost = Topmost;
             if (_leftSidePanelChromeWindow != null)
-            {
                 _leftSidePanelChromeWindow.Topmost = Topmost;
-                _leftSidePanelChromeWindow.EnsureAboveOwner();
-            }
-
             if (_rightSidePanelChromeWindow != null)
-            {
                 _rightSidePanelChromeWindow.Topmost = Topmost;
-                _rightSidePanelChromeWindow.EnsureAboveOwner();
-            }
-
             if (_floatingToolbarWindow != null)
-            {
                 _floatingToolbarWindow.Topmost = Topmost;
-                _floatingToolbarWindow.EnsureAboveOwner();
-            }
+
+            EnsureChromeWindowZOrderStack();
         }
 
         /// <summary>监听主窗口的窗口消息，捕获激活 / 原生置顶导致的 Z 序变化。</summary>
@@ -294,10 +288,7 @@ namespace Ink_Canvas
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 _floatingBarZOrderAssertPending = false;
-                _screenChromeWindow?.EnsureAboveOwner();
-                _leftSidePanelChromeWindow?.EnsureAboveOwner();
-                _rightSidePanelChromeWindow?.EnsureAboveOwner();
-                _floatingToolbarWindow?.EnsureAboveOwner();
+                EnsureChromeWindowZOrderStack();
             }), DispatcherPriority.Input);
         }
 

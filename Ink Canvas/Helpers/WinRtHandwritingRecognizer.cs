@@ -785,17 +785,20 @@ namespace Ink_Canvas.Helpers
     }
 
     /// <summary>
-    /// 把字形几何作为「实心填充」绘制的笔画。仍是 WPF <see cref="Stroke"/>，可被 InkCanvas 选择/移动/删除，
-    /// 但渲染时直接 DrawGeometry(brush, null, geom)，不再走 StylusPoints 描边路径。
+    /// 把字形或面积擦二维裁剪后的轮廓作为「实心填充」绘制的笔画。仍是 WPF <see cref="Stroke"/>，
+    /// 支持选择/移动/缩放/旋转/克隆/线擦/二次面积擦与 UInk 1.1 Polygon 导出，
+    /// 渲染时直接 DrawGeometry(brush, null, geom)，不再走 StylusPoints 描边路径。
     /// </summary>
     internal sealed class FilledGlyphStroke : Stroke
     {
-        private readonly Geometry _geometry;
+        private Geometry _geometry;
         internal Geometry GlyphGeometry => _geometry;
 
         private FilledGlyphStroke(StylusPointCollection pts, Geometry geometry, DrawingAttributes da)
             : base(pts)
         {
+            if (geometry != null && !geometry.IsFrozen && geometry.CanFreeze)
+                geometry.Freeze();
             _geometry = geometry;
             if (da != null)
                 DrawingAttributes = da.Clone();
@@ -810,17 +813,39 @@ namespace Ink_Canvas.Helpers
             if (b.IsEmpty || b.Width < 0.5 || b.Height < 0.5)
                 return null;
 
-            // StylusPoints 用 bounds 四角，保证命中测试 / 选区 / 包围盒计算正常。
-            var pts = new StylusPointCollection
-            {
-                new StylusPoint(b.Left,  b.Top,    0.5f),
-                new StylusPoint(b.Right, b.Top,    0.5f),
-                new StylusPoint(b.Right, b.Bottom, 0.5f),
-                new StylusPoint(b.Left,  b.Bottom, 0.5f),
-            };
-
+            var pts = BuildContourStylusPoints(geometry, b);
             var stroke = new FilledGlyphStroke(pts, geometry, templateDa);
             UInk.IccShapeDescriptor.TagGlyph(stroke);
+            return stroke;
+        }
+
+        /// <summary>
+        /// 从面积擦二维布尔裁剪结果创建实心轮廓笔画。
+        /// 延迟到 UInk 导出阶段再构建 Polygon 描述符，避免抬手时在 UI 线程做额外序列化和对称差校验。
+        /// </summary>
+        internal static FilledGlyphStroke TryCreateClippedInk(Geometry geometry, Stroke source)
+        {
+            if (geometry == null || geometry.IsEmpty() || source == null)
+                return null;
+
+            var b = geometry.Bounds;
+            if (b.IsEmpty || b.Width < 0.25 || b.Height < 0.25)
+                return null;
+
+            var pts = BuildContourStylusPoints(geometry, b);
+            var stroke = new FilledGlyphStroke(pts, geometry, source.DrawingAttributes);
+            if (source.ContainsPropertyData(UInk.UInkConversion.LogicalPenKindGuid))
+            {
+                stroke.AddPropertyData(
+                    UInk.UInkConversion.LogicalPenKindGuid,
+                    source.GetPropertyData(UInk.UInkConversion.LogicalPenKindGuid));
+            }
+            if (source.ContainsPropertyData(UInk.UInkConversion.ImportedOpacityGuid))
+            {
+                stroke.AddPropertyData(
+                    UInk.UInkConversion.ImportedOpacityGuid,
+                    source.GetPropertyData(UInk.UInkConversion.ImportedOpacityGuid));
+            }
             return stroke;
         }
 
@@ -829,8 +854,65 @@ namespace Ink_Canvas.Helpers
         {
             var b = geometry.Bounds;
             if (b.IsEmpty || b.Width <= 0 || b.Height <= 0) return null;
-            var points = new StylusPointCollection(new[] { b.TopLeft, b.TopRight, b.BottomRight, b.BottomLeft });
+            var points = BuildContourStylusPoints(geometry, b);
             return new FilledGlyphStroke(points, geometry, da);
+        }
+
+        public override Rect GetBounds()
+        {
+            if (_geometry != null && !_geometry.IsEmpty())
+            {
+                Rect b = _geometry.Bounds;
+                if (!b.IsEmpty)
+                    return b;
+            }
+            return base.GetBounds();
+        }
+
+        public override void Transform(Matrix transformMatrix, bool applyToStylusTip)
+        {
+            if (_geometry != null && !transformMatrix.IsIdentity)
+            {
+                _geometry = TransformGeometry(_geometry, transformMatrix);
+            }
+            base.Transform(transformMatrix, applyToStylusTip);
+            OnInvalidated(EventArgs.Empty);
+        }
+
+        internal void ApplyGeometryFromBaseline(Geometry baselineGeometry, Matrix transformMatrix)
+        {
+            if (baselineGeometry == null) return;
+            _geometry = transformMatrix.IsIdentity
+                ? baselineGeometry
+                : TransformGeometry(baselineGeometry, transformMatrix);
+            OnInvalidated(EventArgs.Empty);
+        }
+
+        internal void SetGeometry(Geometry geometry)
+        {
+            if (geometry == null) return;
+            if (!geometry.IsFrozen && geometry.CanFreeze)
+                geometry.Freeze();
+            if (ReferenceEquals(_geometry, geometry))
+                return;
+            _geometry = geometry;
+            OnInvalidated(EventArgs.Empty);
+        }
+
+        public override Stroke Clone()
+        {
+            Geometry geomCopy = _geometry;
+            if (geomCopy != null && !geomCopy.IsFrozen)
+            {
+                geomCopy = geomCopy.Clone();
+                if (geomCopy.CanFreeze) geomCopy.Freeze();
+            }
+            var clone = new FilledGlyphStroke(StylusPoints.Clone(), geomCopy, DrawingAttributes?.Clone());
+            foreach (Guid id in GetPropertyDataIds())
+            {
+                clone.AddPropertyData(id, GetPropertyData(id));
+            }
+            return clone;
         }
 
         protected override void DrawCore(DrawingContext drawingContext, DrawingAttributes drawingAttributes)
@@ -839,7 +921,112 @@ namespace Ink_Canvas.Helpers
                 return;
 
             var color = drawingAttributes != null ? drawingAttributes.Color : Colors.Black;
-            drawingContext.DrawGeometry(new SolidColorBrush(color), null, _geometry);
+            byte alpha = color.A;
+            if (ContainsPropertyData(UInk.UInkConversion.ImportedOpacityGuid)
+                && GetPropertyData(UInk.UInkConversion.ImportedOpacityGuid) is float imported
+                && float.IsFinite(imported))
+            {
+                alpha = (byte)Math.Clamp((int)Math.Round(imported * 255f), 0, 255);
+            }
+            else if (drawingAttributes?.IsHighlighter == true && alpha == 255)
+            {
+                alpha = 128;
+            }
+            var brush = new SolidColorBrush(Color.FromArgb(alpha, color.R, color.G, color.B));
+            brush.Freeze();
+            drawingContext.DrawGeometry(brush, null, _geometry);
+        }
+
+        internal static Geometry TransformGeometry(Geometry source, Matrix matrix)
+        {
+            if (source == null || matrix.IsIdentity)
+                return source;
+            PathGeometry path = PathGeometry.CreateFromGeometry(source);
+            if (path.Transform == null || path.Transform.Value.IsIdentity)
+            {
+                path.Transform = new MatrixTransform(matrix);
+            }
+            else
+            {
+                Matrix combined = path.Transform.Value;
+                combined.Append(matrix);
+                path.Transform = new MatrixTransform(combined);
+            }
+            PathGeometry baked = path.GetFlattenedPathGeometry(0.25, ToleranceType.Absolute);
+            if (baked.CanFreeze) baked.Freeze();
+            return baked;
+        }
+
+        private static StylusPointCollection BuildContourStylusPoints(Geometry geometry, Rect fallbackBounds)
+        {
+            var sampled = new List<Point>(64);
+            try
+            {
+                PathGeometry flat = geometry as PathGeometry;
+                if (flat == null || !HasOnlyLinearSegments(flat))
+                    flat = geometry.GetFlattenedPathGeometry(0.5, ToleranceType.Absolute);
+
+                Matrix m = flat.Transform?.Value ?? Matrix.Identity;
+                foreach (PathFigure fig in flat.Figures)
+                {
+                    sampled.Add(m.Transform(fig.StartPoint));
+                    foreach (PathSegment seg in fig.Segments)
+                    {
+                        if (seg is LineSegment ls)
+                            sampled.Add(m.Transform(ls.Point));
+                        else if (seg is PolyLineSegment pls)
+                        {
+                            for (int i = 0; i < pls.Points.Count; i++)
+                                sampled.Add(m.Transform(pls.Points[i]));
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                sampled.Clear();
+            }
+
+            var pts = new StylusPointCollection();
+            if (sampled.Count >= 3)
+            {
+                const int maxSampled = 96;
+                int step = sampled.Count > maxSampled ? (int)Math.Ceiling(sampled.Count / (double)maxSampled) : 1;
+                for (int i = 0; i < sampled.Count; i += step)
+                {
+                    Point p = sampled[i];
+                    if (double.IsFinite(p.X) && double.IsFinite(p.Y)
+                        && p.X >= StylusPoint.MinXY && p.X <= StylusPoint.MaxXY
+                        && p.Y >= StylusPoint.MinXY && p.Y <= StylusPoint.MaxXY)
+                    {
+                        pts.Add(new StylusPoint(p.X, p.Y, 0.5f));
+                    }
+                }
+            }
+
+            if (pts.Count < 3)
+            {
+                pts.Clear();
+                pts.Add(new StylusPoint(fallbackBounds.Left, fallbackBounds.Top, 0.5f));
+                pts.Add(new StylusPoint(fallbackBounds.Right, fallbackBounds.Top, 0.5f));
+                pts.Add(new StylusPoint(fallbackBounds.Right, fallbackBounds.Bottom, 0.5f));
+                pts.Add(new StylusPoint(fallbackBounds.Left, fallbackBounds.Bottom, 0.5f));
+            }
+            return pts;
+        }
+
+        private static bool HasOnlyLinearSegments(PathGeometry path)
+        {
+            for (int f = 0; f < path.Figures.Count; f++)
+            {
+                var segs = path.Figures[f].Segments;
+                for (int s = 0; s < segs.Count; s++)
+                {
+                    if (segs[s] is not LineSegment && segs[s] is not PolyLineSegment)
+                        return false;
+                }
+            }
+            return true;
         }
     }
 

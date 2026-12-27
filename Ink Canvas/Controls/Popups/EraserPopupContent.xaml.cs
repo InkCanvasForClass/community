@@ -68,15 +68,12 @@ namespace Ink_Canvas.Controls
             {
                 Header = FloatingBarStrings.FloatingBar_AreaEraser
             });
-            if (integrated)
+            Shell.TabBar.Tabs.Add(new PopupTabItem
             {
-                Shell.TabBar.Tabs.Add(new PopupTabItem
-                {
-                    Header = FloatingBarStrings.Board_StrokeEraser
-                });
-            }
+                Header = FloatingBarStrings.Board_StrokeEraser
+            });
 
-            Shell.SelectedTabIndex = integrated ? Math.Clamp(selectedIndex, 0, 1) : 0;
+            Shell.SelectedTabIndex = Math.Clamp(selectedIndex, 0, 1);
             UpdateAreaSettingsVisibility();
             _suppressToolTabEvent = false;
         }

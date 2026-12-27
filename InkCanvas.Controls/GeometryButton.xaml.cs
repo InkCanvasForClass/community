@@ -71,6 +71,7 @@ namespace Ink_Canvas.Controls
 
         public event MouseButtonEventHandler ButtonMouseDown;
         public event MouseButtonEventHandler ButtonMouseUp;
+        public event System.EventHandler ButtonPressCanceled;
 
         public GeometryButton()
         {
@@ -78,7 +79,13 @@ namespace Ink_Canvas.Controls
             TapClickHelper.AttachTap(
                 this,
                 e => ButtonMouseUp?.Invoke(this, e),
-                e => ButtonMouseDown?.Invoke(this, e));
+                e => ButtonMouseDown?.Invoke(this, e),
+                () => ButtonPressCanceled?.Invoke(this, System.EventArgs.Empty));
+            IsVisibleChanged += (_, _) =>
+            {
+                if (!IsVisible)
+                    ButtonPressCanceled?.Invoke(this, System.EventArgs.Empty);
+            };
         }
 
         private void ButtonPanel_MouseDown(object sender, MouseButtonEventArgs e)

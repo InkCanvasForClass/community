@@ -79,6 +79,22 @@ namespace Ink_Canvas.Windows
         internal DropShadowEffect QuickPanelShadowEffect => QuickPanelShadow;
         internal QuickPanelButton ExitPptButton => BtnExitPPTFromSidebar;
 
+        internal bool IsInteractiveAtScreen(Point screenPx)
+        {
+            if (!IsLoaded || !IsVisible || RootGrid == null) return false;
+            try
+            {
+                Point local = RootGrid.PointFromScreen(screenPx);
+                if (local.X < 0 || local.Y < 0 || local.X > RootGrid.ActualWidth || local.Y > RootGrid.ActualHeight)
+                    return false;
+                return RootGrid.InputHitTest(local) != null;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private void OnSourceInitialized(object sender, EventArgs e)
         {
             var handle = new HWND(new WindowInteropHelper(this).Handle);
@@ -141,8 +157,38 @@ namespace Ink_Canvas.Windows
             if (Topmost != _owner.Topmost)
                 Topmost = _owner.Topmost;
 
+            HWND insertAfter;
+            if (_owner.Topmost)
+            {
+                insertAfter = new HWND(Helpers.NativeWindowHelper.HWND_TOPMOST);
+            }
+            else
+            {
+                // 非置顶时排到 ScreenChromeWindow（若有）或主窗口的正上方，避免被全屏橡皮层遮挡。
+                HWND anchor = ownerHandle;
+                var screenChrome = _owner.ScreenChromeWindowInstance;
+                if (screenChrome != null && screenChrome.IsLoaded && screenChrome.IsVisible)
+                {
+                    IntPtr chromeHandle = new WindowInteropHelper(screenChrome).Handle;
+                    if (chromeHandle != IntPtr.Zero) anchor = new HWND(chromeHandle);
+                }
+                HWND prev = PInvoke.GetWindow(anchor, GET_WINDOW_CMD.GW_HWNDPREV);
+                if (prev == handle)
+                {
+                    _shadowHost?.SyncShadowZOrder();
+                    return;
+                }
+                if (prev != IntPtr.Zero
+                    && (PInvoke.GetWindowLong(prev, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE)
+                        & (int)WINDOW_EX_STYLE.WS_EX_TOPMOST) != 0)
+                {
+                    prev = HWND.Null;
+                }
+                insertAfter = prev;
+            }
+
             PInvoke.SetWindowPos(handle,
-                _owner.Topmost ? new HWND(Helpers.NativeWindowHelper.HWND_TOPMOST) : ownerHandle,
+                insertAfter,
                 0, 0, 0, 0,
                 SET_WINDOW_POS_FLAGS.SWP_NOMOVE |
                 SET_WINDOW_POS_FLAGS.SWP_NOSIZE |

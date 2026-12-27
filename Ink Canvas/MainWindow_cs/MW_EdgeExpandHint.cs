@@ -557,25 +557,43 @@ namespace Ink_Canvas
             var matrix = Matrix.Identity;
             matrix.Translate(dx, dy);
 
-            // 记录所有 stroke 的旧 / 新触点历史（用于时间机器撤销）
+            // 记录所有 stroke 的旧 / 新触点及实心几何历史（用于时间机器撤销）
             var history = new Dictionary<Stroke, Tuple<StylusPointCollection, StylusPointCollection>>();
-            foreach (var stroke in inkCanvas.Strokes)
+            Dictionary<FilledGlyphStroke, Tuple<Geometry, Geometry>> geometryHistory = null;
+            bool previousApplying = _isApplyingCanvasGesture;
+            _isApplyingCanvasGesture = true;
+            _gpuInkHost?.BeginBatchUpdate();
+            try
             {
-                if (stroke == null) continue;
-                StylusPointCollection oldPoints = null;
-                StylusPointCollection newPoints = null;
-                try
+                foreach (var stroke in inkCanvas.Strokes)
                 {
-                    oldPoints = stroke.StylusPoints.Clone();
-                    stroke.Transform(matrix, false);
-                    newPoints = stroke.StylusPoints.Clone();
+                    if (stroke == null) continue;
+                    StylusPointCollection oldPoints = null;
+                    StylusPointCollection newPoints = null;
+                    Geometry oldGeom = stroke is FilledGlyphStroke gBefore ? gBefore.GlyphGeometry : null;
+                    try
+                    {
+                        oldPoints = stroke.StylusPoints.Clone();
+                        stroke.Transform(matrix, false);
+                        newPoints = stroke.StylusPoints.Clone();
+                    }
+                    catch (Exception ex)
+                    {
+                        LogHelper.WriteLogToFile($"边缘扩展平移单个笔画失败: {ex.Message}", LogHelper.LogType.Warning);
+                        continue;
+                    }
+                    history[stroke] = Tuple.Create(oldPoints, newPoints);
+                    if (stroke is FilledGlyphStroke gAfter && oldGeom != null && gAfter.GlyphGeometry != null)
+                    {
+                        geometryHistory ??= new Dictionary<FilledGlyphStroke, Tuple<Geometry, Geometry>>();
+                        geometryHistory[gAfter] = Tuple.Create(oldGeom, gAfter.GlyphGeometry);
+                    }
                 }
-                catch (Exception ex)
-                {
-                    LogHelper.WriteLogToFile($"边缘扩展平移单个笔画失败: {ex.Message}", LogHelper.LogType.Warning);
-                    continue;
-                }
-                history[stroke] = Tuple.Create(oldPoints, newPoints);
+            }
+            finally
+            {
+                _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
+                _isApplyingCanvasGesture = previousApplying;
             }
 
             // 同步平移 inkCanvas.Children 上的图片/媒体元素
@@ -588,13 +606,16 @@ namespace Ink_Canvas
                 LogHelper.WriteLogToFile($"边缘扩展平移图片失败: {ex.Message}", LogHelper.LogType.Warning);
             }
 
-            if (history.Count > 0)
+            if (history.Count > 0 || geometryHistory?.Count > 0)
             {
                 try
                 {
-                    timeMachine.CommitStrokeManipulationHistory(history);
+                    timeMachine.CommitStrokeManipulationHistory(history, null, null, geometryHistory);
                     foreach (var entry in history)
                         StrokeInitialHistory[entry.Key] = entry.Value.Item2;
+                    if (geometryHistory != null)
+                        foreach (var entry in geometryHistory)
+                            StrokeInitialGeometryHistory[entry.Key] = entry.Value.Item2;
                 }
                 catch (Exception ex)
                 {

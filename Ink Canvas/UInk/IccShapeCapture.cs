@@ -104,11 +104,31 @@ namespace Ink_Canvas.UInk
             d = null;
             shape = null;
             var head = strokes[index];
-            if (!head.ContainsPropertyData(Property) || head.GetPropertyData(Property) is not string payload)
-                return false;
             if (head.ContainsPropertyData(Helpers.InkFadeManager.LaserRenderModeGuid)) return false;
+
+            Geometry resolvedGlyph = glyphOutline ?? (head as Helpers.FilledGlyphStroke)?.GlyphGeometry;
+            if (!head.ContainsPropertyData(Property) || head.GetPropertyData(Property) is not string payload)
+            {
+                if (resolvedGlyph == null)
+                    return false;
+                // 面积擦二维裁剪生成的 FilledGlyphStroke 在交互阶段不预写描述符，
+                // 导出 UInk 1.1 时按实时轮廓延迟生成核心级 Polygon（Fill, Stroke=null）。
+                try
+                {
+                    var rebuilt = BuildGlyphDescriptor(resolvedGlyph, head);
+                    if (rebuilt == null) return false;
+                    d = rebuilt;
+                    shape = d.Export(map);
+                    return shape != null;
+                }
+                catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException ||
+                    ex is System.IO.InvalidDataException || ex is ArithmeticException)
+                {
+                    return false;
+                }
+            }
             // ISF 剪贴板可带第三方属性。单个坏配方回退为当前 Ink。
-            try { return Validate(Read(payload),strokes,index,map,out d,out shape, glyphOutline ?? (head as Helpers.FilledGlyphStroke)?.GlyphGeometry); }
+            try { return Validate(Read(payload),strokes,index,map,out d,out shape, resolvedGlyph); }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException ||
                 ex is System.IO.InvalidDataException || ex is ArithmeticException)
             {

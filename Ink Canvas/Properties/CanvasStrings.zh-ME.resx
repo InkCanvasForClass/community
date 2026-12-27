@@ -262,7 +262,7 @@
     <value>滑鼠游標類型</value>
   </data>
   <data name="Canvas_PenCursorTypeHint" xml:space="preserve">
-    <value>滑鼠預設使用系統指標，也可改為自訂游標；手寫筆懸停時顯示隨筆尖圓點。</value>
+    <value>控制滑鼠在畫筆模式下的指標皮膚，預設內建畫筆圖示，也可改用系統指標或自訂游標。</value>
   </data>
   <data name="Canvas_PenCursorType_System" xml:space="preserve">
     <value>系統滑鼠指標</value>
@@ -272,6 +272,30 @@
   </data>
   <data name="Canvas_PenCursorType_Custom" xml:space="preserve">
     <value>自訂游標</value>
+  </data>
+  <data name="Canvas_CursorType_PenDot" xml:space="preserve">
+    <value>随笔尖圆点</value>
+  </data>
+  <data name="Canvas_CursorType_Hidden" xml:space="preserve">
+    <value>隐身（隐藏光标）</value>
+  </data>
+  <data name="Canvas_StylusCursor" xml:space="preserve">
+    <value>数位板笔光标</value>
+  </data>
+  <data name="Canvas_StylusCursorHint" xml:space="preserve">
+    <value>控制数位板笔和手写笔在画布上悬停/落笔时的指针皮肤。</value>
+  </data>
+  <data name="Canvas_StylusCursorType" xml:space="preserve">
+    <value>笔游标类型</value>
+  </data>
+  <data name="Canvas_TouchCursor" xml:space="preserve">
+    <value>触摸屏光标</value>
+  </data>
+  <data name="Canvas_TouchCursorHint" xml:space="preserve">
+    <value>控制手指戳触摸屏写字时的指针或笔尖圆点反馈。</value>
+  </data>
+  <data name="Canvas_TouchCursorType" xml:space="preserve">
+    <value>触摸游标类型</value>
   </data>
   <data name="Canvas_CustomPenCursorPath" xml:space="preserve">
     <value>仓库地址</value>

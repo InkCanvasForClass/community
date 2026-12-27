@@ -138,7 +138,30 @@ namespace InkCanvas.Calibration.Tests
                     BoardChromeIsHostedInOverlayWindowWithoutDCompExclusion,
                     WhiteboardUsesMainWindowDCompAndNativeLasso,
                     VideoBoothExitAfterLassoAndEraserRestoresCleanWhiteboardAndDesktopState,
-                    EnteringWhiteboardAfterBoothDesktopExitRestoresBoardToolbar })
+                    EnteringWhiteboardAfterBoothDesktopExitRestoresBoardToolbar,
+                    AreaEraserOverlayHitTestAndFeedbackInScreenChrome,
+                    HighlighterScalesStretchesAndRotatesWithLassoBox,
+                    StylusAndTouchCursorModesAndDotVisual,
+                    AdaptiveSettleAndWheelIdleDelaysMatchHardwareAndSceneLoad,
+                    LiveGpuAreaEraserCommitsExactVectorTruncationOnRelease,
+                    GpuLineEraseDimsInPlaceAndDeletesOnRelease,
+                    ApplyToolStatePreservesLineEraseOverlay,
+                    ClickThroughCursorWindowAndToolbarZOrderAboveScreenChrome,
+                    AreaEraserClipsHighlighterCenterHoleAndEdgeWithoutDeletingSurroundingInk,
+                    HighlighterUndoRedoFollowsAcrossSelectionGesturesCompactAffineAndAreaErase,
+                    MouseWheelControlsSelectedInkInsteadOfCanvasWithLivePreviewAndUndo,
+                    RealtimeLaserPenRendersLiveNeonAndFadesHeadToTailByMenuSettings,
+                    BoardAndVideoBoothToolbarPagesExposeComponentAdvancedAndRulesTabsAndApplyRuntimeSettings,
+                    AreaEraserKeepsOpenPopupMenusAboveScreenChromeAndPassesThroughHitTest,
+                    TouchEraserToGeometryClearsOverlayAndGestureContactsAndCancelsFalseLongPress,
+                    LongPressShapeMenuCloseWhileFingerHeldDoesNotDrawPhantomShapeOrCorruptMultiStep,
+                    LongPressShapeMenuKeepsPopupAliveUntilTouchLiftAndDrawsOnFirstTap,
+                    PopupHideDefersIsOpenFalseWhileTouchHeldOnPopupRootAndCancelsOnReopen,
+                    SplitPenAndEraserTemporarilyShowHiddenVariantAndSyncEraserTabsAndMenu,
+                    LaserPenVisualsMountInScreenChromeAboveDCompDryInkAndStayClickThrough,
+                    WinRTHighlighterWetInkUsesDCompOpacityInsteadOfMultiplyAndPreservesOverlap,
+                    WinRTAndWpfStrokeThicknessMatchAcrossTouchMouseAndHardwareStylus,
+                    WinRTEnabledWpfLaserPenUsesSpringModelerSmoothingForTouchAndMouse })
                 {
                     try { test(); Console.WriteLine("PASS Gesture " + test.Method.Name); }
                     catch (Exception ex)
@@ -527,12 +550,20 @@ namespace InkCanvas.Calibration.Tests
                             "Zoom release should briefly hold the warm preview to avoid a frame hitch");
                     }
 
-                    PumpFor(TimeSpan.FromMilliseconds(320));
-                    Check(dcomp
-                            ? Field<bool>(host, "_heldDcompTexturePreview")
-                            : Field<bool>(host, "_heldWorldPreview"),
-                        "Gesture preview did not remain held for the 650 ms settlement window");
-                    PumpFor(TimeSpan.FromMilliseconds(400));
+                    TimeSpan adaptiveSettle = host.GetAdaptiveHeldPreviewSettleDelay();
+                    int holdProbeMs = Math.Max(80, (int)(adaptiveSettle.TotalMilliseconds * 0.35));
+                    int finishSettleMs = Math.Max(180, (int)Math.Ceiling(adaptiveSettle.TotalMilliseconds - holdProbeMs) + 180);
+                    var holdSw = Stopwatch.StartNew();
+                    PumpFor(TimeSpan.FromMilliseconds(holdProbeMs));
+                    holdSw.Stop();
+                    if (holdSw.ElapsedMilliseconds + 25 < adaptiveSettle.TotalMilliseconds)
+                    {
+                        Check(dcomp
+                                ? Field<bool>(host, "_heldDcompTexturePreview")
+                                : Field<bool>(host, "_heldWorldPreview"),
+                            $"Gesture preview did not remain held during the adaptive {adaptiveSettle.TotalMilliseconds:F0} ms settlement window (pumped={holdProbeMs}ms, wall={holdSw.ElapsedMilliseconds}ms)");
+                    }
+                    PumpFor(TimeSpan.FromMilliseconds(finishSettleMs));
                     Check(!Field<bool>(host, "_heldWorldPreview")
                           && !Field<bool>(host, "_heldDcompTexturePreview")
                           && !Field<bool>(host, "_showingWorldPreview")
@@ -667,12 +698,14 @@ namespace InkCanvas.Calibration.Tests
                           && Field<bool>(host, "_dcompTexturePreviewActive"),
                         "Dense continuous zoom did not start on GPU bitmap preview");
                     long buildsBeforeSettlement = host.Engine.SceneCacheBuildCount;
+                    var firstEndSw = Stopwatch.StartNew();
                     fixture.End();
                     Check(Field<bool>(host, "_heldDcompTexturePreview"),
                         "First zoom did not enter deferred bitmap settlement");
                     PumpFor(TimeSpan.FromMilliseconds(100));
+                    firstEndSw.Stop();
                     Check(Field<bool>(host, "_heldDcompTexturePreview"),
-                        "First zoom left the bitmap hold window before a follow-up gesture");
+                        $"First zoom left the bitmap hold window before a follow-up gesture (wall={firstEndSw.ElapsedMilliseconds}ms, adaptive={host.GetAdaptiveHeldPreviewSettleDelay().TotalMilliseconds:F0}ms, builds={host.Engine.SceneCacheBuildCount}/{buildsBeforeSettlement})");
 
                     long presentsBeforeSecond = host.Engine.DirectCompositionPresentCount;
                     fixture.Begin(new Point(300, 220), new Point(500, 220));
@@ -708,10 +741,15 @@ namespace InkCanvas.Calibration.Tests
                     fixture.End();
                     Check(Field<bool>(host, "_heldDcompTexturePreview"),
                         "Continuous zoom did not restart the deferred settlement window");
-                    PumpFor(TimeSpan.FromMilliseconds(320));
+                    TimeSpan adaptiveSettle = host.GetAdaptiveHeldPreviewSettleDelay();
+                    int holdProbeMs = Math.Max(80, (int)(adaptiveSettle.TotalMilliseconds * 0.40));
+                    int finishSettleMs = Math.Max(180, (int)Math.Ceiling(adaptiveSettle.TotalMilliseconds - holdProbeMs) + 180);
+                    var holdSw = Stopwatch.StartNew();
+                    PumpFor(TimeSpan.FromMilliseconds(holdProbeMs));
+                    holdSw.Stop();
                     Check(Field<bool>(host, "_heldDcompTexturePreview"),
-                        "Continuous zoom refreshed the bitmap before the 650 ms idle deadline");
-                    PumpFor(TimeSpan.FromMilliseconds(400));
+                        $"Continuous zoom refreshed the bitmap before the adaptive {adaptiveSettle.TotalMilliseconds:F0} ms idle deadline (pumped={holdProbeMs}ms, wall={holdSw.ElapsedMilliseconds}ms, builds={host.Engine.SceneCacheBuildCount}/{buildsBeforeSettlement})");
+                    PumpFor(TimeSpan.FromMilliseconds(finishSettleMs));
                     Check(!Field<bool>(host, "_heldDcompTexturePreview")
                           && host.Engine.SceneCacheBuildCount > buildsBeforeSettlement,
                         "Idle settlement did not recalculate a fresh bitmap from the current vector model");
@@ -784,11 +822,17 @@ namespace InkCanvas.Calibration.Tests
                               || host.Engine.LastDirectCompositionPreviewMetrics.PresentSkipped > 0),
                         "Continuous Ctrl+wheel rebuilt vectors instead of resampling the same bitmap");
 
-                    PumpFor(TimeSpan.FromMilliseconds(1000));
+                    TimeSpan wheelIdle = (TimeSpan)Call(fixture.Window, "GetBoardWheelGestureIdleDelay");
+                    TimeSpan settleDelay = host.GetAdaptiveHeldPreviewSettleDelay();
+                    TimeSpan enterHoldPump = wheelIdle + TimeSpan.FromMilliseconds(
+                        Math.Clamp(settleDelay.TotalMilliseconds * 0.35, 60, 120));
+                    TimeSpan finishSettlePump = settleDelay + TimeSpan.FromMilliseconds(180);
+
+                    PumpFor(enterHoldPump);
                     Check(!Field<bool>(host, "_dcompTexturePreviewActive")
                           && Field<bool>(host, "_heldDcompTexturePreview")
                           && host.Engine.SceneCacheBuildCount == buildsBeforeSettlement,
-                        "Wheel burst did not enter the 650 ms held-bitmap window");
+                        $"Wheel burst did not enter the adaptive {settleDelay.TotalMilliseconds:F0} ms held-bitmap window after {wheelIdle.TotalMilliseconds:F0} ms wheel idle");
 
                     long presentsBeforeResume = host.Engine.DirectCompositionPresentCount;
                     Check((bool)Call(fixture.Window, "HandleBoardTouchpadWheel",
@@ -803,13 +847,13 @@ namespace InkCanvas.Calibration.Tests
                               || host.Engine.LastDirectCompositionPreviewMetrics.PresentSkipped > 0),
                         "A later Ctrl+wheel inside the hold window rebuilt vectors instead of resuming the bitmap");
 
-                    PumpFor(TimeSpan.FromMilliseconds(1000));
+                    PumpFor(enterHoldPump);
                     Check(!Field<bool>(host, "_dcompTexturePreviewActive")
                           && Field<bool>(host, "_heldDcompTexturePreview")
                           && host.Engine.SceneCacheBuildCount == buildsBeforeSettlement,
                         "Resumed Ctrl+wheel did not restart the deferred settlement window");
 
-                    PumpFor(TimeSpan.FromMilliseconds(700));
+                    PumpFor(finishSettlePump);
                     Check(!Field<bool>(host, "_heldDcompTexturePreview")
                           && !Field<bool>(host, "_dcompTexturePreviewActive")
                           && host.VisualTransform == null
@@ -5456,6 +5500,534 @@ namespace InkCanvas.Calibration.Tests
             }
         }
 
+        private static void AreaEraserOverlayHitTestAndFeedbackInScreenChrome()
+        {
+            var settings = TranslationSettings();
+            using var fixture = new Fixture(settings, InkCanvasEditingMode.EraseByPoint, "eraser");
+
+            fixture.Window.Resources.MergedDictionaries.Add(new ResourceDictionary
+            {
+                Source = new Uri("/InkCanvasForClass;component/MainWindow_cs/MW_Eraser.xaml", UriKind.Relative)
+            });
+
+            var feedbackTranslate = new TranslateTransform();
+            var feedback = new Image
+            {
+                Name = "EraserFeedback",
+                Stretch = Stretch.Fill,
+                Width = 0,
+                Height = 0,
+                Visibility = Visibility.Collapsed,
+                RenderTransform = feedbackTranslate
+            };
+            var overlay = new System.Windows.Controls.Canvas
+            {
+                Name = "EraserOverlayCanvas",
+                Background = Brushes.Transparent,
+                Visibility = Visibility.Collapsed,
+                IsHitTestVisible = false
+            };
+            overlay.Children.Add(feedback);
+            ((Grid)fixture.Window.Content).Children.Add(overlay);
+
+            Set(fixture.Window, "EraserOverlayCanvas", overlay);
+            Set(fixture.Window, "EraserFeedback", feedback);
+            Set(fixture.Window, "EraserFeedbackTranslateTransform", feedbackTranslate);
+            Set(fixture.Window, "eraserOverlayCanvas", overlay);
+            Set(fixture.Window, "eraserFeedback", feedback);
+            Set(fixture.Window, "eraserFeedbackTranslateTransform", feedbackTranslate);
+            fixture.Window.UpdateEraserSize();
+
+            // Simulate first Loaded and second Loaded (as happens when adopted into ScreenChromeWindow).
+            Call(fixture.Window, "EraserOverlayCanvas_Loaded", overlay, new RoutedEventArgs());
+            Call(fixture.Window, "EraserOverlayCanvas_Loaded", overlay, new RoutedEventArgs());
+            Check(Field<bool>(fixture.Window, "_eraserOverlayEventsHooked"),
+                "EraserOverlayCanvas_Loaded must record event hook guard to prevent duplicate subscriptions");
+
+            // 1. Area eraser overlay must have alpha >= 1 background so WS_EX_LAYERED ScreenChromeWindow captures clicks.
+            fixture.Window.EnableEraserOverlay();
+            Check(overlay.Visibility == Visibility.Visible && overlay.IsHitTestVisible,
+                "EnableEraserOverlay must make EraserOverlayCanvas visible and hit-testable");
+            Check(overlay.Background is SolidColorBrush scb && scb.Color.A >= 1,
+                $"EnableEraserOverlay must set a non-zero alpha hit-test background for ScreenChromeWindow, got {overlay.Background}");
+            Check(overlay.Cursor == Cursors.None,
+                "Area eraser overlay must hide system cursor so only EraserFeedback is shown");
+            Check(overlay.ForceCursor,
+                "Area eraser overlay must force hidden cursor over canvas");
+            Check(feedback.Source != null,
+                "EnableEraserOverlay must ensure EraserFeedback.Source is resolved from MW_Eraser.xaml");
+            Check(!feedback.IsHitTestVisible,
+                "EraserFeedback must be non-hit-testable so it never interferes with hover or leave");
+
+            // 1b. Hovering mouse or stylus before pressing down must immediately show & track EraserFeedback,
+            // even if cached isUsingStrokesEraser is stale while EditingMode is EraseByPoint.
+            fixture.Window.isUsingStrokesEraser = true;
+            fixture.Window.UpdateAreaEraserHoverFeedback(new Point(180, 140));
+            Check(feedback.Visibility == Visibility.Visible && feedback.Width >= 10 && feedback.Height > 0,
+                "Area eraser hover must show EraserFeedback without pressing down");
+            double initialHoverWidth = feedback.Width;
+            Check(Math.Abs(feedbackTranslate.X - (180 - feedback.Width / 2)) < 0.5
+                  && Math.Abs(feedbackTranslate.Y - (140 - feedback.Height / 2)) < 0.5,
+                "Area eraser hover must center EraserFeedback on hover point");
+            settings.Canvas.EraserSize = settings.Canvas.EraserSize == 0 ? 2 : 0;
+            fixture.Window.UpdateEraserSize();
+            Check(Math.Abs(feedback.Width - initialHoverWidth) > 0.5 && feedback.Visibility == Visibility.Visible,
+                "Changing eraser size while hovering must immediately resize visible hover feedback");
+            fixture.Window.HideAreaEraserHoverFeedback();
+            Check(feedback.Visibility == Visibility.Collapsed,
+                "Leaving area eraser overlay must hide hover EraserFeedback");
+            fixture.Window.isUsingStrokesEraser = false;
+
+            // 2. Starting and moving an area eraser pointer must show and position EraserFeedback.
+            Call(fixture.Window, "StartEraserPointer", 101L, new Point(220, 160), false);
+            Check(feedback.Visibility == Visibility.Visible && feedback.Width >= 10 && feedback.Height > 0,
+                $"Area eraser StartEraserPointer did not show EraserFeedback (vis={feedback.Visibility}, size={feedback.Width}x{feedback.Height})");
+            Call(fixture.Window, "MoveEraserPointer", 101L, new Point(240, 175));
+            Check(feedback.Visibility == Visibility.Visible,
+                "Area eraser MoveEraserPointer must keep EraserFeedback visible");
+            Call(fixture.Window, "EndEraserPointer", 101L);
+            Check(feedback.Visibility == Visibility.Collapsed,
+                "Area eraser EndEraserPointer must hide EraserFeedback");
+
+            // 3. Disabling overlay must reset background to Transparent (alpha == 0) so layered window passes clicks through.
+            fixture.Window.DisableEraserOverlay();
+            Check(overlay.Visibility == Visibility.Collapsed && !overlay.IsHitTestVisible
+                  && ReferenceEquals(overlay.Background, Brushes.Transparent),
+                "DisableEraserOverlay must collapse overlay and restore Transparent background");
+
+            // 4. Palm eraser must keep background Transparent so touch passes through while feedback renders.
+            fixture.Canvas.EditingMode = InkCanvasEditingMode.Ink;
+            Call(fixture.Window, "BeginPalmEraser", new Point(210, 155), 80.0, 96.0);
+            Check(!overlay.IsHitTestVisible && ReferenceEquals(overlay.Background, Brushes.Transparent)
+                  && feedback.Visibility == Visibility.Visible,
+                "BeginPalmEraser must keep EraserOverlayCanvas click-through while showing EraserFeedback");
+            Call(fixture.Window, "EndPalmEraser", true);
+            Check(feedback.Visibility == Visibility.Collapsed,
+                "EndPalmEraser must hide EraserFeedback");
+        }
+
+        private static void HighlighterScalesStretchesAndRotatesWithLassoBox()
+        {
+            var settings = TranslationSettings();
+            using var fixture = new Fixture(settings, InkCanvasEditingMode.Select, "select");
+            var highlightLayer = new VisualCanvas { Visibility = Visibility.Collapsed };
+            var selectionOverlay = new ImageSelectionOverlay { Visibility = Visibility.Collapsed };
+            Set(fixture.Window, "SelectedInkHighlightLayer", highlightLayer);
+            Set(fixture.Window, "ImageSelectionOverlay", selectionOverlay);
+
+            static (double EffectiveW, double EffectiveH, double AngleDeg) MeasureNib(Stroke s)
+            {
+                var da = s.DrawingAttributes;
+                var tip = da.StylusTipTransform;
+                double w = da.Width * Math.Sqrt(tip.M11 * tip.M11 + tip.M12 * tip.M12);
+                double h = da.Height * Math.Sqrt(tip.M21 * tip.M21 + tip.M22 * tip.M22);
+                double angle = Math.Atan2(tip.M12, tip.M11) * (180.0 / Math.PI);
+                return (w, h, angle);
+            }
+
+            Stroke CreateHighlighter() => new Stroke(
+                new StylusPointCollection
+                {
+                    new StylusPoint(120, 180, 0.5f),
+                    new StylusPoint(320, 180, 0.5f)
+                },
+                new DrawingAttributes
+                {
+                    Color = Colors.Yellow,
+                    Width = 24,
+                    Height = 8,
+                    StylusTip = StylusTip.Rectangle,
+                    IsHighlighter = true,
+                    IgnorePressure = true
+                });
+
+            // 1. Uniform corner resize must scale highlighter nib proportionally.
+            var hl1 = CreateHighlighter();
+            fixture.Canvas.Strokes.Clear();
+            fixture.Canvas.Strokes.Add(hl1);
+            fixture.Canvas.Select(new StrokeCollection { hl1 });
+            fixture.Window.UpdateCompositeSelectionOverlay();
+            double frameW = selectionOverlay.CurrentFrameWidth;
+            double frameH = selectionOverlay.CurrentFrameHeight;
+            fixture.Window.PrepareCompositeTransformBaseline();
+            fixture.Window.ResizeCompositeSelectionByCorner(new Vector(frameW, frameH), ImageResizeCorner.BottomRight, lockAspect: true);
+            var scaled = MeasureNib(hl1);
+            double expectedScale = selectionOverlay.CurrentFrameWidth / frameW;
+            Check(Math.Abs(scaled.EffectiveW - 24.0 * expectedScale) < 1.0
+                  && Math.Abs(scaled.EffectiveH - 8.0 * expectedScale) < 1.0,
+                $"Uniform corner resize did not scale highlighter nib: expected {24 * expectedScale:F1}x{8 * expectedScale:F1}, got {scaled.EffectiveW:F2}x{scaled.EffectiveH:F2}");
+
+            // 2. Right-edge stretch must widen highlighter X while keeping Y constant.
+            var hl2 = CreateHighlighter();
+            fixture.Canvas.Strokes.Clear();
+            fixture.Canvas.Strokes.Add(hl2);
+            fixture.Canvas.Select(new StrokeCollection { hl2 });
+            fixture.Window.UpdateCompositeSelectionOverlay();
+            double baseW2 = selectionOverlay.CurrentFrameWidth;
+            fixture.Window.PrepareCompositeTransformBaseline();
+            fixture.Window.ResizeCompositeSelectionByCorner(new Vector(baseW2, 0), ImageResizeCorner.Right, lockAspect: false);
+            var stretchedX = MeasureNib(hl2);
+            double scaleX2 = selectionOverlay.CurrentFrameWidth / baseW2;
+            Check(Math.Abs(stretchedX.EffectiveW - 24.0 * scaleX2) < 1.0
+                  && Math.Abs(stretchedX.EffectiveH - 8.0) < 0.5,
+                $"Horizontal edge stretch did not stretch highlighter X independently: expected {24 * scaleX2:F1}x8.0, got {stretchedX.EffectiveW:F2}x{stretchedX.EffectiveH:F2}");
+
+            // 3. Bottom-edge stretch must stretch highlighter Y while keeping X constant.
+            var hl3 = CreateHighlighter();
+            fixture.Canvas.Strokes.Clear();
+            fixture.Canvas.Strokes.Add(hl3);
+            fixture.Canvas.Select(new StrokeCollection { hl3 });
+            fixture.Window.UpdateCompositeSelectionOverlay();
+            double baseH3 = selectionOverlay.CurrentFrameHeight;
+            fixture.Window.PrepareCompositeTransformBaseline();
+            fixture.Window.ResizeCompositeSelectionByCorner(new Vector(0, baseH3), ImageResizeCorner.Bottom, lockAspect: false);
+            var stretchedY = MeasureNib(hl3);
+            double scaleY3 = selectionOverlay.CurrentFrameHeight / baseH3;
+            Check(Math.Abs(stretchedY.EffectiveW - 24.0) < 0.5
+                  && Math.Abs(stretchedY.EffectiveH - 8.0 * scaleY3) < 1.0,
+                $"Vertical edge stretch did not stretch highlighter Y independently: expected 24.0x{8 * scaleY3:F1}, got {stretchedY.EffectiveW:F2}x{stretchedY.EffectiveH:F2}");
+
+            // 4. Selection rotation must rotate highlighter nib angle while keeping size.
+            var hl4 = CreateHighlighter();
+            fixture.Canvas.Strokes.Clear();
+            fixture.Canvas.Strokes.Add(hl4);
+            fixture.Canvas.Select(new StrokeCollection { hl4 });
+            fixture.Window.UpdateCompositeSelectionOverlay();
+            fixture.Window.PrepareCompositeTransformBaseline();
+            fixture.Window.RotateCompositeSelection(45.0);
+            var rotated = MeasureNib(hl4);
+            Check(Math.Abs(rotated.EffectiveW - 24.0) < 0.5
+                  && Math.Abs(rotated.EffectiveH - 8.0) < 0.5
+                  && Math.Abs(rotated.AngleDeg - 45.0) < 1.0,
+                $"Selection rotation did not rotate highlighter nib: got {rotated.EffectiveW:F2}x{rotated.EffectiveH:F2} @ {rotated.AngleDeg:F2}deg");
+
+            // 5. Deferred GPU selection preview commit must also scale highlighter DrawingAttributes.
+            bool savedSoftware = GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+            GpuInkCanvasHost host = null;
+            try
+            {
+                var hl5 = CreateHighlighter();
+                fixture.Canvas.Strokes.Clear();
+                fixture.Canvas.Strokes.Add(hl5);
+                host = GpuInkCanvasHost.TryAttach(fixture.Canvas);
+                Check(host != null && host.IsActive, "Deferred highlighter resize test failed to attach GPU host");
+                Set(fixture.Window, "_gpuInkHost", host);
+                host.FlushNow();
+
+                fixture.Canvas.Select(new StrokeCollection { hl5 });
+                fixture.Window.UpdateCompositeSelectionOverlay();
+                double baseW5 = selectionOverlay.CurrentFrameWidth;
+                double baseH5 = selectionOverlay.CurrentFrameHeight;
+                fixture.Window.PrepareCompositeTransformBaseline();
+                fixture.Window.ResizeCompositeSelectionByCorner(new Vector(baseW5 * 0.5, baseH5 * 0.5), ImageResizeCorner.BottomRight, lockAspect: true);
+                Call(fixture.Window, "CommitCompositeTransformHistory");
+                var deferredScaled = MeasureNib(hl5);
+                double expected5 = selectionOverlay.CurrentFrameWidth / baseW5;
+                Check(Math.Abs(deferredScaled.EffectiveW - 24.0 * expected5) < 1.0
+                      && Math.Abs(deferredScaled.EffectiveH - 8.0 * expected5) < 1.0,
+                    $"Deferred GPU selection commit did not scale highlighter nib: expected {24 * expected5:F1}x{8 * expected5:F1}, got {deferredScaled.EffectiveW:F2}x{deferredScaled.EffectiveH:F2}");
+            }
+            finally
+            {
+                host?.Dispose();
+                GpuInkD3D11Engine.AllowSoftwareRasterizer = savedSoftware;
+            }
+        }
+
+        private static void StylusAndTouchCursorModesAndDotVisual()
+        {
+            var settings = TranslationSettings();
+            Check(settings.Canvas.StylusCursorType == 0,
+                "StylusCursorType must default to 0 (dot)");
+            Check(settings.Canvas.TouchCursorType == 0,
+                "TouchCursorType must default to 0 (hidden)");
+
+            // Verify mode resolution & clamping.
+            settings.Canvas.StylusCursorType = 3;
+            settings.Canvas.CustomStylusCursorPath = @"C:\cursors\pen.cur";
+            Check(MainWindow.ResolveStylusCursorMode(settings) == 3
+                  && MainWindow.ShouldUseCustomStylusCursor(settings, out string penPath)
+                  && penPath == @"C:\cursors\pen.cur",
+                "Custom stylus cursor mode did not resolve");
+
+            settings.Canvas.StylusCursorType = 99;
+            Check(MainWindow.ResolveStylusCursorMode(settings) == 0,
+                "Out-of-range StylusCursorType must fall back to 0");
+
+            settings.Canvas.TouchCursorType = 4;
+            settings.Canvas.CustomTouchCursorPath = @"C:\cursors\touch.cur";
+            Check(MainWindow.ResolveTouchCursorMode(settings) == 4
+                  && MainWindow.ShouldUseCustomTouchCursor(settings, out string touchPath)
+                  && touchPath == @"C:\cursors\touch.cur",
+                "Custom touch cursor mode did not resolve");
+
+            settings.Canvas.TouchCursorType = -3;
+            Check(MainWindow.ResolveTouchCursorMode(settings) == 0,
+                "Out-of-range TouchCursorType must fall back to 0");
+
+            using var fixture = new Fixture(settings, InkCanvasEditingMode.Ink, "pen");
+            var dotTransform = new TranslateTransform();
+            var dot = new System.Windows.Shapes.Ellipse
+            {
+                Width = 5,
+                Height = 5,
+                Visibility = Visibility.Collapsed,
+                RenderTransform = dotTransform
+            };
+            var cursorLayer = new System.Windows.Controls.Canvas { IsHitTestVisible = false };
+            cursorLayer.Children.Add(dot);
+            ((Grid)fixture.Window.Content).Children.Add(cursorLayer);
+            Set(fixture.Window, "DrawingCursorLayer", cursorLayer);
+            Set(fixture.Window, "PenCursorDot", dot);
+            Set(fixture.Window, "PenCursorDotTransform", dotTransform);
+
+            fixture.Window.MarkCanvasPointerSource(isMouse: false, isPen: true);
+            settings.Canvas.StylusCursorType = 0;
+            fixture.Window.SetCursorBasedOnEditingMode(fixture.Canvas);
+            Point hoverPt = new Point(260, 190);
+            fixture.Window.NoteStylusHoverActivity(hoverPt);
+            Call(fixture.Window, "UpdatePenHoverCursor", hoverPt, false);
+            Check(dot.Visibility == Visibility.Visible && fixture.Canvas.Cursor == Cursors.None,
+                "StylusCursorType=0 hover must show PenCursorDot and hide system cursor");
+            Check(fixture.Window.ShouldIgnoreMouseMoveForPenCursor(hoverPt),
+                "Stationary or promoted mouse move at pen hover position must not flicker pointer back to mouse");
+            Check(!fixture.Window.ShouldIgnoreMouseMoveForPenCursor(new Point(hoverPt.X + 40, hoverPt.Y)),
+                "Real mouse movement away from stationary pen position must switch back to mouse cursor");
+
+            // Pen cursor modes: 4=Hidden -> Cursors.None, 1=System -> Cursors.Arrow, 2=BuiltIn -> custom cursor
+            fixture.Window.MarkCanvasPointerSource(isMouse: false, isPen: true);
+            settings.Canvas.StylusCursorType = 4;
+            fixture.Window.SetCursorBasedOnEditingMode(fixture.Canvas);
+            Check(fixture.Canvas.Cursor == Cursors.None,
+                "StylusCursorType=4 (hidden) must set Cursors.None for pen pointer");
+
+            settings.Canvas.StylusCursorType = 1;
+            fixture.Window.SetCursorBasedOnEditingMode(fixture.Canvas);
+            Check(fixture.Canvas.Cursor == Cursors.Arrow,
+                "StylusCursorType=1 (system) must set Cursors.Arrow for pen pointer");
+
+            // Touch cursor modes: 0=Hidden -> Cursors.None, 2=System -> Cursors.Arrow, 1=Dot -> dot visual appears!
+            fixture.Window.MarkCanvasPointerSource(isMouse: false, isPen: false);
+            settings.Canvas.TouchCursorType = 0;
+            fixture.Window.SetCursorBasedOnEditingMode(fixture.Canvas);
+            Check(fixture.Canvas.Cursor == Cursors.None,
+                "TouchCursorType=0 (hidden) must set Cursors.None for touch pointer");
+
+            settings.Canvas.TouchCursorType = 2;
+            fixture.Window.SetCursorBasedOnEditingMode(fixture.Canvas);
+            Check(fixture.Canvas.Cursor == Cursors.Arrow,
+                "TouchCursorType=2 (system) must set Cursors.Arrow for touch pointer");
+
+            settings.Canvas.TouchCursorType = 1;
+            fixture.Window.SetCursorBasedOnEditingMode(fixture.Canvas);
+            Check(fixture.Canvas.Cursor == Cursors.None,
+                "TouchCursorType=1 (dot) must hide system cursor and draw dot visual");
+            fixture.Window.UpdateTouchCursorDot(new Point(240, 180), active: true);
+            Check(dot.Visibility == Visibility.Visible && Field<bool>(fixture.Window, "_touchCursorDotVisible"),
+                "TouchCursorType=1 must show PenCursorDot during active touch");
+            fixture.Window.UpdateTouchCursorDot(new Point(240, 180), active: false);
+            Check(dot.Visibility == Visibility.Collapsed && !Field<bool>(fixture.Window, "_touchCursorDotVisible"),
+                "Ending touch must collapse touch cursor dot");
+
+            // Verify CanvasPage renders both new expanders below mouse cursor.
+            var canvasPage = new Ink_Canvas.Windows.SettingsViews.Pages.CanvasPage();
+            Check(canvasPage.FindName("ExpanderStylusCursor") != null
+                  && canvasPage.FindName("ComboBoxStylusCursorType") is ComboBox stylusCombo && stylusCombo.Items.Count == 5
+                  && canvasPage.FindName("ExpanderTouchCursor") != null
+                  && canvasPage.FindName("ComboBoxTouchCursorType") is ComboBox touchCombo && touchCombo.Items.Count == 5,
+                "CanvasPage must expose 5-option Stylus and Touch cursor selectors below Mouse cursor");
+        }
+
+        private static void AdaptiveSettleAndWheelIdleDelaysMatchHardwareAndSceneLoad()
+        {
+            // Fast hardware + light scene: significantly faster than 650/950 ms.
+            TimeSpan fastSettle = GpuInkCanvasHost.ComputeAdaptiveHeldPreviewSettleDelay(true, 2.0, 1000);
+            TimeSpan fastWheel = GpuInkCanvasHost.ComputeAdaptiveWheelGestureIdleDelay(true, 2.0, 1000);
+            Check(fastSettle == TimeSpan.FromMilliseconds(380),
+                $"Expected fast hardware settle delay 380ms, got {fastSettle.TotalMilliseconds}ms");
+            Check(fastWheel == TimeSpan.FromMilliseconds(320),
+                $"Expected fast hardware wheel idle delay 320ms, got {fastWheel.TotalMilliseconds}ms");
+
+            // Moderate hardware/scene load: smoothly interpolated between min and max.
+            TimeSpan midSettle = GpuInkCanvasHost.ComputeAdaptiveHeldPreviewSettleDelay(true, 27.5, 1000);
+            TimeSpan midWheel = GpuInkCanvasHost.ComputeAdaptiveWheelGestureIdleDelay(true, 27.5, 1000);
+            Check(midSettle > fastSettle && midSettle < TimeSpan.FromMilliseconds(650),
+                $"Expected mid settle delay between 380ms and 650ms, got {midSettle.TotalMilliseconds}ms");
+            Check(midWheel > fastWheel && midWheel < TimeSpan.FromMilliseconds(950),
+                $"Expected mid wheel delay between 320ms and 950ms, got {midWheel.TotalMilliseconds}ms");
+
+            // Slow hardware OR very dense scene: preserves full 650ms / 950ms continuous-zoom grace window.
+            Check(GpuInkCanvasHost.ComputeAdaptiveHeldPreviewSettleDelay(true, 55.0, 1000) == TimeSpan.FromMilliseconds(650)
+                  && GpuInkCanvasHost.ComputeAdaptiveWheelGestureIdleDelay(true, 55.0, 1000) == TimeSpan.FromMilliseconds(950),
+                "Slow hardware must retain the full 650ms settle / 950ms wheel idle delays");
+            Check(GpuInkCanvasHost.ComputeAdaptiveHeldPreviewSettleDelay(true, 4.0, 150_000) == TimeSpan.FromMilliseconds(650)
+                  && GpuInkCanvasHost.ComputeAdaptiveWheelGestureIdleDelay(true, 4.0, 150_000) == TimeSpan.FromMilliseconds(950),
+                "Very dense scenes must retain the full 650ms settle / 950ms wheel idle delays");
+
+            // Software/WARP renderer: always preserves full 650ms / 950ms delays.
+            Check(GpuInkCanvasHost.ComputeAdaptiveHeldPreviewSettleDelay(false, 1.0, 100) == TimeSpan.FromMilliseconds(650)
+                  && GpuInkCanvasHost.ComputeAdaptiveWheelGestureIdleDelay(false, 1.0, 100) == TimeSpan.FromMilliseconds(950),
+                "Software/WARP renderer must always retain the full 650ms settle / 950ms wheel idle delays");
+        }
+
+        private static void LiveGpuAreaEraserCommitsExactVectorTruncationOnRelease()
+        {
+            bool savedDComp = GpuInkD3D11Engine.PreferDirectCompositionPresent;
+            bool savedBitmap = GpuInkD3D11Engine.PreferWriteableBitmapPresent;
+            GpuInkD3D11Engine.PreferDirectCompositionPresent = false;
+            GpuInkD3D11Engine.PreferWriteableBitmapPresent = true;
+            using var fixture = new Fixture(TranslationSettings(), InkCanvasEditingMode.EraseByPoint);
+            GpuInkCanvasHost gpuHost = null;
+            try
+            {
+                fixture.Canvas.Strokes.Clear();
+                var original = new Stroke(
+                    new StylusPointCollection { new StylusPoint(60, 160, 0.5f), new StylusPoint(340, 160, 0.5f) },
+                    new DrawingAttributes { Color = Colors.Crimson, Width = 8, Height = 8, IgnorePressure = true });
+                fixture.Canvas.Strokes.Add(original);
+
+                gpuHost = GpuInkCanvasHost.TryAttach(fixture.Canvas);
+                Check(gpuHost != null && gpuHost.IsActive, "Live GPU area eraser test requires active GPU host");
+                Set(fixture.Window, "_gpuInkHost", gpuHost);
+                Set(fixture.Window, "eraserWidth", 36.0);
+                Set(fixture.Window, "isEraserCircleShape", false);
+                gpuHost.FlushNow();
+
+                // Drag area eraser vertically across the midpoint (x = 200).
+                Call(fixture.Window, "StartEraserPointer", 77L, new Point(200, 120), false);
+                Call(fixture.Window, "MoveEraserPointer", 77L, new Point(200, 200));
+
+                // During drag: GPU shows live Destination-Out transparent hole while original stroke stays intact.
+                Check(fixture.Canvas.Strokes.Count == 1 && fixture.Canvas.Strokes.Contains(original),
+                    "Live GPU area eraser must not fragment inkCanvas.Strokes before pointer release");
+                Check(gpuHost.HasActiveLiveOverlay,
+                    "Live GPU area eraser must render transparent Destination-Out preview during drag");
+
+                // On lift: exact vector truncation splits the stroke into left & right fragments with 1 undo entry.
+                Call(fixture.Window, "EndEraserPointer", 77L);
+                Check(!gpuHost.HasActiveLiveOverlay,
+                    "Releasing area eraser must clear the live GPU overlay");
+                Check(fixture.Canvas.Strokes.Count == 2 && !fixture.Canvas.Strokes.Contains(original),
+                    $"Expected 2 truncated fragments after release, got {fixture.Canvas.Strokes.Count}");
+                Rect leftBounds = fixture.Canvas.Strokes[0].GetBounds();
+                Rect rightBounds = fixture.Canvas.Strokes[1].GetBounds();
+                if (leftBounds.Left > rightBounds.Left) (leftBounds, rightBounds) = (rightBounds, leftBounds);
+                Check(leftBounds.Right < 190 && rightBounds.Left > 210,
+                    $"Truncated fragments must leave an exact gap around x=200: leftRight={leftBounds.Right:F1}, rightLeft={rightBounds.Left:F1}");
+
+                // Undo restores the single uncut original stroke.
+                var machine = Field<TimeMachine>(fixture.Window, "timeMachine");
+                var history = machine.Undo();
+                Check(history != null, "Live GPU area eraser must commit one undo record on release");
+                Call(fixture.Window, "ApplyHistoryToCanvas", history, null, null);
+                Check(fixture.Canvas.Strokes.Count == 1 && fixture.Canvas.Strokes.Contains(original),
+                    "Undo after live GPU area erase must restore the original uncut stroke");
+            }
+            finally
+            {
+                Set(fixture.Window, "_gpuInkHost", null);
+                gpuHost?.Dispose();
+                GpuInkD3D11Engine.PreferDirectCompositionPresent = savedDComp;
+                GpuInkD3D11Engine.PreferWriteableBitmapPresent = savedBitmap;
+            }
+        }
+
+        private static void GpuLineEraseDimsInPlaceAndDeletesOnRelease()
+        {
+            bool savedDComp = GpuInkD3D11Engine.PreferDirectCompositionPresent;
+            bool savedBitmap = GpuInkD3D11Engine.PreferWriteableBitmapPresent;
+            GpuInkD3D11Engine.PreferDirectCompositionPresent = false;
+            GpuInkD3D11Engine.PreferWriteableBitmapPresent = true;
+            using var fixture = new Fixture(TranslationSettings(), InkCanvasEditingMode.EraseByStroke);
+            GpuInkCanvasHost gpuHost = null;
+            try
+            {
+                fixture.Canvas.Strokes.Clear();
+                var victim = new Stroke(
+                    new StylusPointCollection { new StylusPoint(60, 120, 0.5f), new StylusPoint(300, 120, 0.5f) },
+                    new DrawingAttributes { Color = Colors.Red, Width = 16, Height = 16, IgnorePressure = true });
+                var survivor = new Stroke(
+                    new StylusPointCollection { new StylusPoint(60, 210, 0.5f), new StylusPoint(300, 210, 0.5f) },
+                    new DrawingAttributes { Color = Colors.Lime, Width = 16, Height = 16, IgnorePressure = true });
+                fixture.Canvas.Strokes.Add(victim);
+                fixture.Canvas.Strokes.Add(survivor);
+
+                gpuHost = GpuInkCanvasHost.TryAttach(fixture.Canvas);
+                Check(gpuHost != null && gpuHost.IsActive, "GPU line erase test requires active GPU host");
+                Set(fixture.Window, "_gpuInkHost", gpuHost);
+                gpuHost.FlushNow();
+
+                // Swipe across victim: stays in inkCanvas.Strokes and renders semi-transparent (~42% alpha) in GPU.
+                Call(fixture.Window, "MarkStrokesForLineErase", new StrokeCollection { victim });
+                Check(fixture.Canvas.Strokes.Contains(victim) && fixture.Canvas.Strokes.Contains(survivor),
+                    "GPU line erase preview must keep hit stroke in-place in Z-order until pointer release");
+
+                int w = gpuHost.Engine.PixelWidth;
+                int h = gpuHost.Engine.PixelHeight;
+                int px = Math.Clamp((int)Math.Round(180.0 * w / fixture.Canvas.Width), 0, w - 1);
+                int pyVictim = Math.Clamp((int)Math.Round(120.0 * h / fixture.Canvas.Height), 0, h - 1);
+                int pySurvivor = Math.Clamp((int)Math.Round(210.0 * h / fixture.Canvas.Height), 0, h - 1);
+                byte[] pixels = gpuHost.ReadBackPixels();
+                byte victimAlpha = pixels[(pyVictim * w + px) * 4 + 3];
+                byte survivorAlpha = pixels[(pySurvivor * w + px) * 4 + 3];
+                Check(victimAlpha >= 90 && victimAlpha <= 125,
+                    $"GPU line-erase preview must dim hit stroke to ~42% alpha, got A={victimAlpha}");
+                Check(survivorAlpha >= 245,
+                    $"Untouched stroke must remain opaque during GPU line-erase preview, got A={survivorAlpha}");
+
+                // Release: deletes victim in one batch and commits one undo record.
+                Call(fixture.Window, "FinalizePendingLineErase");
+                Check(!fixture.Canvas.Strokes.Contains(victim) && fixture.Canvas.Strokes.Contains(survivor),
+                    "Releasing line eraser must delete the dimmed stroke and preserve untouched strokes");
+                pixels = gpuHost.ReadBackPixels();
+                Check(pixels[(pyVictim * w + px) * 4 + 3] == 0 && pixels[(pySurvivor * w + px) * 4 + 3] >= 245,
+                    "After line-erase release, victim pixels must disappear while survivor stays opaque");
+
+                var machine = Field<TimeMachine>(fixture.Window, "timeMachine");
+                var history = machine.Undo();
+                Check(history != null, "GPU line erase must commit an undo entry on release");
+                Call(fixture.Window, "ApplyHistoryToCanvas", history, null, null);
+                gpuHost.FlushNow();
+                Check(fixture.Canvas.Strokes.Contains(victim),
+                    "Undo after GPU line erase must restore the erased stroke");
+                pixels = gpuHost.ReadBackPixels();
+                Check(pixels[(pyVictim * w + px) * 4 + 3] >= 245,
+                    "Undone line-erased stroke must render back at full opacity");
+            }
+            finally
+            {
+                Set(fixture.Window, "_gpuInkHost", null);
+                gpuHost?.Dispose();
+                GpuInkD3D11Engine.PreferDirectCompositionPresent = savedDComp;
+                GpuInkD3D11Engine.PreferWriteableBitmapPresent = savedBitmap;
+            }
+        }
+
+        private static void ApplyToolStatePreservesLineEraseOverlay()
+        {
+            using var fixture = new Fixture(TranslationSettings(), InkCanvasEditingMode.EraseByStroke);
+            InitializeToolbarState(fixture);
+            var (overlay, _) = AttachLineEraseOverlay(fixture);
+            Call(fixture.Window, "DisableEraserOverlay");
+            Check(!overlay.IsHitTestVisible, "Precondition: overlay disabled before ApplyToolState");
+
+            var stateType = typeof(MainWindow).GetNestedType("ModeToolState", BindingFlags.NonPublic);
+            Check(stateType != null, "ModeToolState nested type not found");
+            var states = Array.CreateInstance(stateType, 3);
+            for (int i = 0; i < 3; i++)
+                states.SetValue(Activator.CreateInstance(stateType), i);
+            var slot1 = states.GetValue(1);
+            stateType.GetField("Valid")?.SetValue(slot1, true);
+            stateType.GetField("ToolMode")?.SetValue(slot1, "eraserByStrokes");
+            stateType.GetField("EditingMode")?.SetValue(slot1, InkCanvasEditingMode.EraseByStroke);
+            Set(fixture.Window, "_modeToolStates", states);
+
+            Call(fixture.Window, "ApplyToolState", 1);
+            Check(overlay.IsHitTestVisible && overlay.Visibility == Visibility.Visible,
+                "ApplyToolState for eraserByStrokes must keep EraserOverlayCanvas enabled so line-erase preview works");
+        }
+
         // Initialize the WPF base only, without starting the app's hardware, plugins or background services.
         private sealed class Fixture : IDisposable
         {
@@ -5627,6 +6199,2116 @@ namespace InkCanvas.Calibration.Tests
             timer.Start();
             Dispatcher.PushFrame(frame);
         }
+
+        private static void ClickThroughCursorWindowAndToolbarZOrderAboveScreenChrome()
+        {
+            var settings = TranslationSettings();
+            using var fixture = new Fixture(settings, InkCanvasEditingMode.EraseByPoint, "eraser");
+
+            // Replace Fixture's uninitialized FloatingToolbarWindow stub so real HWNDs are created
+            // and we can assert actual Win32 Z-order and WM_NCHITTEST behavior.
+            Set(fixture.Window, "_floatingToolbarWindow", null);
+            Set(fixture.Window, "FloatingbarUIForInkReplay", new Grid { Visibility = Visibility.Visible });
+            fixture.Window.EnsureScreenChromeWindow();
+            fixture.Window.EnsureFloatingToolbarWindow();
+            fixture.Window.ShowScreenChromeWindow();
+            fixture.Window.ShowFloatingToolbarWindow();
+            PumpFor(TimeSpan.FromMilliseconds(60));
+
+            var screenChrome = fixture.Window.ScreenChromeWindowInstance;
+            var cursorWin = fixture.Window.DrawingCursorWindowInstance;
+            var toolbarWin = fixture.Window.FloatingToolbarWindowInstance;
+            Check(screenChrome != null && cursorWin != null && toolbarWin != null,
+                "Chrome, cursor overlay, and floating toolbar windows must be created");
+
+            try
+            {
+                // 1. ClickThroughCursorWindow must carry WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
+                // and respond HTTRANSPARENT (-1) to WM_NCHITTEST so WISP/Win32 never steals stylus focus from MainWindow.
+                IntPtr cursorHwnd = new System.Windows.Interop.WindowInteropHelper(cursorWin).Handle;
+                Check(cursorHwnd != IntPtr.Zero, "ClickThroughCursorWindow must have a valid HWND");
+                int exStyle = GetWindowLongPtr32(cursorHwnd, -20);
+                const int wsExTransparent = 0x00000020;
+                const int wsExLayered = 0x00080000;
+                const int wsExNoActivate = 0x08000000;
+                const int wsExToolWindow = 0x00000080;
+                Check((exStyle & wsExTransparent) != 0 && (exStyle & wsExLayered) != 0
+                      && (exStyle & wsExNoActivate) != 0 && (exStyle & wsExToolWindow) != 0,
+                    $"ClickThroughCursorWindow missing click-through styles: exStyle=0x{exStyle:X}");
+                IntPtr hitResult = SendMessage(cursorHwnd, 0x0084 /* WM_NCHITTEST */, IntPtr.Zero, IntPtr.Zero);
+                Check(hitResult == new IntPtr(-1),
+                    $"ClickThroughCursorWindow must return HTTRANSPARENT (-1) on WM_NCHITTEST, got {hitResult}");
+
+                // 2. ScreenChromeWindow must pass through WM_NCHITTEST over non-hit-testable visual elements,
+                // while keeping hit-testing active over EraserOverlayCanvas (#01000000).
+                var ghostDot = new System.Windows.Shapes.Ellipse
+                {
+                    Width = 24,
+                    Height = 24,
+                    Fill = Brushes.Red,
+                    IsHitTestVisible = false,
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(60, 60, 0, 0)
+                };
+                screenChrome.SelectionChromeHost.Children.Add(ghostDot);
+                screenChrome.UpdateLayout();
+                Point dotScreenPx = screenChrome.PointToScreen(new Point(72, 72));
+                Check(screenChrome.ShouldPassThroughNcHitTest(dotScreenPx),
+                    "ScreenChromeWindow must pass through WM_NCHITTEST over IsHitTestVisible=false overlays");
+
+                var eraserOverlay = new System.Windows.Controls.Canvas
+                {
+                    Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)),
+                    Visibility = Visibility.Visible,
+                    IsHitTestVisible = true
+                };
+                screenChrome.SelectionChromeHost.Children.Add(eraserOverlay);
+                screenChrome.UpdateLayout();
+                Check(!screenChrome.ShouldPassThroughNcHitTest(dotScreenPx),
+                    "ScreenChromeWindow must NOT pass through WM_NCHITTEST when active EraserOverlayCanvas is hit-testable");
+
+                // 3. Even after SyncScreenChromeWindowGeometry() and EnableEraserOverlay(),
+                // FloatingToolbarWindow must remain strictly ABOVE ScreenChromeWindow in real Win32 Z-order.
+                Call(fixture.Window, "SyncScreenChromeWindowGeometry");
+                Set(fixture.Window, "EraserOverlayCanvas", eraserOverlay);
+                Set(fixture.Window, "eraserOverlayCanvas", eraserOverlay);
+                fixture.Window.EnableEraserOverlay();
+                PumpFor(TimeSpan.FromMilliseconds(40));
+
+                Check(toolbarWin.VerifyZOrderAboveOwner(),
+                    "FloatingToolbarWindow must remain strictly above ScreenChromeWindow after SyncScreenChromeWindowGeometry & EnableEraserOverlay");
+            }
+            finally
+            {
+                try { toolbarWin?.Close(); } catch { }
+                try { cursorWin?.Close(); } catch { }
+                try { screenChrome?.Close(); } catch { }
+                try { fixture.Window.LeftSidePanelChromeWindowInstance?.Close(); } catch { }
+                try { fixture.Window.RightSidePanelChromeWindowInstance?.Close(); } catch { }
+            }
+        }
+
+        private static void AreaEraserClipsHighlighterCenterHoleAndEdgeWithoutDeletingSurroundingInk()
+        {
+            using var fixture = new Fixture(TranslationSettings(), InkCanvasEditingMode.EraseByPoint, "eraser");
+            fixture.Canvas.Strokes.Clear();
+
+            // 1. Wide horizontal highlighter (W=20, H=40, y=180..220, x=90..410).
+            var hl = new Stroke(
+                new StylusPointCollection { new StylusPoint(100, 200, 0.5f), new StylusPoint(400, 200, 0.5f) },
+                new DrawingAttributes
+                {
+                    Color = Color.FromArgb(128, 255, 255, 0),
+                    Width = 20,
+                    Height = 40,
+                    StylusTip = StylusTip.Rectangle,
+                    IsHighlighter = true,
+                    IgnorePressure = true,
+                    FitToCurve = false
+                });
+            fixture.Canvas.Strokes.Add(hl);
+
+            // Erase ONLY a 12x12 spot at center (250, 200) -> surrounding top/bottom bands must remain intact!
+            var holeResult = Ink_Canvas.Ink.StrokeEraseHelper.ApplyAreaErase(
+                fixture.Canvas.Strokes,
+                new[] { new Ink_Canvas.Ink.EraserSample(new Point(250, 200), 12, 12) },
+                isCircle: true);
+            Check(holeResult.HasChanges && fixture.Canvas.Strokes.Count == 1,
+                $"Erasing center of wide highlighter must carve a hole without deleting the segment, got count={fixture.Canvas.Strokes.Count}");
+            var clipped = fixture.Canvas.Strokes[0] as FilledGlyphStroke;
+            Check(clipped != null && clipped.GlyphGeometry != null,
+                "Clipped highlighter must be a FilledGlyphStroke");
+            Check(!clipped.GlyphGeometry.FillContains(new Point(250, 200)),
+                "Erased center point must be empty");
+            Check(clipped.GlyphGeometry.FillContains(new Point(250, 185))
+                  && clipped.GlyphGeometry.FillContains(new Point(250, 215)),
+                "Untouched highlighter pixels above and below the erased center must stay intact");
+
+            // Line erase passing strictly inside the carved hole must NOT hit; passing over filled band MUST hit.
+            Call(fixture.Window, "EraseStrokesAlongSegment", new Point(248, 200), new Point(252, 200));
+            Check(Field<List<Stroke>>(fixture.Window, "_pendingLineEraseStrokes").Count == 0,
+                "Line erase strictly inside carved hole must not falsely hit the clipped highlighter");
+            Call(fixture.Window, "EraseStrokesAlongSegment", new Point(248, 185), new Point(252, 185));
+            Check(Field<List<Stroke>>(fixture.Window, "_pendingLineEraseStrokes").Count == 1,
+                "Line erase over filled band of clipped highlighter must hit it");
+            Call(fixture.Window, "ClearLineErasePreview");
+            Field<List<Stroke>>(fixture.Window, "_pendingLineEraseStrokes").Clear();
+            Field<HashSet<Stroke>>(fixture.Window, "_pendingLineEraseSet").Clear();
+            // WPF fallback MarkStrokesForLineErase detached clipped from inkCanvas.Strokes for preview; restore it for step 2.
+            if (!fixture.Canvas.Strokes.Contains(clipped))
+                fixture.Canvas.Strokes.Add(clipped);
+
+            // 2. Graze ONLY the top edge (y=175, 24x24 -> y=163..187) -> bottom band y=195..220 must stay intact!
+            var edgeResult = Ink_Canvas.Ink.StrokeEraseHelper.ApplyAreaErase(
+                fixture.Canvas.Strokes,
+                new[]
+                {
+                    new Ink_Canvas.Ink.EraserSample(new Point(150, 175), 24, 24),
+                    new Ink_Canvas.Ink.EraserSample(new Point(350, 175), 24, 24)
+                },
+                isCircle: false);
+            Check(edgeResult.HasChanges && fixture.Canvas.Strokes.Count == 1,
+                $"Grazing top edge of highlighter must not delete the whole stroke, got count={fixture.Canvas.Strokes.Count}");
+            clipped = fixture.Canvas.Strokes[0] as FilledGlyphStroke;
+            Check(clipped != null
+                  && !clipped.GlyphGeometry.FillContains(new Point(200, 182))
+                  && clipped.GlyphGeometry.FillContains(new Point(200, 210)),
+                "Top-edge graze must remove only top edge and keep untouched bottom band");
+
+            // 3. Full cut straight across x=250 (y=150..250) splits into 2 independent selectable islands!
+            var cutResult = Ink_Canvas.Ink.StrokeEraseHelper.ApplyAreaErase(
+                fixture.Canvas.Strokes,
+                new[]
+                {
+                    new Ink_Canvas.Ink.EraserSample(new Point(250, 150), 30, 30),
+                    new Ink_Canvas.Ink.EraserSample(new Point(250, 250), 30, 30)
+                },
+                isCircle: true);
+            Check(cutResult.HasChanges && fixture.Canvas.Strokes.Count == 2,
+                $"Full cut across highlighter must split into 2 independent islands, got count={fixture.Canvas.Strokes.Count}");
+
+            // 4. Transform (move + scale + rotate) and Clone must work cleanly on clipped FilledGlyphStroke.
+            var piece = fixture.Canvas.Strokes[0] as FilledGlyphStroke;
+            Check(piece != null, "Split piece must be FilledGlyphStroke");
+            Rect beforeMove = piece.GetBounds();
+            var clone = piece.Clone() as FilledGlyphStroke;
+            Check(clone != null && clone.GlyphGeometry != null
+                  && Math.Abs(clone.GetBounds().Left - beforeMove.Left) < 0.1,
+                "Clone() on FilledGlyphStroke must preserve geometry");
+            var m = Matrix.Identity;
+            m.Translate(40, 25);
+            piece.Transform(m, false);
+            Rect afterMove = piece.GetBounds();
+            Check(Math.Abs((afterMove.Left - beforeMove.Left) - 40) < 0.5
+                  && Math.Abs((afterMove.Top - beforeMove.Top) - 25) < 0.5,
+                $"Transform() must move FilledGlyphStroke geometry: before={beforeMove}, after={afterMove}");
+        }
+
+        private static void HighlighterUndoRedoFollowsAcrossSelectionGesturesCompactAffineAndAreaErase()
+        {
+            static (double EffectiveW, double EffectiveH, double AngleDeg) MeasureNib(Stroke s)
+            {
+                var da = s.DrawingAttributes;
+                var tip = da.StylusTipTransform;
+                double w = da.Width * Math.Sqrt(tip.M11 * tip.M11 + tip.M12 * tip.M12);
+                double h = da.Height * Math.Sqrt(tip.M21 * tip.M21 + tip.M22 * tip.M22);
+                double angle = Math.Atan2(tip.M12, tip.M11) * (180.0 / Math.PI);
+                return (w, h, angle);
+            }
+
+            static bool HasInkAt(byte[] pixels, int width, int height, int dipX, int dipY)
+            {
+                if (pixels == null || dipX < 0 || dipY < 0 || dipX >= width || dipY >= height)
+                    return false;
+                for (int dy = -2; dy <= 2; dy++)
+                {
+                    int py = dipY + dy;
+                    if (py < 0 || py >= height) continue;
+                    for (int dx = -2; dx <= 2; dx++)
+                    {
+                        int px = dipX + dx;
+                        if (px < 0 || px >= width) continue;
+                        if (pixels[(py * width + px) * 4 + 3] > 20)
+                            return true;
+                    }
+                }
+                return false;
+            }
+
+            var settings = TranslationSettings();
+            bool savedSoftware = GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+            GpuInkCanvasHost host = null;
+            using var fixture = new Fixture(settings, InkCanvasEditingMode.Select, "select");
+            var highlightLayer = new VisualCanvas { Visibility = Visibility.Collapsed };
+            var selectionOverlay = new ImageSelectionOverlay { Visibility = Visibility.Collapsed };
+            Set(fixture.Window, "SelectedInkHighlightLayer", highlightLayer);
+            Set(fixture.Window, "ImageSelectionOverlay", selectionOverlay);
+            var tm = Field<TimeMachine>(fixture.Window, "timeMachine");
+
+            try
+            {
+                host = GpuInkCanvasHost.TryAttach(fixture.Canvas);
+                Check(host != null && host.IsActive, "Highlighter undo/redo test failed to attach GPU host");
+                Set(fixture.Window, "_gpuInkHost", host);
+
+                // --- 1. Normal highlighter: stretch + rotate button -> Undo/Redo restores points, nib & GPU pixels ---
+                var hl = new Stroke(
+                    new StylusPointCollection
+                    {
+                        new StylusPoint(120, 160, 0.5f),
+                        new StylusPoint(280, 160, 0.5f)
+                    },
+                    new DrawingAttributes
+                    {
+                        Color = Colors.Yellow,
+                        Width = 24,
+                        Height = 12,
+                        StylusTip = StylusTip.Rectangle,
+                        IsHighlighter = true,
+                        IgnorePressure = true
+                    });
+                fixture.Canvas.Strokes.Clear();
+                tm.ClearStrokeHistory();
+                fixture.Canvas.Strokes.Add(hl);
+                host.FlushNow();
+
+                Point origP0 = hl.StylusPoints[0].ToPoint();
+                Point origP1 = hl.StylusPoints[1].ToPoint();
+                var origNib = MeasureNib(hl);
+
+                fixture.Canvas.Select(new StrokeCollection { hl });
+                fixture.Window.UpdateCompositeSelectionOverlay();
+                double baseW = selectionOverlay.CurrentFrameWidth;
+                double baseH = selectionOverlay.CurrentFrameHeight;
+                fixture.Window.PrepareCompositeTransformBaseline();
+                Call(fixture.Window, "BeginCompositeSelectionPreview");
+                fixture.Window.ResizeCompositeSelectionByCorner(
+                    new Vector(baseW * 0.5, baseH * 0.5),
+                    ImageResizeCorner.BottomRight,
+                    lockAspect: true);
+                Call(fixture.Window, "CommitCompositeTransformHistory");
+                var scaledNib = MeasureNib(hl);
+                Point scaledP1 = hl.StylusPoints[1].ToPoint();
+                Check(scaledNib.EffectiveW > origNib.EffectiveW * 1.3 && scaledNib.EffectiveH > origNib.EffectiveH * 1.3,
+                    $"Expected deferred lasso resize to scale highlighter nib, before={origNib}, after={scaledNib}");
+
+                // Undo immediately (even while GPU selection preview is still held!)
+                var undoScale = tm.Undo();
+                Check(undoScale != null, "Expected undo entry for highlighter lasso resize");
+                fixture.Window.ApplyHistoryToCanvas(undoScale);
+                var afterUndoNib = MeasureNib(hl);
+                Near(hl.StylusPoints[0].ToPoint(), origP0, "Undo did not restore normal highlighter start point", 0.1);
+                Near(hl.StylusPoints[1].ToPoint(), origP1, "Undo did not restore normal highlighter end point", 0.1);
+                Check(Math.Abs(afterUndoNib.EffectiveW - origNib.EffectiveW) < 0.5
+                      && Math.Abs(afterUndoNib.EffectiveH - origNib.EffectiveH) < 0.5,
+                    $"Undo did not restore normal highlighter nib size: expected {origNib}, got {afterUndoNib}");
+
+                // Redo must re-apply both points and nib size
+                var redoScale = tm.Redo();
+                Check(redoScale != null, "Expected redo entry for highlighter lasso resize");
+                fixture.Window.ApplyHistoryToCanvas(redoScale);
+                var afterRedoNib = MeasureNib(hl);
+                Near(hl.StylusPoints[1].ToPoint(), scaledP1, "Redo did not restore scaled highlighter end point", 0.1);
+                Check(Math.Abs(afterRedoNib.EffectiveW - scaledNib.EffectiveW) < 0.5
+                      && Math.Abs(afterRedoNib.EffectiveH - scaledNib.EffectiveH) < 0.5,
+                    $"Redo did not restore scaled highlighter nib size: expected {scaledNib}, got {afterRedoNib}");
+
+                // Rotate 45 button must rotate rectangular highlighter nib and undo/redo in ONE step
+                fixture.Canvas.Select(new StrokeCollection { hl });
+                Call(fixture.Window, "BtnStrokeSelectionRotate45_Click", fixture.Window, new RoutedEventArgs());
+                var rot45Nib = MeasureNib(hl);
+                Check(Math.Abs(rot45Nib.AngleDeg - 45.0) < 1.5,
+                    $"Rotate45 button did not rotate highlighter nib: angle={rot45Nib.AngleDeg:F2}");
+                var undoRot45 = tm.Undo();
+                fixture.Window.ApplyHistoryToCanvas(undoRot45);
+                var undoRot45Nib = MeasureNib(hl);
+                Check(Math.Abs(undoRot45Nib.AngleDeg) < 1.5,
+                    $"Undo of Rotate45 did not restore highlighter nib angle: angle={undoRot45Nib.AngleDeg:F2}");
+                var redoRot45 = tm.Redo();
+                fixture.Window.ApplyHistoryToCanvas(redoRot45);
+                Check(Math.Abs(MeasureNib(hl).AngleDeg - 45.0) < 1.5,
+                    "Redo of Rotate45 did not re-apply highlighter nib angle");
+
+                // --- 2. Area-erased highlighter (FilledGlyphStroke): selection move/scale/rotate + GPU pixels + Undo/Redo ---
+                var hlForClip = new Stroke(
+                    new StylusPointCollection
+                    {
+                        new StylusPoint(120, 260, 0.5f),
+                        new StylusPoint(320, 260, 0.5f)
+                    },
+                    new DrawingAttributes
+                    {
+                        Color = Color.FromArgb(140, 255, 220, 0),
+                        Width = 36,
+                        Height = 36,
+                        StylusTip = StylusTip.Rectangle,
+                        IsHighlighter = true,
+                        IgnorePressure = true
+                    });
+                fixture.Canvas.Strokes.Clear();
+                tm.ClearStrokeHistory();
+                fixture.Canvas.Strokes.Add(hlForClip);
+
+                var eraseSamples = new List<EraserSample>
+                {
+                    new EraserSample(new Point(220, 260), 22, 22)
+                };
+                Call(fixture.Window, "CommitLiveGpuAreaEraseBatch",
+                    new[] { (eraseSamples, true) });
+                Call(fixture.Window, "CommitPendingGeometryEraseHistory");
+
+                Check(fixture.Canvas.Strokes.Count == 1 && fixture.Canvas.Strokes[0] is FilledGlyphStroke,
+                    $"Expected single clipped FilledGlyphStroke after center hole erase, got count={fixture.Canvas.Strokes.Count}");
+                var clipped = (FilledGlyphStroke)fixture.Canvas.Strokes[0];
+                Rect clippedOrigBounds = clipped.GetBounds();
+                host.FlushNow();
+
+                // Lasso move + scale on clipped FilledGlyphStroke -> Undo -> Redo
+                fixture.Canvas.Select(new StrokeCollection { clipped });
+                fixture.Window.UpdateCompositeSelectionOverlay();
+                fixture.Window.PrepareCompositeTransformBaseline();
+                Call(fixture.Window, "BeginCompositeSelectionPreview");
+                fixture.Window.MoveCompositeSelection(new Vector(160, 90));
+                Call(fixture.Window, "CommitCompositeTransformHistory");
+                Rect clippedMovedBounds = clipped.GetBounds();
+                Check(Math.Abs((clippedMovedBounds.Left - clippedOrigBounds.Left) - 160) < 1.5
+                      && Math.Abs((clippedMovedBounds.Top - clippedOrigBounds.Top) - 90) < 1.5,
+                    $"Clipped highlighter did not move before undo: orig={clippedOrigBounds}, moved={clippedMovedBounds}");
+
+                var undoMove = tm.Undo();
+                Check(undoMove != null, "Expected undo entry for clipped highlighter move");
+                fixture.Window.ApplyHistoryToCanvas(undoMove);
+                Rect clippedAfterUndoMove = clipped.GetBounds();
+                Check(Math.Abs(clippedAfterUndoMove.Left - clippedOrigBounds.Left) < 1.0
+                      && Math.Abs(clippedAfterUndoMove.Top - clippedOrigBounds.Top) < 1.0,
+                    $"Undo did not move clipped highlighter FilledGlyphStroke geometry back! orig={clippedOrigBounds}, afterUndo={clippedAfterUndoMove}");
+
+                // Verify GPU dry ink pixels actually moved back on Undo!
+                int pxW = host.Engine.PixelWidth;
+                int pxH = host.Engine.PixelHeight;
+                byte[] undoPixels = host.ReadBackPixels();
+                Check(HasInkAt(undoPixels, pxW, pxH, (int)Math.Round(clippedOrigBounds.Left + 20), (int)Math.Round(clippedOrigBounds.Top + 18)),
+                    "GPU dry ink missing clipped highlighter at original position after Undo");
+                Check(!HasInkAt(undoPixels, pxW, pxH, (int)Math.Round(clippedMovedBounds.Left + 20), (int)Math.Round(clippedMovedBounds.Top + 18)),
+                    "GPU dry ink left stale clipped highlighter at moved position after Undo");
+
+                var redoMove = tm.Redo();
+                Check(redoMove != null, "Expected redo entry for clipped highlighter move");
+                fixture.Window.ApplyHistoryToCanvas(redoMove);
+                Rect clippedAfterRedoMove = clipped.GetBounds();
+                Check(Math.Abs(clippedAfterRedoMove.Left - clippedMovedBounds.Left) < 1.0
+                      && Math.Abs(clippedAfterRedoMove.Top - clippedMovedBounds.Top) < 1.0,
+                    $"Redo did not restore clipped highlighter FilledGlyphStroke geometry! moved={clippedMovedBounds}, afterRedo={clippedAfterRedoMove}");
+                byte[] redoPixels = host.ReadBackPixels();
+                Check(HasInkAt(redoPixels, pxW, pxH, (int)Math.Round(clippedMovedBounds.Left + 20), (int)Math.Round(clippedMovedBounds.Top + 18)),
+                    "GPU dry ink missing clipped highlighter at moved position after Redo");
+
+                // Undo move AND undo area erase -> must restore original un-erased highlighter; then Redo erase!
+                fixture.Window.ApplyHistoryToCanvas(tm.Undo());
+                fixture.Window.ApplyHistoryToCanvas(tm.Undo());
+                Check(fixture.Canvas.Strokes.Count == 1 && ReferenceEquals(fixture.Canvas.Strokes[0], hlForClip),
+                    "Undoing area erase did not restore original un-erased highlighter stroke");
+                fixture.Window.ApplyHistoryToCanvas(tm.Redo());
+                Check(fixture.Canvas.Strokes.Count == 1 && ReferenceEquals(fixture.Canvas.Strokes[0], clipped),
+                    "Redoing area erase did not restore clipped FilledGlyphStroke");
+
+                // --- 3. Compact-affine chain (two consecutive wheel/canvas gestures) on FilledGlyphStroke -> Undo x2 -> Redo x2 ---
+                fixture.Canvas.Select(new StrokeCollection());
+                Rect preChainBounds = clipped.GetBounds();
+                var m1 = Matrix.Identity;
+                m1.Translate(50, -30);
+                var m2 = Matrix.Identity;
+                m2.ScaleAt(1.5, 1.5, preChainBounds.Left + 50, preChainBounds.Top - 30);
+
+                Call(fixture.Window, "BeginCanvasGestureHistory", new StrokeCollection());
+                clipped.Transform(m1, false);
+                var beforeGeoms1 = Field<Dictionary<FilledGlyphStroke, Geometry>>(fixture.Window, "_canvasGestureGeometries");
+                Call(fixture.Window, "CommitCompactAffineManipulationHistory",
+                    new List<Stroke> { clipped }, m1, null, null, beforeGeoms1);
+                Rect afterChain1Bounds = clipped.GetBounds();
+                Check(Math.Abs((afterChain1Bounds.Left - preChainBounds.Left) - 50) < 1.0,
+                    "Chain gesture 1 did not translate FilledGlyphStroke");
+
+                Call(fixture.Window, "BeginCanvasGestureHistory", new StrokeCollection());
+                clipped.Transform(m2, false);
+                var beforeGeoms2 = Field<Dictionary<FilledGlyphStroke, Geometry>>(fixture.Window, "_canvasGestureGeometries");
+                Call(fixture.Window, "CommitCompactAffineManipulationHistory",
+                    new List<Stroke> { clipped }, m2, null, null, beforeGeoms2);
+                Rect afterChain2Bounds = clipped.GetBounds();
+                Check(afterChain2Bounds.Width > afterChain1Bounds.Width * 1.35,
+                    $"Chain gesture 2 did not scale FilledGlyphStroke: before={afterChain1Bounds}, after={afterChain2Bounds}");
+
+                // Snapshot verification (page switch / history replay) before undo
+                var snapAtChain2 = new Ink_Canvas.UInk.UInkHistorySnapshot(tm.GetAppliedHistorySnapshot());
+                var clonedAtChain2 = snapAtChain2.CloneLegacyStrokes();
+                Check(clonedAtChain2.Count == 1 && clonedAtChain2[0] is FilledGlyphStroke snapGlyph2
+                      && Math.Abs(snapGlyph2.GetBounds().Width - afterChain2Bounds.Width) < 1.5,
+                    "UInkHistorySnapshot did not preserve chained FilledGlyphStroke geometry");
+
+                // Undo chain step 2 -> back to step 1 bounds
+                fixture.Window.ApplyHistoryToCanvas(tm.Undo());
+                Rect afterUndoChain2 = clipped.GetBounds();
+                Check(Math.Abs(afterUndoChain2.Width - afterChain1Bounds.Width) < 1.5
+                      && Math.Abs(afterUndoChain2.Left - afterChain1Bounds.Left) < 1.5,
+                    $"Undo of affine chain continuation did not restore FilledGlyphStroke geometry: expected={afterChain1Bounds}, got={afterUndoChain2}");
+
+                // Undo chain step 1 -> back to exact pre-chain bounds
+                fixture.Window.ApplyHistoryToCanvas(tm.Undo());
+                Rect afterUndoChain1 = clipped.GetBounds();
+                Check(Math.Abs(afterUndoChain1.Width - preChainBounds.Width) < 0.5
+                      && Math.Abs(afterUndoChain1.Left - preChainBounds.Left) < 0.5
+                      && Math.Abs(afterUndoChain1.Top - preChainBounds.Top) < 0.5,
+                    $"Undo of affine chain root did not restore exact FilledGlyphStroke geometry: expected={preChainBounds}, got={afterUndoChain1}");
+
+                // Redo chain step 1 & step 2 -> back to afterChain2Bounds
+                fixture.Window.ApplyHistoryToCanvas(tm.Redo());
+                Check(Math.Abs(clipped.GetBounds().Left - afterChain1Bounds.Left) < 1.0,
+                    "Redo of affine chain root did not restore FilledGlyphStroke geometry");
+                fixture.Window.ApplyHistoryToCanvas(tm.Redo());
+                Check(Math.Abs(clipped.GetBounds().Width - afterChain2Bounds.Width) < 1.5,
+                    "Redo of affine chain continuation did not restore FilledGlyphStroke geometry");
+            }
+            finally
+            {
+                host?.Dispose();
+                GpuInkD3D11Engine.AllowSoftwareRasterizer = savedSoftware;
+            }
+        }
+
+        private static void MouseWheelControlsSelectedInkInsteadOfCanvasWithLivePreviewAndUndo()
+        {
+            static (double EffectiveW, double EffectiveH, double AngleDeg) MeasureNib(Stroke s)
+            {
+                var da = s.DrawingAttributes;
+                var tip = da.StylusTipTransform;
+                double w = da.Width * Math.Sqrt(tip.M11 * tip.M11 + tip.M12 * tip.M12);
+                double h = da.Height * Math.Sqrt(tip.M21 * tip.M21 + tip.M22 * tip.M22);
+                double angle = Math.Atan2(tip.M12, tip.M11) * (180.0 / Math.PI);
+                return (w, h, angle);
+            }
+
+            var settings = TranslationSettings();
+            bool savedSoftware = GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+            GpuInkCanvasHost host = null;
+            using var fixture = new Fixture(settings, InkCanvasEditingMode.Select, "select");
+            Set(fixture.Window, "_currentMode", 1);
+            var highlightLayer = new VisualCanvas { Visibility = Visibility.Collapsed };
+            var selectionOverlay = new ImageSelectionOverlay { Visibility = Visibility.Collapsed };
+            ((Grid)fixture.Window.Content).Children.Add(selectionOverlay);
+            Set(fixture.Window, "SelectedInkHighlightLayer", highlightLayer);
+            Set(fixture.Window, "ImageSelectionOverlay", selectionOverlay);
+            var tm = Field<TimeMachine>(fixture.Window, "timeMachine");
+
+            try
+            {
+                host = GpuInkCanvasHost.TryAttach(fixture.Canvas);
+                Check(host != null && host.IsActive, "Selection wheel test failed to attach GPU host");
+                Set(fixture.Window, "_gpuInkHost", host);
+
+                var unselectedPen = new Stroke(
+                    new StylusPointCollection
+                    {
+                        new StylusPoint(60, 60, 0.5f),
+                        new StylusPoint(120, 60, 0.5f)
+                    },
+                    new DrawingAttributes { Color = Colors.Black, Width = 4, Height = 4 });
+                var selectedHl = new Stroke(
+                    new StylusPointCollection
+                    {
+                        new StylusPoint(220, 220, 0.5f),
+                        new StylusPoint(360, 220, 0.5f)
+                    },
+                    new DrawingAttributes
+                    {
+                        Color = Colors.Yellow,
+                        Width = 24,
+                        Height = 10,
+                        StylusTip = StylusTip.Rectangle,
+                        IsHighlighter = true,
+                        IgnorePressure = true
+                    });
+
+                fixture.Canvas.Strokes.Clear();
+                tm.ClearStrokeHistory();
+                fixture.Canvas.Strokes.Add(unselectedPen);
+                fixture.Canvas.Strokes.Add(selectedHl);
+                host.FlushNow();
+
+                Point unselectedStart = unselectedPen.StylusPoints[0].ToPoint();
+                Point selectedStart = selectedHl.StylusPoints[0].ToPoint();
+                var origNib = MeasureNib(selectedHl);
+
+                fixture.Canvas.Select(new StrokeCollection { selectedHl });
+                fixture.Window.UpdateCompositeSelectionOverlay();
+                fixture.Window.UpdateLayout();
+
+                // Hit-testing over ImageSelectionOverlay must be recognized as a board wheel target.
+                Point overlayCenter = new Point(
+                    selectionOverlay.Margin.Left + selectionOverlay.Width * 0.5,
+                    selectionOverlay.Margin.Top + selectionOverlay.Height * 0.5);
+                Check((bool)Call(fixture.Window, "IsBoardCanvasPoint", overlayCenter),
+                    "IsBoardCanvasPoint must include ImageSelectionOverlay so mouse wheel works inside the selection box");
+
+                // 1. Plain wheel -> moves selected stroke vertically; unselected stroke stays fixed.
+                double overlayTopBefore = selectionOverlay.Margin.Top;
+                Check((bool)Call(fixture.Window, "HandleBoardTouchpadWheel", 120, false, false, false, overlayCenter),
+                    "Plain wheel while ink is selected must be handled");
+                Check(Math.Abs(selectionOverlay.Margin.Top - overlayTopBefore) > 10.0,
+                    "Plain wheel while ink is selected must move the selection box vertically");
+
+                // 2. Shift/Horizontal wheel -> moves selected stroke horizontally.
+                double overlayLeftBefore = selectionOverlay.Margin.Left;
+                Check((bool)Call(fixture.Window, "HandleBoardTouchpadWheel", 120, true, false, false, overlayCenter),
+                    "Horizontal wheel while ink is selected must be handled");
+                Check(Math.Abs(selectionOverlay.Margin.Left - overlayLeftBefore) > 10.0,
+                    "Horizontal wheel while ink is selected must move the selection box horizontally");
+
+                // 3. Ctrl+wheel -> scales selected stroke + highlighter nib (even if pointer is outside box).
+                double overlayWidthBefore = selectionOverlay.CurrentFrameWidth;
+                Check((bool)Call(fixture.Window, "HandleBoardTouchpadWheel", 240, false, true, false, new Point(900, 600)),
+                    "Ctrl+wheel while ink is selected must be handled");
+                Check(selectionOverlay.CurrentFrameWidth > overlayWidthBefore * 1.15,
+                    "Ctrl+wheel while ink is selected must scale the selection box");
+
+                // 4. Alt+wheel -> rotates selected stroke around its center.
+                Check((bool)Call(fixture.Window, "HandleBoardTouchpadWheel", 360, false, false, true, new Point(900, 600)),
+                    "Alt+wheel while ink is selected must be handled");
+                Check(Math.Abs(selectionOverlay.CurrentAngle - 15.0) < 0.5,
+                    $"Alt+wheel while ink is selected must rotate selection by 15deg, got {selectionOverlay.CurrentAngle:F2}");
+
+                // Commit burst -> must apply transforms ONLY to selected stroke & record ONE undo step!
+                int historyBefore = tm.HistoryCount;
+                fixture.Window.CommitSelectionWheelGesture();
+                Check(tm.HistoryCount == historyBefore + 1,
+                    $"Selection wheel burst must commit exactly 1 undo step, delta={tm.HistoryCount - historyBefore}");
+                Near(unselectedPen.StylusPoints[0].ToPoint(), unselectedStart,
+                    "Selection mouse wheel must NOT move unselected canvas strokes", 0.01);
+                Check(selectedHl.StylusPoints[0].ToPoint() != selectedStart,
+                    "Selection mouse wheel did not transform the selected stroke");
+                var afterWheelNib = MeasureNib(selectedHl);
+                Check(afterWheelNib.EffectiveW > origNib.EffectiveW * 1.15
+                      && Math.Abs(afterWheelNib.AngleDeg - 15.0) < 1.5,
+                    $"Selection wheel did not scale/rotate highlighter nib: before={origNib}, after={afterWheelNib}");
+
+                // Undo must restore selected stroke points and highlighter nib in ONE step.
+                fixture.Window.ApplyHistoryToCanvas(tm.Undo());
+                Near(selectedHl.StylusPoints[0].ToPoint(), selectedStart,
+                    "Undo of selection wheel did not restore selected stroke position", 0.1);
+                var undoneNib = MeasureNib(selectedHl);
+                Check(Math.Abs(undoneNib.EffectiveW - origNib.EffectiveW) < 0.5
+                      && Math.Abs(undoneNib.AngleDeg) < 1.5,
+                    $"Undo of selection wheel did not restore highlighter nib: expected {origNib}, got {undoneNib}");
+
+                // Precision touchpad delta while ink is selected must also transform only selected strokes.
+                var tpDelta = Matrix.Identity;
+                tpDelta.Translate(40, -25);
+                Check(fixture.Window.TryHandleSelectionTouchpadDelta(tpDelta),
+                    "Touchpad delta while ink is selected must target the selection");
+                fixture.Window.CommitSelectionWheelGesture();
+                Near(unselectedPen.StylusPoints[0].ToPoint(), unselectedStart,
+                    "Selection touchpad delta must NOT move unselected strokes", 0.01);
+                Near(selectedHl.StylusPoints[0].ToPoint(), new Point(selectedStart.X + 40, selectedStart.Y - 25),
+                    "Selection touchpad delta did not translate selected stroke", 0.5);
+
+                // After clearing selection, mouse wheel must return to controlling the whole canvas!
+                fixture.Window.ClearAllSelection();
+                Check((bool)Call(fixture.Window, "HandleBoardTouchpadWheel", 120, false, false, false, new Point(200, 200)),
+                    "Wheel after clearing selection must still be handled by canvas");
+                Call(fixture.Window, "EndBoardTouchpadGesture");
+                Check(Math.Abs(unselectedPen.StylusPoints[0].Y - unselectedStart.Y) > 10.0,
+                    "After clearing selection, mouse wheel must resume controlling the canvas");
+            }
+            finally
+            {
+                host?.Dispose();
+                GpuInkD3D11Engine.AllowSoftwareRasterizer = savedSoftware;
+            }
+        }
+
+        private static void RealtimeLaserPenRendersLiveNeonAndFadesHeadToTailByMenuSettings()
+        {
+            // 1. Pure arc-length trimming math for head-to-tail laser retraction
+            var poly = new[]
+            {
+                new Point(0, 0),
+                new Point(100, 0),
+                new Point(100, 100)
+            };
+            var cum = InkFadeManager.ComputeCumulativeArcLengths(poly);
+            Check(cum.Length == 3 && Math.Abs(cum[2] - 200.0) < 1e-6,
+                $"Expected cumulative arc length 200, got {(cum.Length > 0 ? cum[^1] : -1)}");
+
+            var atQuarter = InkFadeManager.BuildTrimmedPolylineFromDistance(poly, cum, 50.0);
+            Check(atQuarter.Length == 3, $"Quarter trim should keep 3 vertices, got {atQuarter.Length}");
+            Near(atQuarter[0], new Point(50, 0), "Quarter trim head mismatch", 0.01);
+            Near(atQuarter[^1], new Point(100, 100), "Quarter trim tail must stay anchored", 0.01);
+
+            var atThreeQuarters = InkFadeManager.BuildTrimmedPolylineFromDistance(poly, cum, 150.0);
+            Check(atThreeQuarters.Length == 2, $"Three-quarter trim should keep 2 vertices, got {atThreeQuarters.Length}");
+            Near(atThreeQuarters[0], new Point(100, 50), "Three-quarter trim head mismatch", 0.01);
+            Near(atThreeQuarters[^1], new Point(100, 100), "Three-quarter trim tail must stay anchored", 0.01);
+
+            var atEnd = InkFadeManager.BuildTrimmedPolylineFromDistance(poly, cum, 200.0);
+            Check(atEnd.Length == 0, "Trimming at full length must return empty polyline");
+
+            // 2. Fade duration obeys laser menu speed multiplier
+            int durNormal = InkFadeManager.ComputeLaserFadeDurationMs(1200, 1.0, 2000);
+            int durSlow = InkFadeManager.ComputeLaserFadeDurationMs(1200, 0.5, 2000);
+            int durFast = InkFadeManager.ComputeLaserFadeDurationMs(1200, 2.0, 2000);
+            Check(durSlow > durNormal && durNormal > durFast && durFast >= 120,
+                $"Laser fade durations must scale inversely with speed multiplier: slow={durSlow}, normal={durNormal}, fast={durFast}");
+
+            // 3. Live neon rendering, WinRT pen-type routing, seamless commit handoff, and head-to-tail completion
+            var settings = TranslationSettings();
+            settings.Canvas.EnableInkFade = true;
+            settings.Canvas.InkFadeTime = 80;
+            settings.Canvas.InkFadeSpeedMultiplier = 4.0;
+            settings.Canvas.LaserPenWidth = 6;
+            settings.Canvas.LaserPenAlpha = 128;
+
+            using var fixture = new Fixture(settings, InkCanvasEditingMode.Ink, "pen");
+            var fadeManager = new InkFadeManager(fixture.Window)
+            {
+                IsEnabled = true,
+                FadeTime = 80,
+                FadeSpeedMultiplier = 4.0
+            };
+            Set(fixture.Window, "_inkFadeManager", fadeManager);
+
+            // WinRT wet ink applies to writing pen (0) and highlighter (1), while laser pen (2) uses live 3-layer neon.
+            Set(fixture.Window, "penType", 0);
+            Check(fixture.Window.ShouldRunWinRTInkForCurrentTool(), "WinRT wet ink should apply to writing pen (penType=0)");
+            Set(fixture.Window, "penType", 1);
+            Check(fixture.Window.ShouldRunWinRTInkForCurrentTool(), "WinRT wet ink should apply to highlighter (penType=1)");
+            Set(fixture.Window, "penType", 2);
+            Check(!fixture.Window.ShouldRunWinRTInkForCurrentTool(), "Laser pen (penType=2) must bypass WinRT flat wet ink for live neon");
+            Check(fixture.Window.ShouldUseManualLaserStrokeCollection(), "Laser pen must enable manual real-time stroke collection");
+
+            // Host panel for InkFadeManager is inkCanvas.Parent
+            var hostPanel = fixture.Canvas.Parent as Panel;
+            Check(hostPanel != null, "Fixture inkCanvas must have a parent Panel");
+            int baselineHostChildren = hostPanel.Children.Count;
+
+            // Draw a live laser stroke via StrokeVisual
+            const int laserTouchId = 777;
+            var sv = (StrokeVisual)Call(fixture.Window, "GetStrokeVisual", laserTouchId);
+            Check(sv.IsLaserStroke, "GetStrokeVisual must mark StrokeVisual.IsLaserStroke=true when laser pen is active");
+            sv.Add(new StylusPoint(20, 40, 0.5f));
+            sv.Add(new StylusPoint(120, 40, 0.5f));
+            sv.Add(new StylusPoint(220, 80, 0.5f));
+            sv.Redraw();
+
+            Check(fadeManager.HasLiveLaserStroke(sv.Stroke), "Live neon laser visual must appear BEFORE pointer lift");
+            Check(hostPanel.Children.Count == baselineHostChildren + 1,
+                $"Expected 1 live laser Canvas attached immediately, got {hostPanel.Children.Count - baselineHostChildren}");
+            var liveContainer = hostPanel.Children[hostPanel.Children.Count - 1] as System.Windows.Controls.Canvas;
+            Check(liveContainer != null && liveContainer.Children.Count == 3,
+                "Live laser visual must render 3 neon layers (glow, body, bright core)");
+
+            // Commit via CommitManualTouchStroke: must reuse the exact same visual container without flickering or adding dry ink
+            int strokesBeforeCommit = fixture.Canvas.Strokes.Count;
+            Field<HashSet<int>>(fixture.Window, "_activeTouchStrokeIds").Add(laserTouchId);
+            Call(fixture.Window, "CommitManualTouchStroke", laserTouchId);
+
+            Check(fixture.Canvas.Strokes.Count == strokesBeforeCommit,
+                "Laser stroke must NOT remain in inkCanvas.Strokes after commit");
+            Check(fadeManager.LiveLaserStrokeCount == 0,
+                "Committed live laser stroke must transfer ownership out of _liveLaserVisuals");
+            Check(hostPanel.Children.Contains(liveContainer),
+                "Commit handoff must reuse the existing live neon Canvas in place without flicker");
+
+            // Wait for FadeTime (80ms) + head-to-tail animation (~250ms at 4x) to complete and clean up
+            PumpFor(TimeSpan.FromMilliseconds(550));
+            Check(!hostPanel.Children.Contains(liveContainer),
+                "Head-to-tail laser animation must remove the neon Canvas once finished");
+            Check(fadeManager.ActiveLaserProgressiveAnimationCount == 0,
+                "Active progressive laser animations must clean up completely");
+
+            // Verify canceled live laser strokes clean up cleanly
+            const int canceledId = 778;
+            var svCancel = (StrokeVisual)Call(fixture.Window, "GetStrokeVisual", canceledId);
+            svCancel.Add(new StylusPoint(10, 10, 0.5f));
+            svCancel.Add(new StylusPoint(60, 60, 0.5f));
+            svCancel.Redraw();
+            Check(fadeManager.HasLiveLaserStroke(svCancel.Stroke), "Second live laser stroke should attach");
+            typeof(MainWindow).GetMethod("RemoveVisualCanvas", Members, null, new[] { typeof(int) }, null)
+                !.Invoke(fixture.Window, new object[] { canceledId });
+            Check(!fadeManager.HasLiveLaserStroke(svCancel.Stroke),
+                "Canceling a live laser stroke must immediately detach its live neon visual");
+            Check(hostPanel.Children.Count == baselineHostChildren,
+                "No orphan laser visual may remain in host panel after cancellation");
+        }
+
+        private static void BoardAndVideoBoothToolbarPagesExposeComponentAdvancedAndRulesTabsAndApplyRuntimeSettings()
+        {
+            var previousBoothMode = BoardToolbarRegistry.RenderInBoothMode;
+            try
+            {
+                // 1. Verify BOTH Whiteboard (IsVideoBoothScope=false) and Video Booth (IsVideoBoothScope=true) BoardToolbarPage
+                foreach (bool videoBoothScope in new[] { false, true })
+                {
+                    var page = new Ink_Canvas.Windows.SettingsViews.Pages.BoardToolbarPage
+                    {
+                        IsVideoBoothScope = videoBoothScope
+                    };
+                    var hostWin = new Window
+                    {
+                        Width = 800,
+                        Height = 600,
+                        ShowInTaskbar = false,
+                        WindowStartupLocation = WindowStartupLocation.Manual,
+                        Left = -20000,
+                        Top = -20000,
+                        Content = page
+                    };
+                    hostWin.Show();
+                    try
+                    {
+                        Pump();
+                        var componentTab = (TabItem)page.FindName("ComponentSettingsTab");
+                        var advancedTab = (TabItem)page.FindName("AdvancedSettingsTab");
+                        var rulesTab = (TabItem)page.FindName("HideByRulesTab");
+                        Check(componentTab != null && advancedTab != null && rulesTab != null,
+                            $"BoardToolbarPage (booth={videoBoothScope}) must define ComponentSettingsTab, AdvancedSettingsTab, and HideByRulesTab");
+
+                        // Initially unselected -> all 3 tabs collapsed
+                        Check(page.SelectedEntry == null, $"Initially SelectedEntry must be null (booth={videoBoothScope})");
+                        Check(componentTab.Visibility == Visibility.Collapsed
+                              && advancedTab.Visibility == Visibility.Collapsed
+                              && rulesTab.Visibility == Visibility.Collapsed,
+                            $"All 3 tabs must be Collapsed before selecting a component (booth={videoBoothScope})");
+
+                        // Simulate selecting a component inside a group's ListView (the exact bug that previously left SelectedEntry null!)
+                        var entryNoCustom = new BoardToolbarComponentEntry { Id = videoBoothScope ? BoardToolbarRegistry.BoothCaptureItemId : "board.select" };
+                        var entryWithCustom = new BoardToolbarComponentEntry { Id = "board.eraser" };
+                        var group1 = new BoardToolbarGroupEntry { Id = "g1", Components = new List<BoardToolbarComponentEntry> { entryNoCustom } };
+                        var group2 = new BoardToolbarGroupEntry { Id = "g2", Components = new List<BoardToolbarComponentEntry> { entryWithCustom } };
+                        page.AreaGroups.Clear();
+                        page.AreaGroups.Add(group1);
+                        page.AreaGroups.Add(group2);
+
+                        // Component WITH custom settings (board.eraser) must show all 3 tabs including 组件设置.
+                        var lv2 = new ListView { ItemsSource = group2.Components, SelectedItem = entryWithCustom };
+                        Call(page, "GroupChildList_SelectionChanged", lv2,
+                            new SelectionChangedEventArgs(System.Windows.Controls.Primitives.Selector.SelectionChangedEvent,
+                                Array.Empty<object>(), new object[] { entryWithCustom }));
+                        Check(ReferenceEquals(page.SelectedEntry, entryWithCustom),
+                            $"Selecting item with custom settings must set SelectedEntry (booth={videoBoothScope})");
+                        Check(componentTab.Visibility == Visibility.Visible
+                              && advancedTab.Visibility == Visibility.Visible
+                              && rulesTab.Visibility == Visibility.Visible,
+                            $"Selecting a component with custom settings must show 组件设置, 高级设置, 按规则隐藏 (booth={videoBoothScope})");
+                        Check(page.FindName("TextBoxFixedWidth") == null && page.FindName("TextBoxMarginLeft") == null,
+                            $"BoardToolbarPage ComponentSettingsTab must not contain raw layout textboxes (booth={videoBoothScope})");
+
+                        // Select 组件设置 tab, then switch to a component WITHOUT custom settings -> 组件设置 must hide and switch to 高级设置!
+                        var tabControl = (TabControl)page.FindName("SettingsTabControl");
+                        tabControl.SelectedItem = componentTab;
+
+                        var lv1 = new ListView { ItemsSource = group1.Components, SelectedItem = entryNoCustom };
+                        Call(page, "GroupChildList_SelectionChanged", lv1,
+                            new SelectionChangedEventArgs(System.Windows.Controls.Primitives.Selector.SelectionChangedEvent,
+                                Array.Empty<object>(), new object[] { entryNoCustom }));
+
+                        Check(ReferenceEquals(page.SelectedEntry, entryNoCustom),
+                            $"Selecting item in GroupChildList must set SelectedEntry (booth={videoBoothScope})");
+                        Check(componentTab.Visibility == Visibility.Collapsed
+                              && advancedTab.Visibility == Visibility.Visible
+                              && rulesTab.Visibility == Visibility.Visible,
+                            $"Selecting a component without custom settings must HIDE 组件设置 and show 高级设置 & 按规则隐藏 (booth={videoBoothScope})");
+                        Check(ReferenceEquals(tabControl.SelectedItem, advancedTab),
+                            $"Switching from a custom-settings component to a plain component while on 组件设置 must fall back to 高级设置 (booth={videoBoothScope})");
+
+                        // Verify ButtonAddLayoutGroup_Click adds a layout group (not a rule group),
+                        // and ButtonAddRuleGroup_Click adds a rule group to SelectedEntry.HidingRuleset (not a layout group!).
+                        int groupsBefore = page.AreaGroups.Count;
+                        Call(page, "ButtonAddLayoutGroup_Click", page, new RoutedEventArgs());
+                        Check(page.AreaGroups.Count == groupsBefore + 1,
+                            $"ButtonAddLayoutGroup_Click must add a layout group to AreaGroups (booth={videoBoothScope})");
+
+                        Call(page, "ButtonAddRuleGroup_Click", page, new RoutedEventArgs());
+                        Check(page.AreaGroups.Count == groupsBefore + 1,
+                            $"ButtonAddRuleGroup_Click must NOT mutate AreaGroups (booth={videoBoothScope})");
+                        Check(entryNoCustom.HidingRuleset != null && entryNoCustom.HidingRuleset.Groups.Count == 1,
+                            $"ButtonAddRuleGroup_Click must add a rule group to SelectedEntry.HidingRuleset (booth={videoBoothScope})");
+
+                        // Verify Advanced Settings controls persist to SelectedEntry
+                        var separateCard = (Ink_Canvas.Controls.LabeledSettingsCard)page.FindName("CardShowSeparateBorder");
+                        var redIconCb = (CheckBox)page.FindName("CheckBoxRedStyleIcon");
+                        var redTextCb = (CheckBox)page.FindName("CheckBoxRedStyleText");
+                        Check(separateCard != null && redIconCb != null && redTextCb != null,
+                            $"Advanced settings controls must exist on BoardToolbarPage (booth={videoBoothScope})");
+
+                        separateCard.IsOn = true;
+                        Call(page, "CardShowSeparateBorder_Toggled", separateCard, new RoutedEventArgs());
+                        redIconCb.IsChecked = true;
+                        Call(page, "CheckBoxRedStyleIcon_Changed", redIconCb, new RoutedEventArgs());
+                        redTextCb.IsChecked = true;
+                        Call(page, "CheckBoxRedStyleText_Changed", redTextCb, new RoutedEventArgs());
+
+                        Check(entryNoCustom.ShowSeparateBorder, $"ShowSeparateBorder must persist to entry (booth={videoBoothScope})");
+                        Check(entryNoCustom.GetSettingBool(Ink_Canvas.Controls.Toolbar.FloatingToolbar.ComponentSettingKeys.RedStyleIcon),
+                            $"RedStyleIcon must persist to entry (booth={videoBoothScope})");
+                        Check(entryNoCustom.GetSettingBool(Ink_Canvas.Controls.Toolbar.FloatingToolbar.ComponentSettingKeys.RedStyleText),
+                            $"RedStyleText must persist to entry (booth={videoBoothScope})");
+                    }
+                    finally
+                    {
+                        hostWin.Close();
+                    }
+                }
+
+                // 2. Runtime verification: ShowSeparateBorder splits group pills, RedStyle/FontSize/Margin/FixedSize apply,
+                // and HidingRuleset (including hasInk) dynamically toggles visibility!
+                var settings = TranslationSettings();
+                using var fixture = new Fixture(settings, InkCanvasEditingMode.Ink, "pen");
+                var leftPanel = new StackPanel { Orientation = Orientation.Horizontal };
+                var centerPanel = new StackPanel { Orientation = Orientation.Horizontal };
+                var rightPanel = new StackPanel { Orientation = Orientation.Horizontal };
+
+                var styledPen = new BoardToolbarComponentEntry
+                {
+                    Id = "board.pen",
+                    ShowSeparateBorder = true,
+                    Settings = new Dictionary<string, object>
+                    {
+                        ["fixedWidth"] = 74.0,
+                        ["fixedHeight"] = 56.0,
+                        ["fontSize"] = 14.0,
+                        ["opacity"] = 0.85,
+                        ["marginLeft"] = 4.0,
+                        ["marginRight"] = 6.0,
+                        [Ink_Canvas.Controls.Toolbar.FloatingToolbar.ComponentSettingKeys.RedStyleIcon] = true,
+                        [Ink_Canvas.Controls.Toolbar.FloatingToolbar.ComponentSettingKeys.RedStyleText] = true
+                    }
+                };
+                var clearWithRule = new BoardToolbarComponentEntry
+                {
+                    Id = "board.clear",
+                    HidingRuleset = new Ink_Canvas.Controls.Toolbar.FloatingToolbar.ToolbarRuleset
+                    {
+                        Mode = Ink_Canvas.Controls.Toolbar.FloatingToolbar.ToolbarLogicalMode.Or,
+                        Groups = new List<Ink_Canvas.Controls.Toolbar.FloatingToolbar.ToolbarRuleGroup>
+                        {
+                            new()
+                            {
+                                Rules = new List<Ink_Canvas.Controls.Toolbar.FloatingToolbar.ToolbarRule>
+                                {
+                                    new() { ConditionId = "hasInk", IsReversed = true }
+                                }
+                            }
+                        }
+                    }
+                };
+                var testLayout = new BoardToolbarLayoutSettings
+                {
+                    Areas = new List<BoardToolbarAreaEntry>
+                    {
+                        new()
+                        {
+                            Id = "center",
+                            Groups = new List<BoardToolbarGroupEntry>
+                            {
+                                new()
+                                {
+                                    Id = "tools",
+                                    Components = new List<BoardToolbarComponentEntry>
+                                    {
+                                        new() { Id = "board.select" },
+                                        styledPen,
+                                        clearWithRule
+                                    }
+                                }
+                            }
+                        }
+                    }
+                };
+
+                fixture.Canvas.Strokes.Clear();
+                BoardToolbarRegistry.RebuildToolbar(fixture.Window, leftPanel, centerPanel, rightPanel, testLayout, boothMode: false);
+
+                // 3-item group with middle item ShowSeparateBorder=true must split into 3 separate Border pills!
+                Check(centerPanel.Children.Count == 3,
+                    $"Middle ShowSeparateBorder must split group into 3 pills, got {centerPanel.Children.Count}");
+
+                var penView = ((IBoardToolbarHost)fixture.Window).FindView("board.pen") as BoardToolbarButton;
+                var clearView = ((IBoardToolbarHost)fixture.Window).FindView("board.clear") as BoardToolbarButton;
+                Check(penView != null && clearView != null, "Built board.pen and board.clear views must be registered");
+                Check(penView.Position == ButtonPosition.Single, "Separate-border component must receive ButtonPosition.Single");
+                Check(Math.Abs(penView.ButtonBorderControl.Width - 74.0) < 0.1 && Math.Abs(penView.ButtonBorderControl.Height - 56.0) < 0.1,
+                    $"FixedWidth/FixedHeight must apply to ButtonBorderControl, got {penView.ButtonBorderControl.Width}x{penView.ButtonBorderControl.Height}");
+                Check(Math.Abs(penView.LabelTextBlockControl.FontSize - 14.0) < 0.1,
+                    $"FontSize must apply to LabelTextBlockControl, got {penView.LabelTextBlockControl.FontSize}");
+                Check(Math.Abs(penView.Margin.Left - 4.0) < 0.1 && Math.Abs(penView.Margin.Right - 6.0) < 0.1,
+                    $"Margin settings must apply to BoardToolbarButton, got {penView.Margin}");
+                Check(Math.Abs(penView.Opacity - 0.85) < 0.01, $"Opacity must apply, got {penView.Opacity}");
+                Check(BoardToolbarRegistry.GetUseRedStyleIcon(penView) && BoardToolbarRegistry.GetUseRedStyleText(penView),
+                    "RedStyleIcon and RedStyleText flags must be set on BoardToolbarButton");
+
+                // Tool switch reset must preserve red style!
+                var redBrush = BoardToolbarRegistry.ResolveRedStyleBrush(penView);
+                Call(fixture.Window, "HideSubPanels", "cursor", false, false);
+                Check(Equals(penView.IconGeometryDrawing.Brush, redBrush) && Equals(penView.Foreground, redBrush),
+                    "HideSubPanels tool reset must preserve RedStyleIcon & RedStyleText on BoardToolbarButton");
+
+                // HidingRuleset with !hasInk: hidden while canvas is empty, visible once ink is added!
+                Check(clearView.Visibility == Visibility.Collapsed,
+                    "board.clear with !hasInk hiding rule must be Collapsed when canvas has no ink");
+                fixture.Canvas.Strokes.Add(new Stroke(new StylusPointCollection { new StylusPoint(10, 10), new StylusPoint(30, 30) }));
+                BoardToolbarRegistry.UpdateRuleVisibility(fixture.Window, new FrameworkElement[] { clearView });
+                Check(clearView.Visibility == Visibility.Visible,
+                    "board.clear with !hasInk hiding rule must become Visible once canvas has ink");
+            }
+            finally
+            {
+                BoardToolbarRegistry.RenderInBoothMode = previousBoothMode;
+            }
+        }
+
+        private static bool IsHwndAbove(IntPtr upper, IntPtr lower)
+        {
+            const uint GW_HWNDPREV = 3;
+            IntPtr current = lower;
+            for (int i = 0; i < 4096; i++)
+            {
+                current = GetWindow(current, GW_HWNDPREV);
+                if (current == IntPtr.Zero) return false;
+                if (current == upper) return true;
+            }
+            return false;
+        }
+
+        private static void AreaEraserKeepsOpenPopupMenusAboveScreenChromeAndPassesThroughHitTest()
+        {
+            var settings = TranslationSettings();
+            settings.Advanced.IsAlwaysOnTop = true;
+            using var fixture = new Fixture(settings, InkCanvasEditingMode.EraseByPoint, "eraser");
+
+            fixture.Window.Topmost = true;
+            // Place MainWindow on-screen (fully transparent) so WPF does not clamp the Popup
+            // outside ScreenChromeWindow's (-10000, -10000) offscreen bounds.
+            fixture.Window.Opacity = 0;
+            fixture.Window.Left = 60;
+            fixture.Window.Top = 60;
+            Set(fixture.Window, "_floatingToolbarWindow", null);
+            Set(fixture.Window, "FloatingbarUIForInkReplay", new Grid { Visibility = Visibility.Visible });
+            fixture.Window.EnsureScreenChromeWindow();
+            fixture.Window.EnsureFloatingToolbarWindow();
+            fixture.Window.ShowScreenChromeWindow();
+            fixture.Window.ShowFloatingToolbarWindow();
+            Call(fixture.Window, "SyncScreenChromeWindowGeometry");
+            PumpFor(TimeSpan.FromMilliseconds(60));
+
+            var screenChrome = fixture.Window.ScreenChromeWindowInstance;
+            var cursorWin = fixture.Window.DrawingCursorWindowInstance;
+            var toolbarWin = fixture.Window.FloatingToolbarWindowInstance;
+            Check(screenChrome != null && cursorWin != null && toolbarWin != null,
+                "Chrome, cursor overlay, and floating toolbar windows must be created");
+
+            var popupManager = new PopupManagerHelper
+            {
+                ShouldBeTopmost = () => true,
+                GetHighestChromeHwnd = () => fixture.Window.GetHighestVisibleChromeWindowHwnd()
+            };
+            Set(fixture.Window, "_popupManager", popupManager);
+            popupManager.Initialize(fixture.Window);
+
+            var popupBorder = new Border
+            {
+                Width = 180,
+                Height = 140,
+                Background = Brushes.White
+            };
+            var popup = new System.Windows.Controls.Primitives.Popup
+            {
+                PlacementTarget = fixture.Window,
+                Placement = System.Windows.Controls.Primitives.PlacementMode.Relative,
+                HorizontalOffset = 220,
+                VerticalOffset = 180,
+                StaysOpen = true,
+                Child = popupBorder
+            };
+            popupManager.RegisterPopup(popup);
+
+            try
+            {
+                var eraserOverlay = new System.Windows.Controls.Canvas
+                {
+                    Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)),
+                    Visibility = Visibility.Visible,
+                    IsHitTestVisible = true
+                };
+                screenChrome.SelectionChromeHost.Children.Add(eraserOverlay);
+                Set(fixture.Window, "EraserOverlayCanvas", eraserOverlay);
+                Set(fixture.Window, "eraserOverlayCanvas", eraserOverlay);
+                screenChrome.UpdateLayout();
+
+                fixture.Window.EnableEraserOverlay();
+                popup.IsOpen = true;
+                popupManager.BringToFront(popup);
+                PumpFor(TimeSpan.FromMilliseconds(80));
+
+                // Re-run chrome stack & eraser overlay sync (the exact sequence that used to slam ScreenChromeWindow above the open Popup).
+                Call(fixture.Window, "SyncScreenChromeWindowGeometry");
+                fixture.Window.EnsureChromeWindowZOrderStack();
+                fixture.Window.EnableEraserOverlay();
+                PumpFor(TimeSpan.FromMilliseconds(60));
+
+                var popupSource = PresentationSource.FromVisual(popupBorder) as System.Windows.Interop.HwndSource;
+                IntPtr popupHwnd = popupSource?.Handle ?? IntPtr.Zero;
+                IntPtr chromeHwnd = new System.Windows.Interop.WindowInteropHelper(screenChrome).Handle;
+                IntPtr toolbarHwnd = new System.Windows.Interop.WindowInteropHelper(toolbarWin).Handle;
+                Check(popupHwnd != IntPtr.Zero && chromeHwnd != IntPtr.Zero && toolbarHwnd != IntPtr.Zero,
+                    "Popup, ScreenChromeWindow, and FloatingToolbarWindow must all have valid HWNDs");
+                Check(IsHwndAbove(popupHwnd, chromeHwnd),
+                    "Open menu Popup must remain strictly ABOVE ScreenChromeWindow during Area Eraser mode");
+                Check(IsHwndAbove(popupHwnd, toolbarHwnd),
+                    "Open menu Popup must remain strictly ABOVE FloatingToolbarWindow during Area Eraser mode");
+
+                Check(GetWindowRect(popupHwnd, out NativeRect popupRect), "Must obtain Popup screen rect");
+                var popupCenterPx = new Point(
+                    (popupRect.Left + popupRect.Right) / 2.0,
+                    (popupRect.Top + popupRect.Bottom) / 2.0);
+                Check(screenChrome.ShouldPassThroughNcHitTest(popupCenterPx),
+                    "ScreenChromeWindow must return HTTRANSPARENT over open Popup menu even while EraserOverlayCanvas is active");
+
+                // Empty canvas point well outside the popup and toolbar must still hit EraserOverlayCanvas (not pass through).
+                Point emptyCanvasPx = screenChrome.PointToScreen(new Point(40, 40));
+                Check(!screenChrome.ShouldPassThroughNcHitTest(emptyCanvasPx),
+                    "ScreenChromeWindow must keep intercepting open canvas area for EraserOverlayCanvas outside open popups");
+
+                // Closing the popup restores normal erasing over that screen region immediately.
+                popup.IsOpen = false;
+                PumpFor(TimeSpan.FromMilliseconds(40));
+                Check(!screenChrome.ShouldPassThroughNcHitTest(popupCenterPx),
+                    "Once Popup closes, EraserOverlayCanvas must resume receiving hits over that region");
+            }
+            finally
+            {
+                popup.IsOpen = false;
+                popupManager.Dispose();
+                try { toolbarWin?.Close(); } catch { }
+                try { cursorWin?.Close(); } catch { }
+                try { screenChrome?.Close(); } catch { }
+                try { fixture.Window.LeftSidePanelChromeWindowInstance?.Close(); } catch { }
+                try { fixture.Window.RightSidePanelChromeWindowInstance?.Close(); } catch { }
+            }
+        }
+
+        private static void TouchEraserToGeometryClearsOverlayAndGestureContactsAndCancelsFalseLongPress()
+        {
+            var settings = TranslationSettings();
+            settings.Canvas.ShapeButtonClickEntersShapeMode = true;
+            using var fixture = new Fixture(settings, InkCanvasEditingMode.EraseByPoint, "eraser");
+
+            var eraserOverlay = new System.Windows.Controls.Canvas
+            {
+                Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)),
+                Visibility = Visibility.Visible,
+                IsHitTestVisible = true
+            };
+            Set(fixture.Window, "EraserOverlayCanvas", eraserOverlay);
+            Set(fixture.Window, "eraserOverlayCanvas", eraserOverlay);
+            Set(fixture.Window, "GridInkCanvasSelectionCover", new Grid { Visibility = Visibility.Collapsed });
+            Set(fixture.Window, "_currentMode", 0);
+            Set(fixture.Window, "_pluginWhiteboardStateStore", new Ink_Canvas.Plugins.PluginWhiteboardStateStore());
+
+            var shapeContent = new ShapeDrawPopupContent();
+            Set(fixture.Window, "ShapeDrawPopupContent", shapeContent);
+            var shapePopup = MakePopup();
+            shapePopup.Child = shapeContent;
+            Set(fixture.Window, "BorderDrawShape", shapePopup);
+            var boardShapePopup = MakePopup();
+            Set(fixture.Window, "BoardBorderDrawShape", boardShapePopup);
+
+            // 1. Simulate a touch contact registered in _canvasGestureContacts by EraserOverlay_TouchDown,
+            // then lost capture / disabled overlay -> leaked contact must be cleaned up.
+            var gestureContacts = Field<Dictionary<int, TouchDevice>>(fixture.Window, "_canvasGestureContacts");
+            var leakedTouch = new Contact(901, fixture.Canvas, new Point(120, 120));
+            gestureContacts[leakedTouch.Id] = leakedTouch;
+            fixture.Window.ReleaseCanvasGestureContactFromOverlay(leakedTouch.Id);
+            Check(gestureContacts.Count == 0,
+                "ReleaseCanvasGestureContactFromOverlay must clean up non-owned touch contact from _canvasGestureContacts");
+
+            // 2. BeginPendingShapeMenuMode from Area Eraser must disable EraserOverlayCanvas & clear leaked gesture contacts.
+            fixture.Window.EnableEraserOverlay();
+            gestureContacts[leakedTouch.Id] = leakedTouch;
+            Check(eraserOverlay.Visibility == Visibility.Visible && eraserOverlay.IsHitTestVisible,
+                "EraserOverlayCanvas must be active before switching to geometry");
+            Call(fixture.Window, "BeginPendingShapeMenuMode");
+            Check(eraserOverlay.Visibility == Visibility.Collapsed && !eraserOverlay.IsHitTestVisible,
+                "BeginPendingShapeMenuMode must collapse and disable EraserOverlayCanvas");
+            Check(gestureContacts.Count == 0,
+                "BeginPendingShapeMenuMode must clear any non-owned leaked gesture contacts");
+
+            // 3. ActivateShapeDrawingMode in pinned mode must clear stale isWaitUntilNextTouchDown and allow immediate touch drawing.
+            fixture.Window.EnableEraserOverlay();
+            Set(fixture.Window, "isWaitUntilNextTouchDown", true);
+            Set(fixture.Window, "isFirstTouchCuboid", false);
+            Set(fixture.Window, "drawMultiStepShapeCurrentStep", 1);
+            Call(fixture.Window, "ActivateShapeDrawingMode", 1, true);
+            Check(eraserOverlay.Visibility == Visibility.Collapsed && !eraserOverlay.IsHitTestVisible,
+                "ActivateShapeDrawingMode must disable EraserOverlayCanvas");
+            Check(!Field<bool>(fixture.Window, "isWaitUntilNextTouchDown"),
+                "ActivateShapeDrawingMode must reset stale isWaitUntilNextTouchDown");
+            Check(Field<bool>(fixture.Window, "isFirstTouchCuboid")
+                  && Field<int>(fixture.Window, "drawMultiStepShapeCurrentStep") == 0,
+                "ActivateShapeDrawingMode must reset multi-step shape state");
+
+            // 4. In pinned shape mode (isLongPressSelected=true), even if isWaitUntilNextTouchDown became true,
+            // a new single-finger touch must recover and draw a line stroke instead of getting permanently stuck.
+            fixture.Canvas.Strokes.Clear();
+            Set(fixture.Window, "isWaitUntilNextTouchDown", true);
+            var shapeTouch = new Contact(902, fixture.Canvas, new Point(100, 100));
+            shapeTouch.Down();
+            Check(!Field<bool>(fixture.Window, "isWaitUntilNextTouchDown"),
+                "New single-finger touch in pinned shape mode must reset isWaitUntilNextTouchDown");
+            shapeTouch.Move(new Point(260, 180));
+            shapeTouch.Up(new Point(260, 180));
+            Check(fixture.Canvas.Strokes.Count >= 1,
+                $"Pinned shape touch drawing must produce a stroke, got count={fixture.Canvas.Strokes.Count}");
+
+            // 5. Image_MouseDown followed by ButtonPressCanceled must cancel the 500ms long-press timer
+            // so canceled taps never hijack tool mode into pinned shape drawing.
+            Call(fixture.Window, "BtnPen_Click", fixture.Window, new RoutedEventArgs());
+            Check(Field<int>(fixture.Window, "drawingShapeMode") == 0, "Should be back in pen mode before testing cancel");
+            shapePopup.IsOpen = true;
+            try
+            {
+                var lineBtn = shapeContent.DrawLineBtn;
+                var mouseDownArgs = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+                {
+                    RoutedEvent = UIElement.MouseDownEvent,
+                    Source = lineBtn
+                };
+                Call(fixture.Window, "Image_MouseDown", lineBtn, mouseDownArgs);
+                Call(fixture.Window, "Image_MousePressCanceled", lineBtn, EventArgs.Empty);
+                PumpFor(TimeSpan.FromMilliseconds(600));
+                Check(Field<int>(fixture.Window, "drawingShapeMode") == 0
+                      && !Field<bool>(fixture.Window, "isLongPressSelected"),
+                    "Canceling a GeometryButton press must prevent 500ms Image_MouseDown from hijacking into pinned shape mode");
+            }
+            finally
+            {
+                shapePopup.IsOpen = false;
+            }
+        }
+
+        private static void LongPressShapeMenuCloseWhileFingerHeldDoesNotDrawPhantomShapeOrCorruptMultiStep()
+        {
+            var settings = TranslationSettings();
+            using var fixture = new Fixture(settings, InkCanvasEditingMode.EraseByPoint, "eraser");
+            Set(fixture.Window, "_currentMode", 0);
+            Set(fixture.Window, "GridInkCanvasSelectionCover", new Grid { Visibility = Visibility.Collapsed });
+            Set(fixture.Window, "_pluginWhiteboardStateStore", new Ink_Canvas.Plugins.PluginWhiteboardStateStore());
+
+            var eraserOverlay = new System.Windows.Controls.Canvas
+            {
+                Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)),
+                Visibility = Visibility.Visible,
+                IsHitTestVisible = true
+            };
+            Set(fixture.Window, "EraserOverlayCanvas", eraserOverlay);
+            Set(fixture.Window, "eraserOverlayCanvas", eraserOverlay);
+
+            // 1. Long-press activates Dashed Line (mode 8, pinned=true) and closes the menu while the user's
+            // finger is STILL held down (so InkCanvas_PreviewTouchDown never ran for this finger, and iniP is (0,0)).
+            fixture.Canvas.Strokes.Clear();
+            Set(fixture.Window, "iniP", new Point(0, 0));
+            Call(fixture.Window, "ActivateShapeDrawingMode", 8, true);
+
+            // Simulate the still-held menu finger (id=950) moving over inkCanvas without having triggered TouchDown on inkCanvas.
+            var heldMenuFinger = new Contact(950, fixture.Canvas, new Point(420, 320));
+            var fakeMoveArgs = new TouchEventArgs(heldMenuFinger, 100)
+            {
+                RoutedEvent = UIElement.TouchMoveEvent,
+                Source = fixture.Canvas
+            };
+            Call(fixture.Window, "inkCanvas_TouchMove", fixture.Canvas, fakeMoveArgs);
+            Check(fixture.Canvas.Strokes.Count == 0,
+                $"Moving an untracked finger held down from the closed shape menu must NOT draw phantom strokes from stale iniP, got {fixture.Canvas.Strokes.Count}");
+
+            // Lifting that untracked held finger must NOT commit strokes or alter shape mode.
+            var fakeUpArgs = new TouchEventArgs(heldMenuFinger, 120)
+            {
+                RoutedEvent = UIElement.PreviewTouchUpEvent,
+                Source = fixture.Canvas
+            };
+            Call(fixture.Window, "InkCanvas_PreviewTouchUp", fixture.Canvas, fakeUpArgs);
+            Check(fixture.Canvas.Strokes.Count == 0 && Field<int>(fixture.Window, "drawingShapeMode") == 8,
+                "Lifting the untracked held menu finger must not commit strokes or leave pinned shape mode");
+
+            // 2. While finger #1 (id=950) is still resting untracked, a fresh finger #2 (id=951) draws normally
+            // and finger #1's moves/lift must NOT hijack or prematurely finish finger #2's shape.
+            var activeFinger = new Contact(951, fixture.Canvas, new Point(120, 120));
+            activeFinger.Down();
+            activeFinger.Move(new Point(280, 180));
+            int strokesDuringDrag = fixture.Canvas.Strokes.Count;
+            Check(strokesDuringDrag > 0, "Fresh finger #2 must draw dashed line normally");
+
+            // Untracked finger #1 moves and lifts while finger #2 is still dragging.
+            heldMenuFinger.Position = new Point(550, 380);
+            Call(fixture.Window, "inkCanvas_TouchMove", fixture.Canvas, fakeMoveArgs);
+            Call(fixture.Window, "InkCanvas_PreviewTouchUp", fixture.Canvas, fakeUpArgs);
+            Check(Field<bool>(fixture.Window, "isTouchDown"),
+                "Untracked finger #1 lift must NOT cancel active finger #2's shape drag");
+            activeFinger.Up(new Point(280, 180));
+            Check(!Field<bool>(fixture.Window, "isTouchDown") && fixture.Canvas.Strokes.Count > 0,
+                "Finger #2 lift must finish cleanly and keep the drawn dashed line");
+
+            // 3. Multi-step Cuboid (mode 9, pinned=true): untracked TouchUp or untracked MouseUp after menu close
+            // must NOT advance isFirstTouchCuboid from true -> false before the user draws Step 1!
+            fixture.Canvas.Strokes.Clear();
+            Call(fixture.Window, "ActivateShapeDrawingMode", 9, true);
+            Check(Field<bool>(fixture.Window, "isFirstTouchCuboid"), "Cuboid must start at Step 1");
+
+            Call(fixture.Window, "inkCanvas_TouchMove", fixture.Canvas, fakeMoveArgs);
+            Call(fixture.Window, "InkCanvas_PreviewTouchUp", fixture.Canvas, fakeUpArgs);
+            var strayMouseUp = new MouseButtonEventArgs(Mouse.PrimaryDevice, 200, MouseButton.Left)
+            {
+                RoutedEvent = UIElement.MouseUpEvent,
+                Source = fixture.Canvas
+            };
+            Call(fixture.Window, "inkCanvas_MouseUp", fixture.Canvas, strayMouseUp);
+            Check(Field<bool>(fixture.Window, "isFirstTouchCuboid") && fixture.Canvas.Strokes.Count == 0,
+                "Untracked TouchUp/MouseUp after menu close must NOT advance Cuboid to Step 2 or add phantom strokes");
+
+            // Now a real Step 1 touch draw advances isFirstTouchCuboid -> false, and Step 2 completes the cuboid cleanly.
+            var step1 = new Contact(952, fixture.Canvas, new Point(100, 100));
+            step1.Down();
+            step1.Move(new Point(220, 200));
+            step1.Up(new Point(220, 200));
+            Check(!Field<bool>(fixture.Window, "isFirstTouchCuboid"),
+                "Real Step 1 touch draw must advance Cuboid to Step 2");
+
+            var step2 = new Contact(953, fixture.Canvas, new Point(220, 200));
+            step2.Down();
+            step2.Move(new Point(260, 150));
+            step2.Up(new Point(260, 150));
+            Check(Field<bool>(fixture.Window, "isFirstTouchCuboid") && fixture.Canvas.Strokes.Count >= 4,
+                $"Real Step 2 touch draw must complete Cuboid and reset for next pinned draw, got strokes={fixture.Canvas.Strokes.Count}");
+        }
+
+        private static void LongPressShapeMenuKeepsPopupAliveUntilTouchLiftAndDrawsOnFirstTap()
+        {
+            var settings = TranslationSettings();
+            using var fixture = new Fixture(settings, InkCanvasEditingMode.Ink, "pen");
+            fixture.Window.Left = 60;
+            fixture.Window.Top = 60;
+            fixture.Window.Opacity = 0;
+            Pump();
+
+            Set(fixture.Window, "_currentMode", 0);
+            Set(fixture.Window, "GridInkCanvasSelectionCover", new Grid { Visibility = Visibility.Collapsed });
+            Set(fixture.Window, "_pluginWhiteboardStateStore", new Ink_Canvas.Plugins.PluginWhiteboardStateStore());
+
+            var shapeContent = new ShapeDrawPopupContent();
+            var boardShapeContent = new ShapeDrawPopupContent();
+            Set(fixture.Window, "ShapeDrawPopupContent", shapeContent);
+            Set(fixture.Window, "BoardShapeDrawPopupContent", boardShapeContent);
+
+            var shapePopup = new System.Windows.Controls.Primitives.Popup
+            {
+                AllowsTransparency = true,
+                StaysOpen = true,
+                Placement = System.Windows.Controls.Primitives.PlacementMode.Relative,
+                PlacementTarget = fixture.Window,
+                HorizontalOffset = 40,
+                VerticalOffset = 40,
+                Child = shapeContent
+            };
+            var boardShapePopup = new System.Windows.Controls.Primitives.Popup
+            {
+                AllowsTransparency = true,
+                StaysOpen = true,
+                Placement = System.Windows.Controls.Primitives.PlacementMode.Relative,
+                PlacementTarget = fixture.Window,
+                Child = boardShapeContent
+            };
+            Set(fixture.Window, "BorderDrawShape", shapePopup);
+            Set(fixture.Window, "BoardBorderDrawShape", boardShapePopup);
+            shapePopup.Closed += (_, _) => Call(fixture.Window, "OnShapeDrawPopupClosed");
+
+            // Whiteboard BoardShapeDrawPopupContent must resolve coordinates/hyperbola/parabola too.
+            Check((int)Call(fixture.Window, "GetShapeDrawingModeForSender", boardShapeContent.DrawCoordinate1Btn) == 11,
+                "BoardShapeDrawPopupContent.DrawCoordinate1Btn must resolve to mode 11");
+            Check((int)Call(fixture.Window, "GetShapeDrawingModeForSender", boardShapeContent.DrawHyperbolaBtn) == 24,
+                "BoardShapeDrawPopupContent.DrawHyperbolaBtn must resolve to mode 24");
+            Check((int)Call(fixture.Window, "GetShapeDrawingModeForSender", boardShapeContent.DrawParabola2Btn) == 21,
+                "BoardShapeDrawPopupContent.DrawParabola2Btn must resolve to mode 21");
+
+            try
+            {
+                // Case A: Long-press held past 500ms + close-animation duration keeps Popup open until finger lifts ON button.
+                AnimationsHelper.ShowPopupWithSlideAndFade(shapePopup, duration: 0.05);
+                PumpFor(TimeSpan.FromMilliseconds(90));
+                Check(shapePopup.IsOpen, "BorderDrawShape must open");
+
+                var lineBtn = shapeContent.DrawLineBtn;
+                var popupTouchA = new ElementContact(960, lineBtn, new Point(20, 20));
+                popupTouchA.Down();
+                var mouseDownA = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+                {
+                    RoutedEvent = UIElement.MouseDownEvent,
+                    Source = lineBtn
+                };
+                Call(fixture.Window, "Image_MouseDown", lineBtn, mouseDownA);
+
+                // Hold finger down well past the 500ms long-press threshold.
+                PumpFor(TimeSpan.FromMilliseconds(700));
+                Check(Field<int>(fixture.Window, "drawingShapeMode") == 1
+                      && Field<bool>(fixture.Window, "isLongPressSelected"),
+                    "500ms long-press must activate pinned Line shape mode");
+                Check(lineBtn.Opacity <= 0.35,
+                    $"Long-press must dim GeometryButton for confirmation feedback, got Opacity={lineBtn.Opacity}");
+                Check(shapePopup.IsOpen && AnimationsHelper.IsPopupTargetingOpen(shapePopup),
+                    "BorderDrawShape must stay open while finger is still held down after long-press");
+
+                // Lift finger directly on button: menu closes cleanly after input pass and first canvas touch draws immediately.
+                popupTouchA.Up();
+                var mouseUpA = new MouseButtonEventArgs(Mouse.PrimaryDevice, 1, MouseButton.Left)
+                {
+                    RoutedEvent = UIElement.MouseUpEvent,
+                    Source = lineBtn
+                };
+                Call(fixture.Window, "ShapeButton_ButtonMouseUp", lineBtn, mouseUpA);
+                PumpFor(TimeSpan.FromMilliseconds(450));
+
+                Check(!shapePopup.IsOpen,
+                    "BorderDrawShape must close after lifting finger from long-pressed GeometryButton");
+                Check(lineBtn.Opacity >= 0.99,
+                    $"GeometryButton opacity must restore after long-press lift, got {lineBtn.Opacity}");
+
+                fixture.Canvas.Strokes.Clear();
+                var firstTap = new Contact(961, fixture.Canvas, new Point(100, 100));
+                firstTap.Down();
+                firstTap.Move(new Point(280, 180));
+                firstTap.Up(new Point(280, 180));
+                Check(fixture.Canvas.Strokes.Count >= 1,
+                    $"Very first canvas touch after long-press lift must draw shape immediately, got count={fixture.Canvas.Strokes.Count}");
+
+                // Case B: Long-press held past 500ms, finger slides OFF button (ButtonPressCanceled), then lifts anywhere.
+                AnimationsHelper.ShowPopupWithSlideAndFade(shapePopup, duration: 0.05);
+                PumpFor(TimeSpan.FromMilliseconds(90));
+                Check(shapePopup.IsOpen, "BorderDrawShape must reopen for Case B");
+
+                var dashedBtn = shapeContent.DrawDashedLineBtn;
+                var popupTouchB = new ElementContact(962, dashedBtn, new Point(20, 20));
+                popupTouchB.Down();
+                var mouseDownB = new MouseButtonEventArgs(Mouse.PrimaryDevice, 2, MouseButton.Left)
+                {
+                    RoutedEvent = UIElement.MouseDownEvent,
+                    Source = dashedBtn
+                };
+                Call(fixture.Window, "Image_MouseDown", dashedBtn, mouseDownB);
+                PumpFor(TimeSpan.FromMilliseconds(650));
+
+                Check(Field<int>(fixture.Window, "drawingShapeMode") == 8
+                      && Field<bool>(fixture.Window, "isLongPressSelected")
+                      && shapePopup.IsOpen,
+                    "Long-press must activate pinned Dashed Line while keeping popup open");
+
+                // Sliding off button after 500ms triggers Image_MousePressCanceled but must keep menu armed for lift.
+                Call(fixture.Window, "Image_MousePressCanceled", dashedBtn, EventArgs.Empty);
+                Check(shapePopup.IsOpen, "Sliding off button before lifting must still keep popup open until touch lift");
+
+                // Lifting touch (without ShapeButton_ButtonMouseUp) must still close the menu via PostProcessInput watcher.
+                popupTouchB.Up();
+                PumpFor(TimeSpan.FromMilliseconds(450));
+                Check(!shapePopup.IsOpen && dashedBtn.Opacity >= 0.99,
+                    $"Lifting touch after sliding off long-pressed button must close menu and restore opacity (isOpen={shapePopup.IsOpen}, opacity={dashedBtn.Opacity})");
+            }
+            finally
+            {
+                shapePopup.IsOpen = false;
+                boardShapePopup.IsOpen = false;
+            }
+        }
+
+        private static void PopupHideDefersIsOpenFalseWhileTouchHeldOnPopupRootAndCancelsOnReopen()
+        {
+            var settings = TranslationSettings();
+            using var fixture = new Fixture(settings, InkCanvasEditingMode.Ink, "pen");
+            fixture.Window.Left = 60;
+            fixture.Window.Top = 60;
+            fixture.Window.Opacity = 0;
+            Pump();
+
+            var content = new Border { Width = 140, Height = 90, Background = Brushes.White };
+            var popup = new System.Windows.Controls.Primitives.Popup
+            {
+                AllowsTransparency = true,
+                StaysOpen = true,
+                Placement = System.Windows.Controls.Primitives.PlacementMode.Relative,
+                PlacementTarget = fixture.Window,
+                HorizontalOffset = 50,
+                VerticalOffset = 50,
+                Child = content
+            };
+
+            try
+            {
+                AnimationsHelper.ShowPopupWithSlideAndFade(popup, duration: 0.05);
+                PumpFor(TimeSpan.FromMilliseconds(100));
+                Check(popup.IsOpen, "Popup must open before testing mid-touch hide deferral");
+
+                var touch1 = new ElementContact(970, content, new Point(30, 30));
+                touch1.Down();
+
+                // Trigger close animation while finger is still pressed inside PopupRoot.
+                AnimationsHelper.HidePopupWithSlideAndFade(popup, duration: 0.05);
+                PumpFor(TimeSpan.FromMilliseconds(220));
+
+                Check(popup.IsOpen,
+                    "HidePopupWithSlideAndFade must NOT set popup.IsOpen=false while a touch contact is still active in PopupRoot");
+                Check(AnimationsHelper.IsPopupCloseDeferredForActiveTouch(popup),
+                    "HidePopupWithSlideAndFade must mark close as deferred for active touch");
+                Check(!AnimationsHelper.IsPopupTargetingOpen(popup),
+                    "IsPopupTargetingOpen must return false while deferred close is pending");
+
+                // Lifting the touch must complete the deferred close on the next Input dispatcher pass.
+                touch1.Up();
+                PumpFor(TimeSpan.FromMilliseconds(80));
+                Check(!popup.IsOpen && !AnimationsHelper.IsPopupCloseDeferredForActiveTouch(popup),
+                    "Deferred popup close must complete immediately after the active touch lifts");
+
+                // Reopening while close is deferred must cancel the deferred close even after the finger lifts.
+                AnimationsHelper.ShowPopupWithSlideAndFade(popup, duration: 0.05);
+                PumpFor(TimeSpan.FromMilliseconds(100));
+                var touch2 = new ElementContact(971, content, new Point(30, 30));
+                touch2.Down();
+                AnimationsHelper.HidePopupWithSlideAndFade(popup, duration: 0.05);
+                PumpFor(TimeSpan.FromMilliseconds(220));
+                Check(popup.IsOpen && AnimationsHelper.IsPopupCloseDeferredForActiveTouch(popup),
+                    "Second close must also defer while touch2 is held");
+
+                AnimationsHelper.ShowPopupWithSlideAndFade(popup, duration: 0.05);
+                touch2.Up();
+                PumpFor(TimeSpan.FromMilliseconds(150));
+                Check(popup.IsOpen && !AnimationsHelper.IsPopupCloseDeferredForActiveTouch(popup),
+                    "Reopening a popup with a deferred close must keep it open after touch lift");
+            }
+            finally
+            {
+                popup.IsOpen = false;
+            }
+        }
+
+        private static void SplitPenAndEraserTemporarilyShowHiddenVariantAndSyncEraserTabsAndMenu()
+        {
+            var settings = TranslationSettings();
+            settings.Appearance.DisableToolbarAnimation = true;
+            using var fixture = new Fixture(settings, InkCanvasEditingMode.Ink, "pen");
+            InitializeToolbarState(fixture);
+            Set(fixture.Window, "_currentMode", 0);
+            Set(fixture.Window, "penType", 0);
+            Set(fixture.Window, "_currentToolMode", "pen");
+            Set(fixture.Window, "GridInkCanvasSelectionCover", new Grid { Visibility = Visibility.Collapsed });
+            Set(fixture.Window, "_pluginWhiteboardStateStore", new Ink_Canvas.Plugins.PluginWhiteboardStateStore());
+
+            var eraserOverlay = new System.Windows.Controls.Canvas
+            {
+                Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)),
+                Visibility = Visibility.Collapsed,
+                IsHitTestVisible = false
+            };
+            Set(fixture.Window, "EraserOverlayCanvas", eraserOverlay);
+            Set(fixture.Window, "eraserOverlayCanvas", eraserOverlay);
+
+            var penPopup = MakePopup();
+            var boardPenPopup = MakePopup();
+            var eraserPopup = MakePopup();
+            var boardEraserPopup = MakePopup();
+            var eraserContent = new EraserPopupContent();
+            var boardEraserContent = new EraserPopupContent { IsBoardMode = true };
+            Set(fixture.Window, "PenPalette", penPopup);
+            Set(fixture.Window, "BoardPenPalette", boardPenPopup);
+            Set(fixture.Window, "EraserSizePanel", eraserPopup);
+            Set(fixture.Window, "BoardEraserSizePanel", boardEraserPopup);
+            Set(fixture.Window, "EraserPopupContent", eraserContent);
+            Set(fixture.Window, "BoardEraserPopupContent", boardEraserContent);
+
+            // Build Floating Toolbar with split Pen (Pen+Highlighter ON, LaserPen OFF) and split Eraser (Area ON, Stroke OFF)
+            Set(fixture.Window, "_floatingToolbarWindow", null);
+            Set(fixture.Window, "FloatingbarUIForInkReplay", new Grid { Visibility = Visibility.Visible });
+            fixture.Window.EnsureFloatingToolbarWindow();
+            var floatingRoot = fixture.Window.StackPanelFloatingBarRoot;
+            Ink_Canvas.Controls.Toolbar.FloatingToolbar.ToolbarRegistry.ClearInjected(floatingRoot);
+            var toolbarHost = new Ink_Canvas.Controls.Toolbar.FloatingToolbar.ToolbarHost(fixture.Window);
+            typeof(MainWindow).GetProperty("ToolbarHost", Members)?.SetValue(fixture.Window, toolbarHost);
+
+            var floatingPenEntry = new Ink_Canvas.Controls.Toolbar.FloatingToolbar.ToolbarComponentEntry
+            {
+                Id = "builtin.pen",
+                HidingRuleset = Ink_Canvas.Controls.Toolbar.FloatingToolbar.ToolbarRuleset.AlwaysShow()
+            };
+            floatingPenEntry.SetSetting(Ink_Canvas.Controls.Toolbar.ToolGroupSettings.ModeKey, "grouped");
+            floatingPenEntry.SetSetting(Ink_Canvas.Controls.Toolbar.ToolGroupSettings.ShowPrimaryKey, true);
+            floatingPenEntry.SetSetting(Ink_Canvas.Controls.Toolbar.ToolGroupSettings.ShowSecondaryKey, true);
+            floatingPenEntry.SetSetting(Ink_Canvas.Controls.Toolbar.ToolGroupSettings.ShowTertiaryKey, false);
+
+            var floatingEraserEntry = new Ink_Canvas.Controls.Toolbar.FloatingToolbar.ToolbarComponentEntry
+            {
+                Id = "builtin.eraser",
+                HidingRuleset = Ink_Canvas.Controls.Toolbar.FloatingToolbar.ToolbarRuleset.AlwaysShow()
+            };
+            floatingEraserEntry.SetSetting(Ink_Canvas.Controls.Toolbar.ToolGroupSettings.ModeKey, "grouped");
+            floatingEraserEntry.SetSetting(Ink_Canvas.Controls.Toolbar.ToolGroupSettings.ShowPrimaryKey, true);
+            floatingEraserEntry.SetSetting(Ink_Canvas.Controls.Toolbar.ToolGroupSettings.ShowSecondaryKey, false);
+
+            var floatingLayout = new Ink_Canvas.Controls.Toolbar.FloatingToolbar.ToolbarLayoutSettings
+            {
+                Components = new List<Ink_Canvas.Controls.Toolbar.FloatingToolbar.ToolbarComponentEntry>
+                {
+                    floatingPenEntry,
+                    floatingEraserEntry
+                }
+            };
+            Call(fixture.Window, "ResetPenAndEraserToolbarRegistrations");
+            Ink_Canvas.Controls.Toolbar.FloatingToolbar.ToolbarRegistry.SetVisibilityAnimationEnabled(false);
+            Ink_Canvas.Controls.Toolbar.FloatingToolbar.ToolbarRegistry.Populate(
+                toolbarHost, floatingRoot, floatingLayout, Orientation.Horizontal);
+
+            // Build Board Toolbar with the same split Pen & split Eraser config
+            var boardLeft = new StackPanel { Orientation = Orientation.Horizontal };
+            var boardCenter = new StackPanel { Orientation = Orientation.Horizontal };
+            var boardRight = new StackPanel { Orientation = Orientation.Horizontal };
+            var boardPenEntry = new BoardToolbarComponentEntry { Id = "board.pen" };
+            boardPenEntry.SetSetting(Ink_Canvas.Controls.Toolbar.ToolGroupSettings.ModeKey, "grouped");
+            boardPenEntry.SetSetting(Ink_Canvas.Controls.Toolbar.ToolGroupSettings.ShowPrimaryKey, true);
+            boardPenEntry.SetSetting(Ink_Canvas.Controls.Toolbar.ToolGroupSettings.ShowSecondaryKey, true);
+            boardPenEntry.SetSetting(Ink_Canvas.Controls.Toolbar.ToolGroupSettings.ShowTertiaryKey, false);
+
+            var boardEraserEntry = new BoardToolbarComponentEntry { Id = "board.eraser" };
+            boardEraserEntry.SetSetting(Ink_Canvas.Controls.Toolbar.ToolGroupSettings.ModeKey, "grouped");
+            boardEraserEntry.SetSetting(Ink_Canvas.Controls.Toolbar.ToolGroupSettings.ShowPrimaryKey, true);
+            boardEraserEntry.SetSetting(Ink_Canvas.Controls.Toolbar.ToolGroupSettings.ShowSecondaryKey, false);
+
+            var boardLayout = new BoardToolbarLayoutSettings
+            {
+                Areas = new List<BoardToolbarAreaEntry>
+                {
+                    new()
+                    {
+                        Id = "center",
+                        Groups = new List<BoardToolbarGroupEntry>
+                        {
+                            new()
+                            {
+                                Id = "pen-group",
+                                Components = new List<BoardToolbarComponentEntry> { boardPenEntry }
+                            },
+                            new()
+                            {
+                                Id = "eraser-group",
+                                Components = new List<BoardToolbarComponentEntry> { boardEraserEntry }
+                            }
+                        }
+                    }
+                }
+            };
+            var previousBooth = BoardToolbarRegistry.RenderInBoothMode;
+            try
+            {
+                BoardToolbarRegistry.RebuildToolbar(fixture.Window, boardLeft, boardCenter, boardRight, boardLayout, boothMode: false);
+                fixture.Window.UpdateToolbarComponentVisibility();
+
+                var floatingPen = fixture.Window.GetPenToolbarButton(0);
+                var floatingHighlighter = fixture.Window.GetPenToolbarButton(1);
+                var floatingLaser = fixture.Window.GetPenToolbarButton(2);
+                var boardPen = fixture.Window.GetBoardPenToolbarButton(0);
+                var boardHighlighter = fixture.Window.GetBoardPenToolbarButton(1);
+                var boardLaser = fixture.Window.GetBoardPenToolbarButton(2);
+
+                Check(floatingPen != null && floatingHighlighter != null && floatingLaser != null,
+                    "Split floating pen must build all 3 pen variant views including disabled laser pen");
+                Check(boardPen != null && boardHighlighter != null && boardLaser != null,
+                    "Split board pen must build all 3 pen variant views including disabled laser pen");
+
+                // 1. Disabled laser pen must start Collapsed while writing pen is active, and board pill corners must be First + Last.
+                Check(floatingPen.Visibility == Visibility.Visible
+                      && floatingHighlighter.Visibility == Visibility.Visible
+                      && floatingLaser.Visibility == Visibility.Collapsed,
+                    "Disabled split laser pen must start Collapsed on floating toolbar");
+                Check(boardPen.Visibility == Visibility.Visible
+                      && boardHighlighter.Visibility == Visibility.Visible
+                      && boardLaser.Visibility == Visibility.Collapsed
+                      && boardPen.Position == ButtonPosition.First
+                      && boardHighlighter.Position == ButtonPosition.Last,
+                    "Disabled split laser pen must start Collapsed on board toolbar with First/Last corners on visible buttons");
+
+                // 2. Switching to disabled Laser Pen via menu tab must temporarily show & highlight it on BOTH toolbars!
+                Set(fixture.Window, "penType", 2);
+                fixture.Window.UpdateToolbarComponentVisibility();
+                Call(fixture.Window, "HideSubPanels", "pen", false, false);
+                Check(floatingLaser.Visibility == Visibility.Visible
+                      && ReferenceEquals(fixture.Window.Pen_Icon, floatingLaser),
+                    "Switching to disabled laser pen must temporarily show and target it on floating toolbar");
+                Check(boardLaser.Visibility == Visibility.Visible
+                      && boardPen.Position == ButtonPosition.First
+                      && boardHighlighter.Position == ButtonPosition.Middle
+                      && boardLaser.Position == ButtonPosition.Last,
+                    "Switching to disabled laser pen must temporarily show it on board toolbar and recompute pill corners");
+
+                // 3. Switching back to Writing Pen must hide the temporary Laser Pen again and restore First/Last corners!
+                Set(fixture.Window, "penType", 0);
+                fixture.Window.UpdateToolbarComponentVisibility();
+                Call(fixture.Window, "HideSubPanels", "pen", false, false);
+                Check(floatingLaser.Visibility == Visibility.Collapsed
+                      && boardLaser.Visibility == Visibility.Collapsed
+                      && boardHighlighter.Position == ButtonPosition.Last,
+                    "Switching away from temporary laser pen must hide it again on both toolbars");
+
+                // 4. Split Eraser: Area Eraser ON, Stroke Eraser OFF -> Stroke Eraser starts Collapsed.
+                var floatingAreaEraser = fixture.Window.GetEraserToolbarButton(0);
+                var floatingStrokeEraser = fixture.Window.GetEraserToolbarButton(1);
+                var boardAreaEraser = fixture.Window.GetBoardEraserToolbarButton(0);
+                var boardStrokeEraser = fixture.Window.GetBoardEraserToolbarButton(1);
+                Check(floatingAreaEraser != null && floatingStrokeEraser != null
+                      && boardAreaEraser != null && boardStrokeEraser != null,
+                    "Split eraser must build both area and stroke eraser views including disabled stroke eraser");
+                Check(floatingAreaEraser.Visibility == Visibility.Visible
+                      && floatingStrokeEraser.Visibility == Visibility.Collapsed
+                      && boardAreaEraser.Visibility == Visibility.Visible
+                      && boardStrokeEraser.Visibility == Visibility.Collapsed,
+                    "Disabled split stroke eraser must start Collapsed on both toolbars");
+
+                // Click Area Eraser once -> activates EraseByPoint without opening popup; click again -> opens popup with 2 tabs!
+                fixture.Window.EraserVariantIcon_Click(0, floatingAreaEraser, null);
+                Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.EraseByPoint
+                      && !AnimationsHelper.IsPopupTargetingOpen(eraserPopup),
+                    "First click on split area eraser must activate area eraser without opening menu");
+
+                fixture.Window.EraserVariantIcon_Click(0, floatingAreaEraser, null);
+                Check(AnimationsHelper.IsPopupTargetingOpen(eraserPopup)
+                      && eraserContent.TabBar.Tabs.Count == 2
+                      && eraserContent.SelectedToolIndex == 0,
+                    "Second click on split area eraser must open menu showing BOTH Area and Stroke tabs");
+
+                // Switch tab in Eraser popup to Stroke Eraser (index 1) -> enters EraseByStroke AND temporarily shows Stroke Eraser button!
+                Call(fixture.Window, "OnIntegratedEraserTabSelectionChanged", eraserContent, 1);
+                Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.EraseByStroke
+                      && floatingStrokeEraser.Visibility == Visibility.Visible
+                      && boardStrokeEraser.Visibility == Visibility.Visible
+                      && ReferenceEquals(eraserPopup.PlacementTarget, floatingStrokeEraser),
+                    "Switching to stroke eraser tab in split mode must activate EraseByStroke and temporarily show stroke eraser button");
+
+                // Clicking the active Line Eraser button must toggle the eraser menu closed and open again!
+                fixture.Window.EraserVariantIcon_Click(1, floatingStrokeEraser, null);
+                Check(!AnimationsHelper.IsPopupTargetingOpen(eraserPopup),
+                    "Clicking active split stroke eraser while menu is open must close the menu");
+
+                fixture.Window.EraserVariantIcon_Click(1, floatingStrokeEraser, null);
+                Check(AnimationsHelper.IsPopupTargetingOpen(eraserPopup)
+                      && eraserContent.TabBar.Tabs.Count == 2
+                      && eraserContent.SelectedToolIndex == 1
+                      && ReferenceEquals(eraserPopup.PlacementTarget, floatingStrokeEraser),
+                    "Clicking active split stroke eraser must open the eraser menu on the Stroke Eraser tab");
+
+                // Switching back to Area Eraser via tab 0 must hide the temporary Stroke Eraser button again!
+                Call(fixture.Window, "OnIntegratedEraserTabSelectionChanged", eraserContent, 0);
+                Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.EraseByPoint
+                      && floatingStrokeEraser.Visibility == Visibility.Collapsed
+                      && boardStrokeEraser.Visibility == Visibility.Collapsed,
+                    "Switching back to area eraser must collapse the temporary stroke eraser button on both toolbars");
+            }
+            finally
+            {
+                BoardToolbarRegistry.RenderInBoothMode = previousBooth;
+                penPopup.IsOpen = false;
+                boardPenPopup.IsOpen = false;
+                eraserPopup.IsOpen = false;
+                boardEraserPopup.IsOpen = false;
+            }
+        }
+
+        private static void LaserPenVisualsMountInScreenChromeAboveDCompDryInkAndStayClickThrough()
+        {
+            var settings = TranslationSettings();
+            settings.Canvas.EnableInkFade = true;
+            settings.Canvas.InkFadeTime = 1200;
+            settings.Canvas.InkFadeSpeedMultiplier = 1.0;
+            using var fixture = new Fixture(settings);
+
+            var chrome = new Ink_Canvas.Windows.ScreenChromeWindow(fixture.Window);
+            Set(fixture.Window, "_screenChromeWindow", chrome);
+            try
+            {
+                chrome.Owner = fixture.Window;
+                chrome.Show();
+                chrome.SyncToOwnerBounds();
+                Pump();
+
+                Check(chrome.LaserOverlayHost != null && !chrome.LaserOverlayHost.IsHitTestVisible,
+                    "ScreenChromeWindow must expose a click-through LaserOverlayHost canvas");
+                var rootGrid = (Grid)chrome.FindName("RootGrid");
+                Check(rootGrid != null && rootGrid.Children.IndexOf(chrome.LaserOverlayHost) == 0,
+                    "LaserOverlayHost must sit beneath SelectionChromeLayer and BoardToolbarOverlayLayer inside ScreenChromeWindow");
+
+                var manager = new InkFadeManager(fixture.Window) { IsEnabled = true };
+                Set(fixture.Window, "_inkFadeManager", manager);
+                Set(fixture.Window, "penType", 2);
+
+                var stroke = new Stroke(new StylusPointCollection
+                {
+                    new StylusPoint(120, 140, 0.5f),
+                    new StylusPoint(220, 140, 0.5f),
+                    new StylusPoint(320, 140, 0.5f)
+                })
+                {
+                    DrawingAttributes = new DrawingAttributes
+                    {
+                        Color = Colors.Red,
+                        Width = 6,
+                        Height = 6,
+                        IgnorePressure = true
+                    }
+                };
+                stroke.AddPropertyData(InkFadeManager.LaserRenderModeGuid, true);
+
+                // Live laser visual mounts directly into ScreenChromeWindow.LaserOverlayHost (above MainWindow DComp dry ink).
+                manager.UpdateLiveLaserStroke(stroke);
+                Pump();
+                Check(chrome.LaserOverlayHost.Children.Count == 1,
+                    $"Live laser stroke must mount in ScreenChromeWindow.LaserOverlayHost (actual={chrome.LaserOverlayHost.Children.Count})");
+                var canvasParent = fixture.Canvas.Parent as Panel;
+                Check(canvasParent == null || !canvasParent.Children.Contains(chrome.LaserOverlayHost.Children[0]),
+                    "Live laser stroke must not remain inside MainWindow behind DComp dry ink");
+
+                // Hit-testing over the rendered laser stroke must pass through (HTTRANSPARENT).
+                var screenPointOnLaser = chrome.PointToScreen(new Point(220, 140));
+                Check(chrome.ShouldPassThroughNcHitTest(screenPointOnLaser),
+                    "Laser visuals inside ScreenChromeWindow must pass through WM_NCHITTEST");
+
+                // Committing the laser stroke preserves its mount in LaserOverlayHost, and cleanup removes it completely.
+                manager.AddFadingStroke(stroke, new Point(120, 140), new Point(320, 140), 120);
+                Pump();
+                Check(chrome.LaserOverlayHost.Children.Count == 1,
+                    "Committed fading laser stroke must remain hosted in ScreenChromeWindow.LaserOverlayHost");
+
+                manager.ClearAllFadingStrokes();
+                Pump();
+                Check(chrome.LaserOverlayHost.Children.Count == 0,
+                    "Clearing fading strokes must remove all laser visuals from ScreenChromeWindow.LaserOverlayHost");
+            }
+            finally
+            {
+                chrome.Close();
+                Set(fixture.Window, "_screenChromeWindow", null);
+            }
+        }
+
+        private static void WinRTHighlighterWetInkUsesDCompOpacityInsteadOfMultiplyAndPreservesOverlap()
+        {
+            // 1. Real DirectComposition overlay opacity effect switches cleanly between translucent and opaque.
+            using (var owner = new System.Windows.Interop.HwndSource(
+                new System.Windows.Interop.HwndSourceParameters("WinRT highlighter opacity test")
+                {
+                    Width = 64,
+                    Height = 64
+                }))
+            using (var overlay = new Ink_Canvas.Ink.WinRT.WetInkOverlayWindow(owner.Handle, (_, _) => false))
+            {
+                overlay.SetBounds(0, 0, 64, 64);
+                overlay.SetVisualOpacity(0.5f);
+                overlay.EnsureCreated();
+                Check(Math.Abs(overlay.VisualOpacity - 0.5f) < 0.01f,
+                    $"Pre-create SetVisualOpacity(0.5f) must be preserved (actual={overlay.VisualOpacity})");
+
+                overlay.SetVisualOpacity(0.35f);
+                Check(Math.Abs(overlay.VisualOpacity - 0.35f) < 0.01f,
+                    $"Live SetVisualOpacity(0.35f) failed (actual={overlay.VisualOpacity})");
+
+                overlay.SetVisualOpacity(1.0f);
+                Check(Math.Abs(overlay.VisualOpacity - 1.0f) < 0.01f,
+                    $"Restoring opaque SetVisualOpacity(1.0f) failed (actual={overlay.VisualOpacity})");
+            }
+
+            // 2. WinRTInkConfig + CaptureWinRTStrokeStyleSnapshot must avoid DrawAsHighlighter multiply
+            //    and preserve HighlighterOverlapEnabled semantics on both wet and dry ink.
+            var settings = TranslationSettings();
+            settings.Canvas.DisablePressure = false;
+            settings.Canvas.HighlighterAlpha = 128;
+            settings.Canvas.HighlighterWidth = 20;
+            using var fixture = new Fixture(settings);
+            Set(fixture.Window, "penType", 1);
+
+            foreach (var overlapEnabled in new[] { false, true })
+            {
+                settings.Canvas.HighlighterOverlapEnabled = overlapEnabled;
+                fixture.Canvas.DefaultDrawingAttributes.Color = Color.FromArgb(128, 255, 235, 59);
+                fixture.Canvas.DefaultDrawingAttributes.Width = 10;
+                fixture.Canvas.DefaultDrawingAttributes.Height = 20;
+                fixture.Canvas.DefaultDrawingAttributes.StylusTip = StylusTip.Rectangle;
+                fixture.Canvas.DefaultDrawingAttributes.IsHighlighter = !overlapEnabled;
+                fixture.Canvas.DefaultDrawingAttributes.IgnorePressure = true;
+
+                var style = fixture.Window.CaptureWinRTStrokeStyleSnapshot();
+                Check(style.IsHighlighter == !overlapEnabled,
+                    $"WinRT highlighter snapshot must preserve HighlighterOverlapEnabled={overlapEnabled}");
+                Check(style.TipRectangle && style.IgnorePressure && !style.UseVelocityBrushTip,
+                    "WinRT highlighter snapshot must lock Rectangle tip, IgnorePressure=true, and disable velocity brush tip");
+
+                var config = new Ink_Canvas.Ink.WinRT.WinRTInkConfig(
+                    1920, 1080, style, dpiScaleX: 1.5, dpiScaleY: 1.5, new Point(0, 0));
+                var wetAttrs = config.ToInkDrawingAttributes();
+                Check(!wetAttrs.DrawAsHighlighter,
+                    "WinRT wet InkDrawingAttributes must never enable DrawAsHighlighter over transparent overlay");
+                Check(wetAttrs.PenTip == global::Windows.UI.Input.Inking.PenTipShape.Rectangle,
+                    "WinRT wet highlighter must use Rectangle pen tip");
+                Check(wetAttrs.Color.A == 255 && wetAttrs.Color.R == 255 && wetAttrs.Color.G == 235 && wetAttrs.Color.B == 59,
+                    "WinRT wet highlighter must pass opaque RGB to InkPresenter while DComp handles alpha");
+                Check(wetAttrs.IgnorePressure,
+                    "WinRT wet highlighter must ignore pressure");
+                Check(Math.Abs(config.WetOverlayOpacity - (128f / 255f)) < 0.01f,
+                    $"WinRT wet highlighter overlay opacity must match HighlighterAlpha (actual={config.WetOverlayOpacity:F3})");
+                Check(Math.Abs(wetAttrs.Size.Width - 15.0) < 0.01 && Math.Abs(wetAttrs.Size.Height - 30.0) < 0.01,
+                    $"WinRT wet highlighter size must scale cleanly by DPI (actual={wetAttrs.Size.Width}x{wetAttrs.Size.Height})");
+            }
+        }
+
+        private static void WinRTAndWpfStrokeThicknessMatchAcrossTouchMouseAndHardwareStylus()
+        {
+            var penSimulatedStyle = new Ink_Canvas.Ink.WinRT.WinRTStrokeStyleSnapshot(
+                Colors.Black, widthDip: 4.0, heightDip: 4.0,
+                isHighlighter: false, ignorePressure: false, tipRectangle: false,
+                useVelocityBrushTip: true, isLaser: false, penPressureWidthMode: 0);
+            var penConfig = new Ink_Canvas.Ink.WinRT.WinRTInkConfig(
+                1920, 1080, penSimulatedStyle, 1.5, 1.5, new Point(0, 0));
+
+            // 1. Wet IgnorePressure rules: zero-pressure touch and mouse stay 1.0x (never 0.25x collapse);
+            //    hardware stylus keeps live pressure when PenPressureWidthMode == 0.
+            Check(Ink_Canvas.Ink.WinRT.WinRTInkConfig.ResolveWetIgnorePressure(
+                    penConfig, global::Windows.Devices.Input.PointerDeviceType.Touch, 0.0f),
+                "Zero-pressure touch must set wet IgnorePressure=true so DirectInk does not shrink stroke to 0.25x");
+            Check(Ink_Canvas.Ink.WinRT.WinRTInkConfig.ResolveWetIgnorePressure(
+                    penConfig, global::Windows.Devices.Input.PointerDeviceType.Touch, 0.5f),
+                "Constant 0.5 touch must set wet IgnorePressure=true");
+            Check(Ink_Canvas.Ink.WinRT.WinRTInkConfig.ResolveWetIgnorePressure(
+                    penConfig, global::Windows.Devices.Input.PointerDeviceType.Mouse, 0.5f),
+                "Mouse must set wet IgnorePressure=true");
+            Check(!Ink_Canvas.Ink.WinRT.WinRTInkConfig.ResolveWetIgnorePressure(
+                    penConfig, global::Windows.Devices.Input.PointerDeviceType.Pen, 0.0f),
+                "Hardware stylus with PenPressureWidthMode=0 must keep live wet pressure");
+
+            var penFixedModeConfig = new Ink_Canvas.Ink.WinRT.WinRTInkConfig(
+                1920, 1080,
+                new Ink_Canvas.Ink.WinRT.WinRTStrokeStyleSnapshot(
+                    Colors.Black, 4.0, 4.0, false, false, false, false, false, penPressureWidthMode: 2),
+                1.5, 1.5, new Point(0, 0));
+            Check(Ink_Canvas.Ink.WinRT.WinRTInkConfig.ResolveWetIgnorePressure(
+                    penFixedModeConfig, global::Windows.Devices.Input.PointerDeviceType.Pen, 0.7f),
+                "Hardware stylus with PenPressureWidthMode=2 (fixed) must set wet IgnorePressure=true");
+
+            // 2. Dry conversion of zero-pressure touchscreen strokes (the p=0.00~0.00 bug):
+            //    a) Simulated brush tip matches InkeysStrokeWidthEstimator using real timestamps (never 0.00!).
+            var touchZeroPoints = new List<global::Windows.UI.Input.Inking.InkPoint>();
+            for (int i = 0; i < 20; i++)
+            {
+                touchZeroPoints.Add(new global::Windows.UI.Input.Inking.InkPoint(
+                    new global::Windows.Foundation.Point((100 + i * 8) * 1.5, 200 * 1.5),
+                    0.0f, 0f, 0f, (ulong)(1_000_000 + i * 8_333)));
+            }
+            var winrtSimulatedStroke = Ink_Canvas.Ink.WinRT.WinRTStrokeConverter.CreateStroke(
+                touchZeroPoints, penSimulatedStyle, 1.5, 1.5, new Point(0, 0));
+            var winrtBodyPressures = winrtSimulatedStroke.StylusPoints
+                .Take(12).Select(p => p.PressureFactor).ToArray();
+            Check(!winrtSimulatedStroke.DrawingAttributes.IgnorePressure
+                  && winrtBodyPressures.Min() >= 0.30f
+                  && winrtBodyPressures.Max() <= 0.85f
+                  && winrtSimulatedStroke.StylusPoints.Last().PressureFactor < winrtBodyPressures[0],
+                $"Zero-pressure touch WinRT stroke with simulated brush tip must produce Inkeys width curve (body={winrtBodyPressures.Min():F2}~{winrtBodyPressures.Max():F2}, tail={winrtSimulatedStroke.StylusPoints.Last().PressureFactor:F2})");
+
+            //    b) Single-point zero-pressure touch dot must normalize to 0.5f (1.0x width, not 0.25x).
+            var dotStroke = Ink_Canvas.Ink.WinRT.WinRTStrokeConverter.CreateStroke(
+                new[] { touchZeroPoints[0] }, penSimulatedStyle, 1.5, 1.5, new Point(0, 0));
+            Check(Math.Abs(dotStroke.StylusPoints[0].PressureFactor - 0.5f) < 0.001f,
+                $"Single-point zero-pressure touch dot must normalize to 0.5f (actual={dotStroke.StylusPoints[0].PressureFactor})");
+
+            //    c) Fixed-width pen and highlighter with p=0.00 must normalize to 0.5f and IgnorePressure=true.
+            var fixedPenStyle = new Ink_Canvas.Ink.WinRT.WinRTStrokeStyleSnapshot(
+                Colors.Black, 4.0, 4.0, false, false, false, useVelocityBrushTip: false, isLaser: false);
+            var fixedPenStroke = Ink_Canvas.Ink.WinRT.WinRTStrokeConverter.CreateStroke(
+                touchZeroPoints, fixedPenStyle, 1.5, 1.5, new Point(0, 0));
+            Check(fixedPenStroke.DrawingAttributes.IgnorePressure
+                  && fixedPenStroke.StylusPoints.All(p => Math.Abs(p.PressureFactor - 0.5f) < 0.001f),
+                "Fixed-width WinRT pen with zero-pressure touch must lock IgnorePressure=true and p=0.5");
+
+            var highlighterStyle = new Ink_Canvas.Ink.WinRT.WinRTStrokeStyleSnapshot(
+                Color.FromArgb(128, 255, 255, 0), 10.0, 20.0,
+                isHighlighter: true, ignorePressure: true, tipRectangle: true,
+                useVelocityBrushTip: false, isLaser: false);
+            var highlighterStroke = Ink_Canvas.Ink.WinRT.WinRTStrokeConverter.CreateStroke(
+                touchZeroPoints, highlighterStyle, 1.5, 1.5, new Point(0, 0));
+            Check(highlighterStroke.DrawingAttributes.IgnorePressure
+                  && highlighterStroke.StylusPoints.All(p => Math.Abs(p.PressureFactor - 0.5f) < 0.001f),
+                "WinRT highlighter with zero-pressure touch must lock IgnorePressure=true and p=0.5");
+
+            //    d) Real hardware stylus varying pressure is preserved in mode 0 and locked to 1.0x in mode 2.
+            var stylusPoints = new List<global::Windows.UI.Input.Inking.InkPoint>();
+            for (int i = 0; i < 12; i++)
+            {
+                float p = 0.2f + i * 0.06f;
+                stylusPoints.Add(new global::Windows.UI.Input.Inking.InkPoint(
+                    new global::Windows.Foundation.Point((100 + i * 6) * 1.5, 260 * 1.5),
+                    p, 0f, 0f, (ulong)(2_000_000 + i * 5_000)));
+            }
+            var hwStroke = Ink_Canvas.Ink.WinRT.WinRTStrokeConverter.CreateStroke(
+                stylusPoints, penSimulatedStyle, 1.5, 1.5, new Point(0, 0));
+            Check(!hwStroke.DrawingAttributes.IgnorePressure
+                  && !hwStroke.ContainsPropertyData(Ink_Canvas.Ink.WinRT.WinRTStrokeConverter.RealtimeVelocityBrushTipAppliedGuid)
+                  && hwStroke.StylusPoints.Min(p => p.PressureFactor) <= 0.21f
+                  && hwStroke.StylusPoints.Max(p => p.PressureFactor) >= 0.85f,
+                "Hardware stylus varying pressure must be preserved for offline hardware smoothing");
+
+            var hwFixedStroke = Ink_Canvas.Ink.WinRT.WinRTStrokeConverter.CreateStroke(
+                stylusPoints,
+                new Ink_Canvas.Ink.WinRT.WinRTStrokeStyleSnapshot(
+                    Colors.Black, 4.0, 4.0, false, false, false, useVelocityBrushTip: true, isLaser: false, penPressureWidthMode: 2),
+                1.5, 1.5, new Point(0, 0));
+            Check(hwFixedStroke.DrawingAttributes.IgnorePressure
+                  && hwFixedStroke.StylusPoints.All(p => Math.Abs(p.PressureFactor - 0.5f) < 0.001f)
+                  && hwFixedStroke.ContainsPropertyData(Ink_Canvas.Ink.WinRT.WinRTStrokeConverter.RealtimeVelocityBrushTipAppliedGuid),
+                "Hardware stylus in fixed width mode must lock IgnorePressure=true, p=0.5, and skip simulated tip");
+        }
+
+        private static void WinRTEnabledWpfLaserPenUsesSpringModelerSmoothingForTouchAndMouse()
+        {
+            var settings = TranslationSettings();
+            settings.Canvas.UseWinRTInk = true;
+            settings.Input.UseRawInputStack = false;
+            settings.Input.RawInputSuspendedForWinRTInk = true;
+            settings.Input.RawInputRealtimeSmoothing = true;
+            settings.Input.RawInputRealtimePrediction = true;
+            settings.Canvas.PointerBrushTipMode = 0;
+            settings.Canvas.EnableInkFade = true;
+            settings.Canvas.InkFadeTime = 1000;
+            settings.Canvas.InkFadeSpeedMultiplier = 1.0;
+
+            using var fixture = new Fixture(settings);
+            var manager = new InkFadeManager(fixture.Window) { IsEnabled = true };
+            Set(fixture.Window, "_inkFadeManager", manager);
+            Set(fixture.Window, "penType", 2);
+            fixture.Canvas.EditingMode = InkCanvasEditingMode.Ink;
+
+            // Switching to laser pen with WinRT enabled must keep EditingMode=None so manual
+            // WPF laser collection (and spring smoothing) owns mouse/stylus/touch input.
+            fixture.Window.EnsureRealtimeStylusPipelineBinding();
+            Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.None,
+                "Laser pen with WinRT enabled must keep InkCanvas.EditingMode=None for manual live laser collection");
+            Check(fixture.Window.ShouldUseWpfLaserSpringSmoothing(),
+                "WPF laser pen must enable spring smoothing when RawInputRealtimeSmoothing=true even with WinRT enabled");
+
+            // 1. Touch laser stroke: jagged raw samples are resampled and smoothed by RealtimeStrokeModeler.
+            var touch = new Contact(701, fixture.Canvas, new Point(100, 200));
+            touch.Down();
+            Pump();
+            var modelers = Field<Dictionary<int, RealtimeStrokeModeler>>(fixture.Window, "_rawModelers");
+            Check(modelers.ContainsKey(701),
+                "Touch laser stroke must create a RealtimeStrokeModeler when spring smoothing is enabled");
+
+            var rawMoves = new[]
+            {
+                new Point(130, 212),
+                new Point(160, 190),
+                new Point(195, 214),
+                new Point(230, 196),
+                new Point(265, 208)
+            };
+            foreach (var pt in rawMoves)
+            {
+                System.Threading.Thread.Sleep(16);
+                touch.Move(pt);
+                Pump();
+            }
+
+            var strokeVisuals = (Dictionary<int, StrokeVisual>)typeof(MainWindow)
+                .GetProperty("StrokeVisualList", Members).GetValue(fixture.Window);
+            Check(strokeVisuals.TryGetValue(701, out var liveTouchSv) && liveTouchSv.IsLaserStroke,
+                "Active touch laser stroke must be tracked as a laser StrokeVisual");
+            int countBeforeLift = liveTouchSv.Stroke.StylusPoints.Count;
+            Check(countBeforeLift > rawMoves.Length + 2,
+                $"Spring modeler must 360Hz-resample touch laser stroke beyond raw sample count (actual={countBeforeLift})");
+
+            touch.Up();
+            Pump();
+
+            Check(!modelers.ContainsKey(701),
+                "Touch laser stroke must dispose its RealtimeStrokeModeler on lift");
+            Check(liveTouchSv.Stroke.ContainsPropertyData(RealtimeStrokeModeler.RawRealtimeSmoothedGuid),
+                "Committed touch laser stroke must carry RawRealtimeSmoothedGuid");
+            Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.None,
+                "Committing a laser stroke must keep EditingMode=None for the next mouse/touch laser stroke");
+
+            // 2. Mouse laser stroke (via Begin/Append/Finish helpers & MouseDown/Move/Up path):
+            //    verify mouse laser also creates a spring modeler, resamples smoothly, and cleans up.
+            var svMouse = (StrokeVisual)Call(fixture.Window, "GetStrokeVisual", -100001);
+            Check(svMouse != null && svMouse.IsLaserStroke, "Mouse laser StrokeVisual must be marked IsLaserStroke");
+            Call(fixture.Window, "BeginWpfLaserSpringStroke", svMouse, -100001, new Point(300, 300), 0L);
+            Check(modelers.ContainsKey(-100001), "Mouse laser stroke must register a RealtimeStrokeModeler");
+            for (int i = 1; i <= 5; i++)
+            {
+                System.Threading.Thread.Sleep(16);
+                Call(fixture.Window, "AppendWpfLaserSpringPoint", svMouse, -100001,
+                    new Point(300 + i * 28, 300 + (i % 2 == 0 ? 12 : -12)), 0L);
+            }
+            Check(svMouse.Stroke.StylusPoints.Count > 8,
+                $"Mouse laser stroke must be spring-resampled (actual={svMouse.Stroke.StylusPoints.Count})");
+            Call(fixture.Window, "FinishWpfLaserSpringStroke", svMouse, -100001);
+            Check(!modelers.ContainsKey(-100001)
+                  && svMouse.Stroke.ContainsPropertyData(RealtimeStrokeModeler.RawRealtimeSmoothedGuid),
+                "Mouse laser spring finish must stamp RawRealtimeSmoothedGuid and clean up modeler");
+
+            // 3. Respect RawInputRealtimeSmoothing=false (opt-out cleanly disables spring smoothing).
+            settings.Input.RawInputRealtimeSmoothing = false;
+            Check(!fixture.Window.ShouldUseWpfLaserSpringSmoothing(),
+                "Disabling RawInputRealtimeSmoothing must also disable WPF laser spring smoothing");
+
+            manager.ClearAllFadingStrokes();
+        }
+
+        private sealed class ElementContact : TouchDevice
+        {
+            private readonly UIElement _target;
+            private TouchAction _action;
+            private bool _active;
+            public Point Position { get; set; }
+            public ElementContact(int id, UIElement target, Point point) : base(id)
+            {
+                _target = target;
+                Position = point;
+            }
+            public void Down()
+            {
+                var source = PresentationSource.FromVisual(_target);
+                SetActiveSource(source);
+                Activate();
+                _active = true;
+                _action = TouchAction.Down;
+                ReportDown();
+            }
+            public void Up()
+            {
+                if (!_active) return;
+                _action = TouchAction.Up;
+                try { ReportUp(); }
+                finally
+                {
+                    Deactivate();
+                    _active = false;
+                }
+            }
+            public override TouchPoint GetTouchPoint(IInputElement relativeTo)
+            {
+                var root = PresentationSource.FromVisual(_target)?.RootVisual as UIElement ?? _target;
+                var point = relativeTo is UIElement element ? root.TranslatePoint(Position, element) : Position;
+                return new TouchPoint(this, point, new Rect(point, new Size(8, 8)), _action);
+            }
+            public override TouchPointCollection GetIntermediateTouchPoints(IInputElement relativeTo) =>
+                new TouchPointCollection();
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativeRect
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetWindowRect(IntPtr hWnd, out NativeRect lpRect);
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowLong")]
+        private static extern int GetWindowLongPtr32(IntPtr hWnd, int nIndex);
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern IntPtr SendMessage(

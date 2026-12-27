@@ -208,6 +208,12 @@ namespace Ink_Canvas.Ink.WinRT
         public bool PalmEraserActive { set => _palmEraserActive = value; }
         public bool IsGestureInProgress => _isGestureInProgress;
 
+        /// <summary>
+        /// Optional ink-thread callback invoked right before an allowed pointer enters the OS
+        /// InkPresenter, so the host can switch per-device IgnorePressure before stroke creation.
+        /// </summary>
+        internal Action<PointerDeviceType, float> OnPrepareInkAttributes { get; set; }
+
         public void CancelActiveStrokes()
         {
             // The ink thread observes this on the next moving/releasing/stroke-ended event and
@@ -309,6 +315,8 @@ namespace Ink_Canvas.Ink.WinRT
             }
 
             _inkingPointers.Add(pointerId);
+            try { OnPrepareInkAttributes?.Invoke(device, e.CurrentPoint.Properties.Pressure); }
+            catch (Exception ex) { LogCallbackException("同步湿墨压感属性", ex); }
             try { _onInkPointerPress?.Invoke(pointerId, device, position); }
             catch (Exception ex) { LogCallbackException("转发墨迹按下", ex); }
         }

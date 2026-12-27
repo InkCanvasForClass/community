@@ -87,6 +87,8 @@ namespace Ink_Canvas.Ink.Gpu
         public Rect DipBounds;
         public Color Color;
         public float Opacity;
+        public bool IsErase;
+        public float OpacityMultiplier = 1f;
         public bool IsDirty;
         // Non-axis-aligned rectangular nibs are stored in a frame rotated by -angle;
         // the renderer applies the matching +angle to the transform used for this stroke.
@@ -94,10 +96,13 @@ namespace Ink_Canvas.Ink.Gpu
         public float LocalNibCos = 1f;
         public float LocalNibSin;
 
+        public float EffectiveOpacity => IsErase
+            ? Math.Clamp(Opacity, 0f, 1f)
+            : Math.Clamp(Opacity * OpacityMultiplier, 0f, 1f);
         public int SegmentCount => Points != null && Points.Length >= 2 ? Points.Length - 1 : 0;
         public bool IsEmpty => Kind != GpuStrokeKind.D2DFallback
-            ? (Points == null || Points.Length < 2 || Opacity <= 0f)
-            : (DipBounds.IsEmpty || Opacity <= 0f);
+            ? (Points == null || Points.Length < 2 || EffectiveOpacity <= 0f)
+            : (DipBounds.IsEmpty || EffectiveOpacity <= 0f);
 
         public static GpuStrokeCacheEntry Build(Stroke stroke, bool realtimeRawPoints = false)
         {
@@ -115,8 +120,10 @@ namespace Ink_Canvas.Ink.Gpu
                 return entry;
             }
 
+            bool isErase = UInkConversion.IsLogicalEraser(stroke);
+            entry.IsErase = isErase;
             entry.Color = da.Color;
-            entry.Opacity = ResolveOpacity(stroke, da);
+            entry.Opacity = isErase ? 1f : ResolveOpacity(stroke, da);
 
             if (stroke is FilledGlyphStroke glyph)
             {
@@ -144,6 +151,13 @@ namespace Ink_Canvas.Ink.Gpu
             Matrix t = da.StylusTipTransform;
             double w = da.Width;
             double h = da.Height;
+            if (!double.IsFinite(w) || !double.IsFinite(h) || w <= 0 || h <= 0
+                || !double.IsFinite(t.M11) || !double.IsFinite(t.M12)
+                || !double.IsFinite(t.M21) || !double.IsFinite(t.M22))
+            {
+                entry.DipBounds = Rect.Empty;
+                return entry;
+            }
             double wx = w * t.M11, hx = h * t.M21;
             double wy = w * t.M12, hy = h * t.M22;
             bool ignorePressure = da.IgnorePressure;
@@ -193,6 +207,7 @@ namespace Ink_Canvas.Ink.Gpu
                 int count = pts.Count;
                 int outCount = count == 1 ? 2 : count;
                 var gpuPts = new GpuInkPoint[outCount];
+                int validCount = 0;
                 double minX = double.PositiveInfinity, minY = double.PositiveInfinity;
                 double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
                 double absNibCos = Math.Abs(nibCos);
@@ -201,14 +216,20 @@ namespace Ink_Canvas.Ink.Gpu
                 for (int i = 0; i < count; i++)
                 {
                     var p = pts[i];
-                    double q = ignorePressure ? 1.0 : 0.25 + 1.5 * Math.Clamp(p.PressureFactor, 0f, 1f);
-                    double rx = halfW * q;
-                    double ry = halfH * q;
                     double x = p.X;
                     double y = p.Y;
+                    if (!double.IsFinite(x) || !double.IsFinite(y))
+                        continue;
+                    float pf = float.IsFinite(p.PressureFactor) ? Math.Clamp(p.PressureFactor, 0f, 1f) : 0.5f;
+                    double q = ignorePressure ? 1.0 : 0.25 + 1.5 * pf;
+                    double rx = halfW * q;
+                    double ry = halfH * q;
                     double storedX = rotatedNib ? x * nibCos + y * nibSin : x;
                     double storedY = rotatedNib ? -x * nibSin + y * nibCos : y;
-                    gpuPts[i] = new GpuInkPoint((float)storedX, (float)storedY, (float)rx, (float)ry);
+                    if (!double.IsFinite(storedX) || !double.IsFinite(storedY)
+                        || !double.IsFinite(rx) || !double.IsFinite(ry))
+                        continue;
+                    gpuPts[validCount++] = new GpuInkPoint((float)storedX, (float)storedY, (float)rx, (float)ry);
 
                     double extentX = rotatedNib ? rx * absNibCos + ry * absNibSin : rx;
                     double extentY = rotatedNib ? rx * absNibSin + ry * absNibCos : ry;
@@ -218,8 +239,18 @@ namespace Ink_Canvas.Ink.Gpu
                     if (y + extentY > maxY) maxY = y + extentY;
                 }
 
-                if (count == 1)
+                if (validCount == 0)
+                {
+                    entry.DipBounds = Rect.Empty;
+                    return entry;
+                }
+                if (validCount == 1)
+                {
                     gpuPts[1] = gpuPts[0];
+                    validCount = 2;
+                }
+                if (validCount != gpuPts.Length)
+                    Array.Resize(ref gpuPts, validCount);
 
                 entry.Kind = GpuStrokeKind.RectNib;
                 entry.Points = gpuPts;
@@ -246,22 +277,33 @@ namespace Ink_Canvas.Ink.Gpu
                 }
 
                 double diameter = Math.Sqrt(w * h * Math.Abs(t.Determinant));
+                if (!double.IsFinite(diameter) || diameter <= 0)
+                {
+                    entry.DipBounds = Rect.Empty;
+                    return entry;
+                }
                 double halfD = diameter * 0.5;
 
                 int count = pts.Count;
                 int outCount = count == 1 ? 2 : count;
                 var gpuPts = new GpuInkPoint[outCount];
+                int validCount = 0;
                 double minX = double.PositiveInfinity, minY = double.PositiveInfinity;
                 double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
 
                 for (int i = 0; i < count; i++)
                 {
                     var p = pts[i];
-                    double q = ignorePressure ? 1.0 : 0.25 + 1.5 * Math.Clamp(p.PressureFactor, 0f, 1f);
+                    if (!double.IsFinite(p.X) || !double.IsFinite(p.Y))
+                        continue;
+                    float pf = float.IsFinite(p.PressureFactor) ? Math.Clamp(p.PressureFactor, 0f, 1f) : 0.5f;
+                    double q = ignorePressure ? 1.0 : 0.25 + 1.5 * pf;
                     float r = (float)(halfD * q);
                     float x = (float)p.X;
                     float y = (float)p.Y;
-                    gpuPts[i] = new GpuInkPoint(x, y, r, 0f);
+                    if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(r))
+                        continue;
+                    gpuPts[validCount++] = new GpuInkPoint(x, y, r, 0f);
 
                     if (x - r < minX) minX = x - r;
                     if (y - r < minY) minY = y - r;
@@ -269,8 +311,18 @@ namespace Ink_Canvas.Ink.Gpu
                     if (y + r > maxY) maxY = y + r;
                 }
 
-                if (count == 1)
+                if (validCount == 0)
+                {
+                    entry.DipBounds = Rect.Empty;
+                    return entry;
+                }
+                if (validCount == 1)
+                {
                     gpuPts[1] = gpuPts[0];
+                    validCount = 2;
+                }
+                if (validCount != gpuPts.Length)
+                    Array.Resize(ref gpuPts, validCount);
 
                 entry.Kind = GpuStrokeKind.RoundCapsule;
                 entry.Points = gpuPts;

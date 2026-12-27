@@ -63,7 +63,7 @@ namespace Ink_Canvas.UInk
                 preconvertedInk = new (Stroke, List<string>)[tailCount];
                 Parallel.For(0, tailCount, idx =>
                 {
-                    if (blocks[start + idx] is not UInkInk ink) return;
+                    if (blocks[start + idx] is not UInkInk ink || ink.InkType == (int)UInkInkType.Erase) return;
                     List<string> notes = null;
                     Stroke converted = UInkConversion.InkToStroke(ink, map, rule => (notes ??= new List<string>()).Add(rule));
                     preconvertedInk[idx] = (converted, notes);
@@ -76,6 +76,8 @@ namespace Ink_Canvas.UInk
                 int ordinal = history.Count;
                 var strokes = new UInkStrokeCollection();
                 int mediaCount = 0;
+                StrokeCollection groupErased = null;
+                StrokeCollection groupRemnants = null;
                 // INK-3：先确定连续组边界，空组不会把两侧同编号的组连接起来。
                 do
                 {
@@ -87,6 +89,28 @@ namespace Ink_Canvas.UInk
                     {
                         page.Media.Add(media);
                         mediaCount++;
+                    }
+                    else if (block is UInkInk eraseInk && eraseInk.InkType == (int)UInkInkType.Erase)
+                    {
+                        // INK-11：按对象流顺序对同页前序 Ink/Shape 执行截断擦除，不影响 Media 和后续笔迹。
+                        var erased = UInkConversion.ApplyEraseInk(eraseInk, final, map, note);
+                        if (erased.HasChanges)
+                        {
+                            groupErased ??= new StrokeCollection();
+                            groupRemnants ??= new StrokeCollection();
+                            for (int r = 0; r < erased.Replacements.Count; r++)
+                            {
+                                var (original, fragments) = erased.Replacements[r];
+                                if (groupRemnants.Contains(original))
+                                    groupRemnants.Remove(original);
+                                else if (!groupErased.Contains(original))
+                                    groupErased.Add(original);
+                                for (int f = 0; f < fragments.Count; f++)
+                                    groupRemnants.Add(fragments[f]);
+                                ReplacePageItemStroke(page.Items, original, fragments);
+                            }
+                        }
+                        continue;
                     }
                     else
                     {
@@ -127,8 +151,35 @@ namespace Ink_Canvas.UInk
                     }
                     page.Items.Add((block, stroke, ordinal));
                 } while (i < blocks.Count && GroupKey(blocks[i]) == group);
+                if (groupErased != null && groupErased.Count > 0)
+                {
+                    history.Add(new TimeMachineHistory(
+                        groupErased,
+                        TimeMachineHistoryType.Clear,
+                        true,
+                        groupRemnants != null && groupRemnants.Count > 0 ? groupRemnants : null));
+                }
                 if (strokes.Count > 0 || mediaCount > 0)
                     history.Add(new UInkGroupHistory(strokes, mediaCount));
+            }
+        }
+
+        private static void ReplacePageItemStroke(
+            List<(IUInkContentBlock Block, Stroke Stroke, int Group)> items,
+            Stroke original,
+            StrokeCollection fragments)
+        {
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (!ReferenceEquals(items[i].Stroke, original)) continue;
+                var (block, _, group) = items[i];
+                items.RemoveAt(i);
+                if (fragments != null)
+                {
+                    for (int f = 0; f < fragments.Count; f++)
+                        items.Insert(i + f, (block, fragments[f], group));
+                }
+                return;
             }
         }
     }

@@ -85,9 +85,11 @@ namespace Ink_Canvas.UInk
             if (!d.CaptureStyle(style))
                 return null;
             var polygon = d.GlyphGeometry();
-            // EvenOdd 字体的洞也必须通过非零填充的对称差检查。
-            var difference = Geometry.Combine(flat, polygon, GeometryCombineMode.Xor, null, 0.0001, ToleranceType.Absolute);
-            if (difference.GetArea(0.0001, ToleranceType.Absolute) > 0.0001 || d.Payload().Length > 1000000)
+            // EvenOdd 字体的洞或面积擦镂空也必须通过非零填充的对称差检查。
+            var difference = Geometry.Combine(flat, polygon, GeometryCombineMode.Xor, null, 0.01, ToleranceType.Absolute);
+            double flatArea = Math.Max(1.0, flat.GetArea(0.01, ToleranceType.Absolute));
+            double areaTol = Math.Max(0.01, flatArea * 1e-4);
+            if (difference.GetArea(0.01, ToleranceType.Absolute) > areaTol || d.Payload().Length > 1000000)
                 return null;
             return d;
         }

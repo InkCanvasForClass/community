@@ -10,6 +10,8 @@ using System.Windows.Media.Effects;
 using Ink_Canvas.Controls;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Windows;
+using Windows.Win32;
+using Windows.Win32.Foundation;
 
 namespace Ink_Canvas
 {
@@ -29,6 +31,7 @@ namespace Ink_Canvas
     public partial class MainWindow
     {
         private ScreenChromeWindow _screenChromeWindow;
+        private ClickThroughCursorWindow _drawingCursorWindow;
         private SidePanelChromeWindow _leftSidePanelChromeWindow;
         private SidePanelChromeWindow _rightSidePanelChromeWindow;
         private bool _chromeWindowHooksAttached;
@@ -36,6 +39,8 @@ namespace Ink_Canvas
         private readonly Dictionary<Popup, ClickThroughShadowHost> _popupShadowHosts = new();
 
         internal ScreenChromeWindow ScreenChromeWindowInstance => _screenChromeWindow;
+
+        internal ClickThroughCursorWindow DrawingCursorWindowInstance => _drawingCursorWindow;
 
         internal SidePanelChromeWindow LeftSidePanelChromeWindowInstance => _leftSidePanelChromeWindow;
 
@@ -45,6 +50,35 @@ namespace Ink_Canvas
         {
             if (popup == null) return null;
             return _popupShadowHosts.TryGetValue(popup, out var host) ? host : null;
+        }
+
+        /// <summary>
+        /// 返回激光笔与渐隐墨迹的视觉宿主面板。
+        /// 优先使用位于主窗口 topMost DComp 干墨迹之上的 ScreenChromeWindow.LaserOverlayHost，
+        /// 避免激光笔被 D3D11 干墨迹遮挡；测试或伴随窗未显示时回退到 inkCanvas.Parent。
+        /// </summary>
+        internal Panel GetFadeOverlayHostPanel(out Point inkCanvasOriginInHost)
+        {
+            inkCanvasOriginInHost = new Point(0, 0);
+            if (_screenChromeWindow?.LaserOverlayHost is System.Windows.Controls.Canvas laserLayer
+                && _screenChromeWindow.IsLoaded
+                && _screenChromeWindow.IsVisible)
+            {
+                if (inkCanvas != null)
+                {
+                    try
+                    {
+                        inkCanvasOriginInHost = inkCanvas.TransformToAncestor(this).Transform(new Point(0, 0));
+                    }
+                    catch
+                    {
+                        inkCanvasOriginInHost = new Point(0, 0);
+                    }
+                }
+                return laserLayer;
+            }
+
+            return inkCanvas?.Parent as Panel;
         }
 
         #region 视树直通
@@ -80,6 +114,12 @@ namespace Ink_Canvas
                 WindowTopmostManager.ExcludeWindow(_screenChromeWindow);
             }
 
+            if (_drawingCursorWindow == null)
+            {
+                _drawingCursorWindow = new ClickThroughCursorWindow(this);
+                WindowTopmostManager.ExcludeWindow(_drawingCursorWindow);
+            }
+
             if (_leftSidePanelChromeWindow == null)
             {
                 _leftSidePanelChromeWindow = new SidePanelChromeWindow(this, isRightSide: false);
@@ -112,6 +152,7 @@ namespace Ink_Canvas
             EnsureScreenChromeWindow();
 
             ShowOwnedChromeWindow(_screenChromeWindow);
+            ShowOwnedChromeWindow(_drawingCursorWindow);
             ShowOwnedChromeWindow(_leftSidePanelChromeWindow);
             ShowOwnedChromeWindow(_rightSidePanelChromeWindow);
 
@@ -140,6 +181,7 @@ namespace Ink_Canvas
                 if (IsVisible)
                 {
                     _screenChromeWindow?.Show();
+                    _drawingCursorWindow?.Show();
                     _leftSidePanelChromeWindow?.Show();
                     _rightSidePanelChromeWindow?.Show();
                     SyncScreenChromeWindowGeometry();
@@ -147,6 +189,7 @@ namespace Ink_Canvas
                 else
                 {
                     _screenChromeWindow?.Hide();
+                    _drawingCursorWindow?.Hide();
                     _leftSidePanelChromeWindow?.Hide();
                     _rightSidePanelChromeWindow?.Hide();
                 }
@@ -155,6 +198,8 @@ namespace Ink_Canvas
             Closed += (s, e) =>
             {
                 try { _screenChromeWindow?.Close(); }
+                catch { /* 退出期间忽略 */ }
+                try { _drawingCursorWindow?.Close(); }
                 catch { /* 退出期间忽略 */ }
                 try { _leftSidePanelChromeWindow?.Close(); }
                 catch { /* 退出期间忽略 */ }
@@ -168,6 +213,7 @@ namespace Ink_Canvas
                 _popupShadowHosts.Clear();
 
                 _screenChromeWindow = null;
+                _drawingCursorWindow = null;
                 _leftSidePanelChromeWindow = null;
                 _rightSidePanelChromeWindow = null;
             };
@@ -176,13 +222,159 @@ namespace Ink_Canvas
         private void SyncScreenChromeWindowGeometry()
         {
             _screenChromeWindow?.SyncToOwnerBounds();
-            _screenChromeWindow?.EnsureAboveOwner();
-
+            _drawingCursorWindow?.SyncToOwnerBounds();
             _leftSidePanelChromeWindow?.SyncToOwnerBounds();
-            _leftSidePanelChromeWindow?.EnsureAboveOwner();
-
             _rightSidePanelChromeWindow?.SyncToOwnerBounds();
+
+            EnsureChromeWindowZOrderStack();
+        }
+
+        /// <summary>
+        /// 按严格的自底向上层级重排所有伴随透明窗口：
+        /// 主窗口 → ScreenChromeWindow（橡皮覆盖层/选择栏/白板栏） → 笔尖圆点点击穿透窗 → 侧边栏 → 浮动工具栏 → 已打开的 Popup 菜单。
+        /// 保证启用全屏 #01000000 橡皮覆盖层后，浮动工具栏、侧边栏与所有已打开的菜单始终位于 ScreenChromeWindow 之上且可点击。
+        /// </summary>
+        internal void EnsureChromeWindowZOrderStack()
+        {
+            _screenChromeWindow?.EnsureAboveOwner();
+            _drawingCursorWindow?.EnsureAboveOwner();
+            _leftSidePanelChromeWindow?.EnsureAboveOwner();
             _rightSidePanelChromeWindow?.EnsureAboveOwner();
+            _floatingToolbarWindow?.EnsureAboveOwner();
+            ReassertOpenPopupsAboveChrome();
+        }
+
+        /// <summary>返回当前最高可见伴随 chrome 窗口（或主窗口）的 HWND，供非置顶 Popup 定位 Z 序。</summary>
+        internal IntPtr GetHighestVisibleChromeWindowHwnd()
+        {
+            IntPtr TryGetVisibleHwnd(Window win)
+            {
+                if (win == null || !win.IsLoaded || !win.IsVisible) return IntPtr.Zero;
+                var h = new WindowInteropHelper(win).Handle;
+                return h != IntPtr.Zero && PInvoke.IsWindow(new HWND(h)) ? h : IntPtr.Zero;
+            }
+
+            IntPtr hwnd = TryGetVisibleHwnd(_floatingToolbarWindow);
+            if (hwnd != IntPtr.Zero) return hwnd;
+            hwnd = TryGetVisibleHwnd(_rightSidePanelChromeWindow);
+            if (hwnd != IntPtr.Zero) return hwnd;
+            hwnd = TryGetVisibleHwnd(_leftSidePanelChromeWindow);
+            if (hwnd != IntPtr.Zero) return hwnd;
+            hwnd = TryGetVisibleHwnd(_drawingCursorWindow);
+            if (hwnd != IntPtr.Zero) return hwnd;
+            hwnd = TryGetVisibleHwnd(_screenChromeWindow);
+            if (hwnd != IntPtr.Zero) return hwnd;
+            return new WindowInteropHelper(this).Handle;
+        }
+
+        /// <summary>把所有已打开的菜单 Popup（含未注册的展台/白板选择弹窗）重新排回伴随 chrome 窗口之上。</summary>
+        internal void ReassertOpenPopupsAboveChrome()
+        {
+            _popupManager?.EnsureOpenPopupsAboveChrome();
+            _popupManager?.ApplyExternalPopupZOrder(BoothPopup);
+            _popupManager?.ApplyExternalPopupZOrder(WhiteboardModeSelectionPopup);
+            _popupManager?.ApplyExternalPopupZOrder(InsertToWhiteboardPopup);
+        }
+
+        /// <summary>判断 ScreenChromeWindow 的命中节点是否属于全屏橡皮覆盖层（而非白板栏/选择栏/PPT 控件）。</summary>
+        internal bool IsEraserOverlayHitElement(DependencyObject hit)
+        {
+            if (hit == null) return false;
+            var overlay = eraserOverlayCanvas ?? EraserOverlayCanvas;
+            if (overlay == null) return false;
+
+            DependencyObject current = hit;
+            int guard = 0;
+            while (current != null && guard++ < 64)
+            {
+                if (ReferenceEquals(current, overlay)) return true;
+                current = current is Visual
+                    ? VisualTreeHelper.GetParent(current)
+                    : LogicalTreeHelper.GetParent(current);
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 面积擦/线擦全屏覆盖层启用时，若屏幕物理像素落在任意已打开的菜单 Popup（含 ComboBox 下拉）、
+        /// 浮动工具栏、侧边栏可交互控件或其他可见应用窗口内，返回 true 让 WM_NCHITTEST 返回 HTTRANSPARENT。
+        /// </summary>
+        internal bool ShouldEraserOverlayPassThroughAtScreen(Point screenPx)
+        {
+            if (_popupManager?.IsScreenPointOverOpenPopup(screenPx) == true)
+                return true;
+
+            foreach (var popup in EnumerateSubPanelPopups())
+            {
+                if (PopupManagerHelper.IsScreenPointInOpenPopupTree(popup, screenPx))
+                    return true;
+            }
+            if (PopupManagerHelper.IsScreenPointInOpenPopupTree(WhiteboardModeSelectionPopup, screenPx))
+                return true;
+            if (PopupManagerHelper.IsScreenPointInOpenPopupTree(InsertToWhiteboardPopup, screenPx))
+                return true;
+
+            if (_floatingToolbarWindow?.IsInteractiveAtScreen(screenPx) == true)
+                return true;
+            if (_leftSidePanelChromeWindow?.IsInteractiveAtScreen(screenPx) == true)
+                return true;
+            if (_rightSidePanelChromeWindow?.IsInteractiveAtScreen(screenPx) == true)
+                return true;
+
+            var app = Application.Current;
+            if (app != null)
+            {
+                foreach (Window win in app.Windows)
+                {
+                    if (win == null || !win.IsLoaded || !win.IsVisible) continue;
+                    if (ReferenceEquals(win, this)
+                        || ReferenceEquals(win, _screenChromeWindow)
+                        || ReferenceEquals(win, _drawingCursorWindow)
+                        || ReferenceEquals(win, _leftSidePanelChromeWindow)
+                        || ReferenceEquals(win, _rightSidePanelChromeWindow)
+                        || ReferenceEquals(win, _floatingToolbarWindow)
+                        || win is ClickThroughShadowWindow)
+                    {
+                        continue;
+                    }
+
+                    IntPtr hwnd = new WindowInteropHelper(win).Handle;
+                    if (hwnd == IntPtr.Zero) continue;
+                    var h = new HWND(hwnd);
+                    if (!PInvoke.IsWindow(h) || !PInvoke.IsWindowVisible(h)) continue;
+                    if (PInvoke.GetWindowRect(h, out RECT rect)
+                        && rect.right > rect.left && rect.bottom > rect.top
+                        && screenPx.X >= rect.left && screenPx.X < rect.right
+                        && screenPx.Y >= rect.top && screenPx.Y < rect.bottom)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// 仅在浮动工具栏或侧边栏掉到 ScreenChromeWindow 下方时再修复层级，
+        /// 并保证已打开的 Popup 菜单始终位于伴随窗口最上方。
+        /// </summary>
+        internal void EnsureToolbarAboveScreenChrome()
+        {
+            if (_floatingToolbarWindow != null && _floatingToolbarWindow.IsVisible)
+            {
+                if (!_floatingToolbarWindow.VerifyZOrderAboveOwner())
+                {
+                    ReassertOpenPopupsAboveChrome();
+                    return;
+                }
+            }
+            else
+            {
+                _leftSidePanelChromeWindow?.EnsureAboveOwner();
+                _rightSidePanelChromeWindow?.EnsureAboveOwner();
+            }
+            ReassertOpenPopupsAboveChrome();
         }
 
         /// <summary>
@@ -226,6 +418,9 @@ namespace Ink_Canvas
             AdoptChromeElement(BorderStrokeSelectionPropertiesFlyout, _screenChromeWindow.SelectionChromeHost);
             AdoptChromeElement(BorderImageSelectionControl, _screenChromeWindow.SelectionChromeHost);
             AdoptChromeElement(BorderPdfPageSidebar, _screenChromeWindow.SelectionChromeHost);
+            // 笔尖圆点层放入独立的 WS_EX_TRANSPARENT 点击穿透窗口，避免 WISP/Win32 把非零 alpha 圆点
+            // 判成命中 ScreenChromeWindow 导致主窗口高频 StylusLeave 闪烁。
+            AdoptChromeElement(DrawingCursorLayer, _drawingCursorWindow?.RootGrid ?? _screenChromeWindow.SelectionChromeHost);
             BindAdoptedChromeOverlayState();
 
             ClickThroughShadowHost shadowHost = _screenChromeWindow.ShadowHost;

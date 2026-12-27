@@ -102,6 +102,8 @@ namespace Ink_Canvas.Helpers
 
         public long LastInputTimestamp { get; private set; }
         public bool HasVelocity { get; private set; }
+        public bool HasRawPoint => _window.Count > 0;
+        public Point LastRawPoint => new Point(_rawX, _rawY);
 
         public void Reset(double x, double y) => Reset(x, y, 0);
 

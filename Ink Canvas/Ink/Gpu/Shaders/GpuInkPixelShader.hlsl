@@ -122,13 +122,22 @@ float4 main(PS_INPUT input) : SV_TARGET
     // Mode 6: GPU resample the exact L2 ink surface through the inverse gesture
     // transform into the composition back buffer. DWM then composites a flat
     // 1:1 surface instead of transforming a 4K layer every frame.
+    // Clamp inside [0.5, size - 0.5] while inside the valid texture rect so the
+    // outermost 0.5 texel does not bleed transparent border color at seams with
+    // adjacent exterior tiles.
     if (input.mode == 6)
     {
         float2 dst = input.pixPos;
         float2 src = float2(
             dst.x * viewTransform.x + dst.y * viewTransform2.x + viewTransform.z,
             dst.x * viewTransform2.y + dst.y * viewTransform.y + viewTransform.w);
-        float2 uv = src / float2(screenWidth, screenHeight);
+        if (src.x < 0.0 || src.y < 0.0 || src.x > screenWidth || src.y > screenHeight)
+            return float4(0.0, 0.0, 0.0, 0.0);
+        float2 clampedSrc = clamp(
+            src,
+            float2(0.5, 0.5),
+            float2(max(0.5, screenWidth - 0.5), max(0.5, screenHeight - 0.5)));
+        float2 uv = clampedSrc / float2(screenWidth, screenHeight);
         return PreviewTex.Sample(PreviewSampler, uv);
     }
 

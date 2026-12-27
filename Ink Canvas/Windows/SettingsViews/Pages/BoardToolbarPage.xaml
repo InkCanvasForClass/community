@@ -8,6 +8,7 @@
           xmlns:helpers="clr-namespace:Ink_Canvas.Windows.SettingsViews.Helpers"
           xmlns:dd="urn:gong-wpf-dragdrop"
           xmlns:board="clr-namespace:Ink_Canvas.Controls.Toolbar.BoardToolbar"
+          xmlns:controls="clr-namespace:Ink_Canvas.Controls;assembly=InkCanvas.Controls"
           xmlns:touch="clr-namespace:Ink_Canvas.Helpers"
       xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
           mc:Ignorable="d"
@@ -132,6 +133,7 @@
                              Style="{StaticResource DragDropListViewStyle}"
                              dd:DragDrop.DropHandler="{Binding DataContext.GroupDropHandler, RelativeSource={RelativeSource AncestorType=handy:SettingsPage}}"
                              touch:TouchAwareDragDropHelper.IsEnabled="True"
+                             SelectionMode="Single"
                              SelectionChanged="GroupChildList_SelectionChanged"
                              MinHeight="30" Padding="0">
                         <ListView.ItemContainerStyle>
@@ -235,7 +237,7 @@
                        DockPanel.Dock="Top"/>
             <StackPanel Orientation="Horizontal" Margin="0,0,0,6" DockPanel.Dock="Top">
                 <Button Content="{x:Static props:FloatingBarStrings.BoardToolbarPage_AddGroup2}"
-                        Click="ButtonAddGroup_Click" Padding="10,5" FontSize="12"/>
+                        Click="ButtonAddLayoutGroup_Click" Padding="10,5" FontSize="12"/>
             </StackPanel>
             <Border Style="{StaticResource ToolbarOrderingSurfaceStyle}" Padding="2" Margin="0,0,0,4">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly"
@@ -270,7 +272,7 @@
                       ResizeDirection="Rows" ResizeBehavior="PreviousAndNext"
                       Cursor="SizeNS" Margin="0,1,0,1"/>
 
-        <!-- ===== Section 3: 组件库 / 组件设置 ===== -->
+        <!-- ===== Section 3: 组件库 / 组件设置 / 高级设置 / 按规则隐藏 / 更多菜单 ===== -->
         <TabControl Grid.Row="3" x:Name="SettingsTabControl" Margin="0,4,0,0"
                     Style="{StaticResource TabControlPivotStyle}"
                     ItemContainerStyle="{StaticResource CompactTabItemPivotStyle}"
@@ -330,8 +332,24 @@
                 </ScrollViewer>
             </TabItem>
 
-            <!-- Tab 2: 组件设置 -->
-            <TabItem Header="{x:Static props:FloatingBarStrings.ToolbarPage_ComponentSettings}">
+            <!-- Tab 2: 组件设置（仅对具备自定义设置的组件显示，与浮动工具栏保持一致） -->
+            <TabItem x:Name="ComponentSettingsTab" Header="{x:Static props:FloatingBarStrings.ToolbarPage_ComponentSettings}"
+                     Visibility="Collapsed">
+                <ScrollViewer PanningMode="VerticalOnly" VerticalScrollBarVisibility="Auto"
+                              touch:ScrollViewerPanningHelper.IsMouseWheelScrollEnabled="True">
+                    <handy:SimpleStackPanel Spacing="4" Margin="0,8,0,0">
+
+                        <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_ComponentProperties}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8"/>
+
+                        <!-- 组件自定义设置面板（动态生成：工具组/内置自定义/插件声明式设置） -->
+                        <StackPanel x:Name="PanelPluginCustomSettings" Visibility="Collapsed"/>
+
+                    </handy:SimpleStackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- Tab 3: 高级设置 -->
+            <TabItem x:Name="AdvancedSettingsTab" Header="{x:Static props:NavStrings.Nav_Advanced_Settings}">
                 <TabItem.Visibility>
                     <Binding Path="SelectedEntry" Converter="{StaticResource NullToVisibilityConverter}"/>
                 </TabItem.Visibility>
@@ -341,87 +359,37 @@
 
                         <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_ComponentProperties}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8"/>
 
-                        <!-- 组件自定义设置面板（动态生成，如截图组件的全局设置） -->
-                        <StackPanel x:Name="PanelPluginCustomSettings" Visibility="Collapsed"/>
+                        <controls:LabeledSettingsCard x:Name="CardShowSeparateBorder"
+                                                      Header="{x:Static props:FloatingBarStrings.ToolbarPage_SeparateBorder}"
+                                                      Description="{x:Static props:FloatingBarStrings.ToolbarPage_SeparateBorderDesc}"
+                                                      SwitchName="ToggleSwitchShowSeparateBorder"
+                                                      Toggled="CardShowSeparateBorder_Toggled"/>
 
-                        <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_Size}" FontSize="14" FontWeight="SemiBold" Margin="0,12,0,4"/>
-                        <Grid Margin="0,0,0,4">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
-                            <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,4,4">
-                                <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_FixedWidth}" FontSize="12" Opacity="0.9" Margin="0,0,0,2"/>
-                                <TextBox x:Name="TextBoxFixedWidth" Width="80" HorizontalAlignment="Left"
-                                         TextChanged="ComponentSetting_TextChanged"/>
-                            </StackPanel>
-                            <StackPanel Grid.Row="0" Grid.Column="1" Margin="4,0,0,4">
-                                <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_FixedHeight}" FontSize="12" Opacity="0.9" Margin="0,0,0,2"/>
-                                <TextBox x:Name="TextBoxFixedHeight" Width="80" HorizontalAlignment="Left"
-                                         TextChanged="ComponentSetting_TextChanged"/>
-                            </StackPanel>
-                            <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,4,0">
-                                <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_MinWidth}" FontSize="12" Opacity="0.9" Margin="0,0,0,2"/>
-                                <TextBox x:Name="TextBoxMinWidth" Width="80" HorizontalAlignment="Left"
-                                         TextChanged="ComponentSetting_TextChanged"/>
-                            </StackPanel>
-                            <StackPanel Grid.Row="1" Grid.Column="1" Margin="4,0,0,0">
-                                <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_MinHeight}" FontSize="12" Opacity="0.9" Margin="0,0,0,2"/>
-                                <TextBox x:Name="TextBoxMinHeight" Width="80" HorizontalAlignment="Left"
-                                         TextChanged="ComponentSetting_TextChanged"/>
-                            </StackPanel>
-                        </Grid>
-
-                        <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_Appearance}" FontSize="14" FontWeight="SemiBold" Margin="0,8,0,4"/>
-                        <Grid Margin="0,0,0,4">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0" Margin="0,0,4,0">
-                                <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_FontSize}" FontSize="12" Opacity="0.9" Margin="0,0,0,2"/>
-                                <TextBox x:Name="TextBoxFontSize" Width="60" HorizontalAlignment="Left"
-                                         TextChanged="ComponentSetting_TextChanged"/>
-                            </StackPanel>
-                            <StackPanel Grid.Column="1" Margin="4,0,0,0">
-                                <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_Opacity}" FontSize="12" Opacity="0.9" Margin="0,0,0,2"/>
-                                <TextBox x:Name="TextBoxOpacity" Width="60" HorizontalAlignment="Left"
-                                         TextChanged="ComponentSetting_TextChanged"/>
-                            </StackPanel>
-                        </Grid>
-
-                        <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_Margin}" FontSize="14" FontWeight="SemiBold" Margin="0,8,0,4"/>
-                        <TextBlock Text="{x:Static props:FloatingBarStrings.ToolbarPage_MarginHint}" FontSize="12" Opacity="0.9" Margin="0,0,0,4"/>
-                        <Grid Margin="0,0,0,4">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBox x:Name="TextBoxMarginLeft" Grid.Column="0" Margin="0,0,2,0"
-                                     TextChanged="ComponentSetting_TextChanged"/>
-                            <TextBox x:Name="TextBoxMarginTop" Grid.Column="1" Margin="2,0,2,0"
-                                     TextChanged="ComponentSetting_TextChanged"/>
-                            <TextBox x:Name="TextBoxMarginRight" Grid.Column="2" Margin="2,0,2,0"
-                                     TextChanged="ComponentSetting_TextChanged"/>
-                            <TextBox x:Name="TextBoxMarginBottom" Grid.Column="3" Margin="2,0,0,0"
-                                     TextChanged="ComponentSetting_TextChanged"/>
-                        </Grid>
-
-                        <Button Content="{x:Static props:FloatingBarStrings.ToolbarPage_ResetComponentSettings}" Click="ButtonResetComponentSettings_Click"
-                                Padding="12,6" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+                        <handy:SettingsExpander Header="{x:Static props:FloatingBarStrings.ToolbarPage_RedStyle}"
+                                                Description="{x:Static props:FloatingBarStrings.ToolbarPage_RedStyleDesc}"
+                                                IsExpanded="True">
+                            <handy:SettingsExpander.Items>
+                                <handy:SettingsCard HorizontalContentAlignment="Left">
+                                    <CheckBox x:Name="CheckBoxRedStyleIcon"
+                                              Content="{x:Static props:FloatingBarStrings.ToolbarPage_RedStyleIcon}"
+                                              Checked="CheckBoxRedStyleIcon_Changed"
+                                              Unchecked="CheckBoxRedStyleIcon_Changed"/>
+                                </handy:SettingsCard>
+                                <handy:SettingsCard HorizontalContentAlignment="Left">
+                                    <CheckBox x:Name="CheckBoxRedStyleText"
+                                              Content="{x:Static props:FloatingBarStrings.ToolbarPage_RedStyleText}"
+                                              Checked="CheckBoxRedStyleText_Changed"
+                                              Unchecked="CheckBoxRedStyleText_Changed"/>
+                                </handy:SettingsCard>
+                            </handy:SettingsExpander.Items>
+                        </handy:SettingsExpander>
 
                     </handy:SimpleStackPanel>
                 </ScrollViewer>
             </TabItem>
 
-            <!-- Tab 3: 按规则隐藏 -->
-            <TabItem Header="{x:Static props:FloatingBarStrings.ToolbarPage_HideByRules}">
+            <!-- Tab 4: 按规则隐藏 -->
+            <TabItem x:Name="HideByRulesTab" Header="{x:Static props:FloatingBarStrings.ToolbarPage_HideByRules}">
                 <TabItem.Visibility>
                     <Binding Path="SelectedEntry" Converter="{StaticResource NullToVisibilityConverter}"/>
                 </TabItem.Visibility>

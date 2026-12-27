@@ -3020,6 +3020,7 @@ namespace Ink_Canvas
 
         private void ImageSelectionOverlay_InteractionStarted(object sender, EventArgs e)
         {
+            CommitSelectionWheelGesture();
             PrepareCompositeTransformBaseline();
             BeginCompositeSelectionPreview();
         }
@@ -3035,10 +3036,11 @@ namespace Ink_Canvas
             try
             {
                 CommitDeferredSelectionPreview();
-                if (inkCanvas != null && _strokeTransformInitialPoints.Count > 0)
+                if (inkCanvas != null && (_strokeTransformInitialPoints.Count > 0 || StrokeTransformInitialGeometries.Count > 0))
                 {
                     var history = new System.Collections.Generic.Dictionary<Stroke, Tuple<StylusPointCollection, StylusPointCollection>>();
                     var attributesHistory = new System.Collections.Generic.Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>>();
+                    var geometryHistory = new System.Collections.Generic.Dictionary<FilledGlyphStroke, Tuple<Geometry, Geometry>>();
                     foreach (var stroke in inkCanvas.GetSelectedStrokes())
                     {
                         if (_strokeTransformInitialPoints.TryGetValue(stroke, out var initialPoints))
@@ -3046,23 +3048,34 @@ namespace Ink_Canvas
                             if (!AreStylusPointsEqual(initialPoints, stroke.StylusPoints))
                                 history[stroke] = Tuple.Create(initialPoints, stroke.StylusPoints.Clone());
                         }
+                        if (stroke is FilledGlyphStroke glyph
+                            && StrokeTransformInitialGeometries.TryGetValue(glyph, out var initialGeom)
+                            && initialGeom != null
+                            && glyph.GlyphGeometry != null
+                            && (!ReferenceEquals(initialGeom, glyph.GlyphGeometry) || history.ContainsKey(glyph)))
+                        {
+                            geometryHistory[glyph] = Tuple.Create(initialGeom, glyph.GlyphGeometry);
+                        }
                         if (_strokeTransformInitialAttributes.TryGetValue(stroke, out var initialAttrs)
-                            && (!initialAttrs.Equals(stroke.DrawingAttributes)
-                                || Math.Abs(initialAttrs.Width - stroke.DrawingAttributes.Width) > 1e-6
-                                || Math.Abs(initialAttrs.Height - stroke.DrawingAttributes.Height) > 1e-6))
+                            && !AreDrawingAttributesEqual(initialAttrs, stroke.DrawingAttributes))
                         {
                             attributesHistory[stroke] = Tuple.Create(initialAttrs, stroke.DrawingAttributes.Clone());
                         }
                     }
-                    if (history.Count > 0 || attributesHistory.Count > 0)
+                    if (history.Count > 0 || attributesHistory.Count > 0 || geometryHistory.Count > 0)
                     {
-                        if (attributesHistory.Count > 0)
-                            timeMachine.CommitStrokeManipulationHistory(history, attributesHistory, null);
-                        else
-                            timeMachine.CommitStrokeManipulationHistory(history);
+                        timeMachine.CommitStrokeManipulationHistory(
+                            history.Count > 0 ? history : null,
+                            attributesHistory.Count > 0 ? attributesHistory : null,
+                            null,
+                            geometryHistory.Count > 0 ? geometryHistory : null);
                         foreach (var item in history)
                         {
                             StrokeInitialHistory[item.Key] = item.Value.Item2;
+                        }
+                        foreach (var item in geometryHistory)
+                        {
+                            StrokeInitialGeometryHistory[item.Key] = item.Value.Item2;
                         }
                     }
                 }

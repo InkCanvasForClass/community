@@ -26,6 +26,8 @@ namespace InkCanvas.Calibration.Tests.UInk
             suite.Test(nameof(CurrentPageFirst), CurrentPageFirst);
             suite.Test(nameof(RegistryFallbackAndLayerCuts), RegistryFallbackAndLayerCuts);
             suite.Test(nameof(CompositeUndo), CompositeUndo);
+            suite.Test(nameof(InkeysEraseBidirectionalInterop), InkeysEraseBidirectionalInterop);
+            suite.Test(nameof(HighlighterCenterHoleAndEdgeClipUInkRoundTrip), HighlighterCenterHoleAndEdgeClipUInkRoundTrip);
             UInkReviewFixTests.Register(suite);
             suite.Test(nameof(WorkerStrokeOnSta), WorkerStrokeOnSta);
         }
@@ -285,12 +287,12 @@ namespace InkCanvas.Calibration.Tests.UInk
         private static void CompositeUndo(UInkChecks c)
         {
             var rec = new UInkCanvasRecord { Canvas = new UInkCanvas() };
-            UInkInk Ink(uint group, int kind = 1) => new() { UndoId = group, InkType = kind,
-                Points = new[] { new UInkPoint(0, 0, 5) } };
+            UInkInk Ink(uint group, int kind = 1, float x = 0, float y = 0) => new() { UndoId = group, InkType = kind,
+                Points = new[] { new UInkPoint(x, y, 5) } };
             var first = Ink(7);
             first.RenderOnlyWhenLatest = true;
             rec.Blocks.Add(first);
-            rec.Blocks.Add(Ink(8, 0));
+            rec.Blocks.Add(Ink(8, 0, 200, 200));
             rec.Blocks.Add(Ink(7));
             rec.Blocks.Add(new UInkMedia { UndoId = 7, Path = "missing.png" });
             var read = new UInkReadResult { Document = new UInkDocument { Canvases = new() { rec } } };
@@ -318,6 +320,152 @@ namespace InkCanvas.Calibration.Tests.UInk
             ((UInkGroupHistory)machine.Undo()).ApplyTo(canvas, true);
             c.Equal(1, canvas.Strokes.Count, "undo of an already missing group member keeps other strokes");
             c.Equal(0, canvas.Children.Count, "missing stroke still allows undo of the group's elements");
+        }
+
+        private static void InkeysEraseBidirectionalInterop(UInkChecks c)
+        {
+            // Simulate an Inkeys UInk 1.1 document containing:
+            //   0: Red horizontal pen stroke (100,100)->(500,100)
+            //   1: Yellow highlighter stroke (100,220)->(500,220)
+            //   2: Media block (must NOT be affected by Erase per INK-11)
+            //   3: Circle Erase (inkType=0) crossing Red at x=300
+            //   4: Rectangle Erase (inkType=0, nib shape=1 aspect=2/3) crossing Highlighter at x=300
+            //   5: Blue stroke drawn AFTER erases across (260,80)->(340,120) (must stay uncut)
+            var rec = new UInkCanvasRecord { Canvas = new UInkCanvas { PageGuid = Guid.NewGuid().ToString("D") } };
+            rec.Blocks.Add(new UInkInk
+            {
+                UndoId = 0, InkType = (int)UInkInkType.Pen,
+                Color = new UInkColor { Fallback = 0xFF0000 }, Opacity = 1f,
+                Points = new[] { new UInkPoint(100, 100, 6), new UInkPoint(400, 0, 6) }
+            });
+            rec.Blocks.Add(new UInkInk
+            {
+                UndoId = 1, InkType = (int)UInkInkType.Highlighter,
+                Color = new UInkColor { Fallback = 0xFFFF00 }, Opacity = 0.4f,
+                Nib = new UInkNib { Shape = 1, Aspect = 0.125f, Orientation = 0 },
+                Points = new[] { new UInkPoint(100, 220, 24), new UInkPoint(400, 0, 24) }
+            });
+            rec.Blocks.Add(new UInkMedia { UndoId = 2, Path = "keep.png", MimeType = "image/png" });
+            rec.Blocks.Add(new UInkInk
+            {
+                UndoId = 3, InkType = (int)UInkInkType.Erase,
+                Color = new UInkColor { Fallback = 0 }, Opacity = 1f,
+                Points = new[] { new UInkPoint(300, 60, 40), new UInkPoint(0, 80, 40) }
+            });
+            rec.Blocks.Add(new UInkInk
+            {
+                UndoId = 4, InkType = (int)UInkInkType.Erase,
+                Color = new UInkColor { Fallback = 0 }, Opacity = 1f,
+                Nib = new UInkNib { Shape = 1, Aspect = 0.6666667f, Orientation = 0 },
+                Points = new[] { new UInkPoint(300, 180, 45), new UInkPoint(0, 80, 45) }
+            });
+            rec.Blocks.Add(new UInkInk
+            {
+                UndoId = 5, InkType = (int)UInkInkType.Pen,
+                Color = new UInkColor { Fallback = 0x0000FF }, Opacity = 1f,
+                Points = new[] { new UInkPoint(260, 80, 6), new UInkPoint(80, 40, 6) }
+            });
+
+            var read = new UInkReadResult { Document = new UInkDocument { Canvases = new() { rec } } };
+            var page = UInkIccMapper.BuildPageIndex(read, 1, 1).Pages[0];
+
+            // Red split into 2, Highlighter split into 2, Blue intact = 5 strokes total; Media intact.
+            c.Equal(5, page.FinalStrokes.Count, "circle and rect Inkeys erases split red and highlighter into 2 pieces each");
+            c.Equal(1, page.Media.Count, "media untouched by Erase per INK-11");
+            c.That(UInkConversion.IsLogicalHighlighter(page.FinalStrokes[2])
+                   && UInkConversion.IsLogicalHighlighter(page.FinalStrokes[3]),
+                "cut highlighter fragments retain logical highlighter metadata");
+            c.That(page.FinalStrokes[0].GetBounds().Right < 290 && page.FinalStrokes[1].GetBounds().Left > 310,
+                "red stroke has exact erased gap around x=300");
+            c.That(page.FinalStrokes[4].GetBounds().Left <= 265 && page.FinalStrokes[4].GetBounds().Right >= 335,
+                "blue stroke drawn after Erase remains uncut");
+
+            // Re-exporting from ICC yields pure Core-level UInk 1.1 Pen/Highlighter/Polygon blocks
+            // with zero Erase blocks, so every UInk 1.1 reader (Core/Basic/Full/Inkeys) renders identically.
+            var exportedDoc = UInkIccMapper.BuildDocument(
+                Guid.NewGuid().ToString("D"),
+                null,
+                null,
+                new[] { new UInkPageInput { Canvas = page.Canvas, Strokes = page.FinalStrokes } },
+                1_700_000_000UL);
+            using var ms = new MemoryStream();
+            UInkWriter.Save(exportedDoc, ms);
+            var reread = UInkReader.Read(ms.ToArray());
+            var exportedBlocks = reread.Document.Canvases[0].Blocks;
+            c.Equal(5, exportedBlocks.Count, "exported UInk 1.1 preserves all 5 surviving clipped/truncated strokes");
+            foreach (var block in exportedBlocks)
+            {
+                bool universalInk = block is UInkInk ink && ink.InkType != (int)UInkInkType.Erase;
+                bool universalFilledPolygon = block is UInkShape shape
+                    && shape.ShapeType == (int)UInkShapeType.Polygon
+                    && shape.Fill != null && shape.Stroke == null;
+                c.That(universalInk || universalFilledPolygon,
+                    "exported UInk 1.1 contains only universal Core Pen/Highlighter/Polygon blocks readable by all viewers");
+            }
+
+            // Re-importing the exported UInk 1.1 back into ICC preserves all 5 surviving pieces.
+            var reimportedPage = UInkIccMapper.BuildPageIndex(reread, 1, 1).Pages[0];
+            c.Equal(5, reimportedPage.FinalStrokes.Count, "re-imported UInk 1.1 preserves all 5 surviving strokes");
+        }
+
+        private static void HighlighterCenterHoleAndEdgeClipUInkRoundTrip(UInkChecks c)
+        {
+            // Wide horizontal highlighter (W=20, H=40, y=180..220, x=90..410) with a small 12x12 center hole at (250,200).
+            var hl = new Stroke(
+                new StylusPointCollection { new StylusPoint(100, 200, 0.5f), new StylusPoint(400, 200, 0.5f) },
+                new DrawingAttributes
+                {
+                    Color = Color.FromArgb(128, 255, 255, 0),
+                    Width = 20,
+                    Height = 40,
+                    StylusTip = StylusTip.Rectangle,
+                    IsHighlighter = true,
+                    IgnorePressure = true,
+                    FitToCurve = false
+                });
+            hl.AddPropertyData(UInkConversion.LogicalPenKindGuid, 1);
+            var strokes = new StrokeCollection { hl };
+
+            var eraseResult = Ink_Canvas.Ink.StrokeEraseHelper.ApplyAreaErase(
+                strokes,
+                new[] { new Ink_Canvas.Ink.EraserSample(new Point(250, 200), 12, 12) },
+                isCircle: true);
+
+            c.That(eraseResult.HasChanges, "erasing center of highlighter must produce a clipped result");
+            c.Equal(1, strokes.Count, "carving a small center hole in a wide highlighter must NOT split or delete the segment");
+            var clipped = strokes[0] as FilledGlyphStroke;
+            c.That(clipped != null && clipped.GlyphGeometry != null, "clipped highlighter must be a FilledGlyphStroke with exact 2D geometry");
+            c.That(!clipped.GlyphGeometry.FillContains(new Point(250, 200)), "erased center point must be hollow");
+            c.That(clipped.GlyphGeometry.FillContains(new Point(250, 185))
+                   && clipped.GlyphGeometry.FillContains(new Point(250, 215)),
+                "untouched top and bottom bands above/below the erased center must remain filled");
+
+            // Export to UInk 1.1 and verify it becomes a Core-level Polygon Shape with translucent yellow Fill, then re-import.
+            var doc = UInkIccMapper.BuildDocument(
+                Guid.NewGuid().ToString("D"),
+                null,
+                null,
+                new[] { new UInkPageInput { Canvas = new UInkCanvas { PageGuid = Guid.NewGuid().ToString("D") }, Strokes = strokes } },
+                1_700_000_000UL);
+            using var ms = new MemoryStream();
+            UInkWriter.Save(doc, ms);
+            var reread = UInkReader.Read(ms.ToArray());
+            var blocks = reread.Document.Canvases[0].Blocks;
+            c.Equal(1, blocks.Count, "clipped highlighter exports as 1 UInk 1.1 Core Polygon Shape");
+            var shape = blocks[0] as UInkShape;
+            c.That(shape != null && shape.ShapeType == (int)UInkShapeType.Polygon
+                   && shape.Fill != null && shape.Stroke == null,
+                "exported clipped highlighter must be a filled Polygon with no stroke");
+            c.Near(128f / 255f, shape.Fill.Opacity, "exported Polygon preserves highlighter opacity", 0.02);
+
+            var reimported = UInkIccMapper.BuildPageIndex(reread, 1, 1).Pages[0].FinalStrokes;
+            c.Equal(1, reimported.Count, "re-imported clipped highlighter yields 1 stroke");
+            var restored = reimported[0] as FilledGlyphStroke;
+            c.That(restored != null && restored.GlyphGeometry != null, "re-imported Polygon restores FilledGlyphStroke");
+            c.That(!restored.GlyphGeometry.FillContains(new Point(250, 200)), "re-imported Polygon preserves center hole");
+            c.That(restored.GlyphGeometry.FillContains(new Point(250, 185))
+                   && restored.GlyphGeometry.FillContains(new Point(250, 215)),
+                "re-imported Polygon preserves top and bottom highlighter bands");
         }
 
         private static void WorkerStrokeOnSta(UInkChecks c)

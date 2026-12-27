@@ -19,6 +19,8 @@ namespace Ink_Canvas.UInk
         protected abstract void SetAttributes(Stroke stroke, DrawingAttributes attributes, bool clone);
         protected abstract void SetTransform(UIElement element, Transform transform);
         protected abstract void TransformPoints(Stroke stroke, Matrix matrix);
+        protected abstract void SetGeometry(FilledGlyphStroke glyph, Geometry geometry);
+        protected abstract void TransformGeometry(FilledGlyphStroke glyph, Matrix matrix);
 
         protected static StylusPointCollection CreateTransformedPoints(StylusPointCollection source, Matrix matrix)
         {
@@ -48,6 +50,28 @@ namespace Ink_Canvas.UInk
                     SetPoints(pair.Key, cleared
                         ? CreateTransformedPoints(pair.Value, entry.AffineMatrixInverse)
                         : pair.Value.Clone());
+                    if (pair.Key is FilledGlyphStroke glyph)
+                    {
+                        if (cleared
+                            && entry.AffineBeforeGeometries != null
+                            && entry.AffineBeforeGeometries.TryGetValue(glyph, out var beforeGeom)
+                            && beforeGeom != null)
+                        {
+                            SetGeometry(glyph, beforeGeom);
+                        }
+                        else if (entry.AffineAfterGeometries != null
+                            && entry.AffineAfterGeometries.TryGetValue(glyph, out var afterGeom)
+                            && afterGeom != null)
+                        {
+                            SetGeometry(glyph, cleared
+                                ? FilledGlyphStroke.TransformGeometry(afterGeom, entry.AffineMatrixInverse)
+                                : afterGeom);
+                        }
+                        else
+                        {
+                            TransformGeometry(glyph, cleared ? entry.AffineMatrixInverse : entry.AffineMatrix);
+                        }
+                    }
                 }
                 return;
             }
@@ -56,7 +80,12 @@ namespace Ink_Canvas.UInk
             if (cleared && !TransformUndoneAffineContinuation) return;
             Matrix delta = cleared ? entry.AffineMatrixInverse : entry.AffineMatrix;
             foreach (var stroke in entry.AffineStrokes)
-                if (Contains(stroke)) TransformPoints(stroke, delta);
+            {
+                if (!Contains(stroke)) continue;
+                TransformPoints(stroke, delta);
+                if (stroke is FilledGlyphStroke glyph)
+                    TransformGeometry(glyph, delta);
+            }
         }
 
         internal void Apply(TimeMachineHistory entry)
@@ -95,6 +124,9 @@ namespace Ink_Canvas.UInk
                     else if (manipulation && entry.StylusPointDictionary != null)
                         foreach (var pair in entry.StylusPointDictionary)
                             if (Contains(pair.Key)) SetPoints(pair.Key, cleared ? pair.Value.Item1 : pair.Value.Item2);
+                    if (manipulation && !entry.HasAffineTransform && entry.GlyphGeometries != null)
+                        foreach (var pair in entry.GlyphGeometries)
+                            if (Contains(pair.Key)) SetGeometry(pair.Key, cleared ? pair.Value.Item1 : pair.Value.Item2);
                     if (entry.DrawingAttributes != null)
                         foreach (var pair in entry.DrawingAttributes)
                             if (Contains(pair.Key)) SetAttributes(pair.Key, cleared ? pair.Value.Item1 : pair.Value.Item2,
@@ -162,8 +194,12 @@ namespace Ink_Canvas.UInk
         protected override void SetPoints(Stroke stroke, StylusPointCollection points) => stroke.StylusPoints = points;
         protected override void TransformPoints(Stroke stroke, Matrix matrix) =>
             stroke.StylusPoints = CreateTransformedPoints(stroke.StylusPoints, matrix);
+        protected override void SetGeometry(FilledGlyphStroke glyph, Geometry geometry) =>
+            glyph.SetGeometry(geometry);
+        protected override void TransformGeometry(FilledGlyphStroke glyph, Matrix matrix) =>
+            glyph.SetGeometry(FilledGlyphStroke.TransformGeometry(glyph.GlyphGeometry, matrix));
         protected override void SetAttributes(Stroke stroke, DrawingAttributes attributes, bool clone) =>
-            stroke.DrawingAttributes = clone ? attributes.Clone() : attributes;
+            stroke.DrawingAttributes = attributes?.Clone();
         protected override void SetTransform(UIElement element, Transform transform) =>
             element.SetCurrentValue(UIElement.RenderTransformProperty, transform.CloneCurrentValue());
     }

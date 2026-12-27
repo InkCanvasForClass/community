@@ -162,7 +162,7 @@ namespace Ink_Canvas
                 return;
             }
 
-            if (ResolveLogicalInkTool() == LogicalInkTool.Pen)
+            if (ShouldRunWinRTInkForCurrentTool())
             {
                 if (_winRTInkStarted && !_winRTInkDisabled)
                 {
@@ -179,6 +179,14 @@ namespace Ink_Canvas
                 ShutdownWinRTInkPipeline();
         }
 
+        internal bool ShouldRunWinRTInkForCurrentTool()
+        {
+            // WinRT InkPresenter 仅支持单层圆笔（书写笔）与矩形荧光笔，不支持 3 层外发光霓虹激光笔。
+            // 切换到激光笔时自动临时收起 WinRT 覆盖层，让激光笔走实时 3 层霓虹渲染管线；
+            // 切回书写笔或荧光笔时立即恢复 WinRT 湿墨。
+            return ResolveLogicalInkTool() == LogicalInkTool.Pen && penType != 2;
+        }
+
         internal void TryStartWinRTInkPipeline()
         {
             // RawInput 输入栈自己采集并渲染墨迹；WinRT 湿墨覆盖层由系统 InkPresenter 驱动，
@@ -189,7 +197,7 @@ namespace Ink_Canvas
                 return;
             if (inkCanvas == null)
                 return;
-            if (ResolveLogicalInkTool() != LogicalInkTool.Pen)
+            if (!ShouldRunWinRTInkForCurrentTool())
                 return;
             if (_winRTInkStarted || _winRTInkDisabled)
                 return;
@@ -288,6 +296,7 @@ namespace Ink_Canvas
                     initialBounds.Y,
                     initialBounds.Width,
                     initialBounds.Height);
+                _winRTInkOverlay.SetVisualOpacity(config.WetOverlayOpacity);
                 _winRTInkHost.Start(hwnd, config);
 
                 WireWinRTInkGeometryListeners();
@@ -412,12 +421,18 @@ namespace Ink_Canvas
             _winRTInkStarted = false;
 
             if (ResolveLogicalInkTool() == LogicalInkTool.Pen
-                && inkCanvas?.EditingMode == InkCanvasEditingMode.None)
+                && inkCanvas != null)
             {
-                try { inkCanvas.EditingMode = InkCanvasEditingMode.Ink; }
+                try
+                {
+                    if (ShouldKeepWpfEditingModeNoneForManualInk())
+                        inkCanvas.EditingMode = InkCanvasEditingMode.None;
+                    else if (inkCanvas.EditingMode == InkCanvasEditingMode.None)
+                        inkCanvas.EditingMode = InkCanvasEditingMode.Ink;
+                }
                 catch (Exception ex)
                 {
-                    LogHelper.WriteLogToFile($"[WinRTInk] 卸载管线后把画布编辑模式回退到批注模式失败: {ex.Message}", LogHelper.LogType.Info);
+                    LogHelper.WriteLogToFile($"[WinRTInk] 卸载管线后恢复画布编辑模式失败: {ex.Message}", LogHelper.LogType.Info);
                 }
             }
 
@@ -487,8 +502,9 @@ namespace Ink_Canvas
             {
                 var config = BuildWinRTInkConfig();
                 _winRTInkConfig = config;
+                _winRTInkOverlay.SetVisualOpacity(config.WetOverlayOpacity);
                 _winRTInkHost.SetSize(config.WidthPx, config.HeightPx);
-                _winRTInkHost.UpdateDrawingAttributes(config.ToInkDrawingAttributes());
+                _winRTInkHost.UpdateConfig(config);
                 _winRTInkHost.SetInputEnabled(IsVisible && WindowState != WindowState.Minimized);
 
                 var bounds = ScreenBoundsFromConfig(config);
@@ -511,7 +527,7 @@ namespace Ink_Canvas
         /// and tool-mode switches; the dry-ink converter reads the same refreshed config,
         /// so wet and dry ink stay consistent.
         /// </summary>
-        private void UpdateWinRTInkStyle()
+        internal void UpdateWinRTInkStyle()
         {
             if (!_winRTInkStarted || _winRTInkHost == null || _winRTInkDisabled)
                 return;
@@ -520,7 +536,8 @@ namespace Ink_Canvas
             {
                 var config = BuildWinRTInkConfig();
                 _winRTInkConfig = config;
-                _winRTInkHost.UpdateDrawingAttributes(config.ToInkDrawingAttributes());
+                _winRTInkOverlay?.SetVisualOpacity(config.WetOverlayOpacity);
+                _winRTInkHost.UpdateConfig(config);
                 PushWinRTInkGateSnapshots();
             }
             catch (Exception ex)
@@ -1210,6 +1227,10 @@ namespace Ink_Canvas
             var heightPx = (float)(heightDip * dpi.Y);
 
             var origin = InkCanvasOriginInWindow();
+            var allowHardwarePressure = !style.IgnorePressure
+                && !style.IsHighlighter
+                && !style.TipRectangle
+                && style.PenPressureWidthMode == 0;
 
             return new WinRTInkConfig(
                 widthPx,
@@ -1217,7 +1238,8 @@ namespace Ink_Canvas
                 style,
                 dpi.X,
                 dpi.Y,
-                origin);
+                origin,
+                allowHardwarePressure);
         }
 
         private Point InkCanvasOriginInWindow()
@@ -1234,16 +1256,17 @@ namespace Ink_Canvas
             }
         }
 
-        private WinRTStrokeStyleSnapshot CaptureWinRTStrokeStyleSnapshot()
+        internal WinRTStrokeStyleSnapshot CaptureWinRTStrokeStyleSnapshot()
         {
             var attrs = inkCanvas.DefaultDrawingAttributes;
             var color = attrs.Color;
 
-            var tipRectangle = attrs.StylusTip == StylusTip.Rectangle
-                               || attrs.IsHighlighter
-                               || penType == 1;
+            var isHighlighterMode = penType == 1
+                                    || attrs.IsHighlighter
+                                    || attrs.StylusTip == StylusTip.Rectangle;
+            var tipRectangle = attrs.StylusTip == StylusTip.Rectangle || penType == 1;
             var useVelocity = ShouldUseRealtimeVelocityBrushTip()
-                              && penType != 1
+                              && !isHighlighterMode
                               && drawingShapeMode == 0
                               && !isPalmEraserActive;
 
@@ -1251,11 +1274,12 @@ namespace Ink_Canvas
                 color,
                 Math.Max(0.1, attrs.Width),
                 Math.Max(0.1, attrs.Height),
-                isHighlighter: attrs.IsHighlighter || penType == 1,
-                ignorePressure: Settings.Canvas.DisablePressure,
+                isHighlighter: attrs.IsHighlighter,
+                ignorePressure: Settings.Canvas.DisablePressure || isHighlighterMode,
                 tipRectangle,
                 useVelocityBrushTip: useVelocity,
-                isLaser: penType == 2);
+                isLaser: penType == 2,
+                penPressureWidthMode: Settings.Canvas.PenPressureWidthMode);
         }
 
         private void PushWinRTInkGateSnapshots()
@@ -1295,8 +1319,7 @@ namespace Ink_Canvas
             if (inkCanvas == null)
                 return;
 
-            var tool = ResolveLogicalInkTool();
-            if (tool != LogicalInkTool.Pen)
+            if (!ShouldRunWinRTInkForCurrentTool())
                 return;
             if (!IsWinRTInkPipelineAvailable)
                 return;
@@ -1974,6 +1997,10 @@ namespace Ink_Canvas
                 {
                     foreach (var stroke in strokes)
                     {
+                        var attrs = stroke.DrawingAttributes;
+                        UInk.UInkConversion.SetLogicalPenKind(
+                            stroke,
+                            attrs != null && (attrs.IsHighlighter || attrs.StylusTip == StylusTip.Rectangle));
                         inkCanvas.Strokes.Add(stroke);
                         committedStrokes.Add(stroke);
                     }

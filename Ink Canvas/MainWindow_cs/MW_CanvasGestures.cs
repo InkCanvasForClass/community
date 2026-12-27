@@ -36,6 +36,7 @@ namespace Ink_Canvas
         private StrokeCollection _canvasGestureSelectedStrokes;
         private Dictionary<Stroke, StylusPointCollection> _canvasGestureStrokePoints;
         private Dictionary<Stroke, DrawingAttributes> _canvasGestureDrawingAttributes;
+        private Dictionary<FilledGlyphStroke, Geometry> _canvasGestureGeometries;
         private Dictionary<UIElement, Transform> _canvasGestureElementTransforms;
         private HashSet<Stroke> _canvasGestureShapeStartStrokes;
 
@@ -192,11 +193,17 @@ namespace Ink_Canvas
             _canvasGestureCommittedAffine = null;
             _canvasGestureStrokePoints = new Dictionary<Stroke, StylusPointCollection>();
             _canvasGestureDrawingAttributes = new Dictionary<Stroke, DrawingAttributes>();
+            _canvasGestureGeometries = null;
             foreach (var stroke in strokes)
             {
                 if (!compactAffine)
                     _canvasGestureStrokePoints[stroke] = stroke.StylusPoints.Clone();
                 _canvasGestureDrawingAttributes[stroke] = stroke.DrawingAttributes.Clone();
+                if (stroke is FilledGlyphStroke glyph && glyph.GlyphGeometry != null)
+                {
+                    _canvasGestureGeometries ??= new Dictionary<FilledGlyphStroke, Geometry>();
+                    _canvasGestureGeometries[glyph] = glyph.GlyphGeometry;
+                }
             }
             _canvasGestureElementTransforms = new Dictionary<UIElement, Transform>();
             if (selection.Count == 0)
@@ -312,6 +319,123 @@ namespace Ink_Canvas
             var tip = da.StylusTipTransform;
             tip.Rotate(angleDeg);
             da.StylusTipTransform = tip;
+        }
+
+        internal static bool HasNonIdentityLinearTransform(Matrix matrix)
+        {
+            const double eps = 1e-6;
+            return Math.Abs(matrix.M11 - 1.0) > eps
+                || Math.Abs(matrix.M12) > eps
+                || Math.Abs(matrix.M21) > eps
+                || Math.Abs(matrix.M22 - 1.0) > eps;
+        }
+
+        /// <summary>
+        /// 按给定 2D 仿射变换矩阵的线性部分同步变换笔画笔尖（Width/Height/StylusTipTransform），
+        /// 保证矩形荧光笔与普通画笔在选区等比缩放、水平/垂直拉伸、以及旋转后与选区框完全一致。
+        /// </summary>
+        internal static void TransformStrokeDrawingAttributes(
+            Stroke stroke,
+            Matrix affineTransform,
+            DrawingAttributes baseline = null)
+        {
+            if (stroke?.DrawingAttributes == null) return;
+            double l11 = affineTransform.M11;
+            double l12 = affineTransform.M12;
+            double l21 = affineTransform.M21;
+            double l22 = affineTransform.M22;
+            if (!double.IsFinite(l11) || !double.IsFinite(l12)
+                || !double.IsFinite(l21) || !double.IsFinite(l22))
+                return;
+            double detL = l11 * l22 - l12 * l21;
+            if (!double.IsFinite(detL) || Math.Abs(detL) <= 1e-12)
+                return;
+
+            var da = stroke.DrawingAttributes;
+            double baseWidth = baseline != null ? baseline.Width : da.Width;
+            double baseHeight = baseline != null ? baseline.Height : da.Height;
+            Matrix baseTip = baseline != null ? baseline.StylusTipTransform : da.StylusTipTransform;
+
+            if (!HasNonIdentityLinearTransform(affineTransform))
+            {
+                if (baseline != null)
+                {
+                    da.Width = baseWidth;
+                    da.Height = baseHeight;
+                    da.StylusTipTransform = baseTip;
+                }
+                return;
+            }
+
+            // 有效笔尖基矩阵 A = diag(baseWidth, baseHeight) * baseTip（行向量约定）
+            double a11 = baseWidth * baseTip.M11;
+            double a12 = baseWidth * baseTip.M12;
+            double a21 = baseHeight * baseTip.M21;
+            double a22 = baseHeight * baseTip.M22;
+
+            // 变换后的笔尖矩阵 C = A * L
+            double c11 = a11 * l11 + a12 * l21;
+            double c12 = a11 * l12 + a12 * l22;
+            double c21 = a21 * l11 + a22 * l21;
+            double c22 = a21 * l12 + a22 * l22;
+
+            // 矩形/椭圆笔尖关于中心对称，翻转一行保证行列式为正，避免反射矩阵问题。
+            if (c11 * c22 - c12 * c21 < 0)
+            {
+                c11 = -c11;
+                c12 = -c12;
+            }
+
+            double desiredWidth = Math.Sqrt(c11 * c11 + c12 * c12);
+            double desiredHeight = Math.Sqrt(c21 * c21 + c22 * c22);
+            if (!double.IsFinite(desiredWidth) || !double.IsFinite(desiredHeight)
+                || desiredWidth <= 1e-12 || desiredHeight <= 1e-12)
+                return;
+
+            double newWidth = Math.Clamp(desiredWidth, DrawingAttributes.MinWidth, DrawingAttributes.MaxWidth);
+            double newHeight = Math.Clamp(desiredHeight, DrawingAttributes.MinHeight, DrawingAttributes.MaxHeight);
+            double residualX = desiredWidth / newWidth;
+            double residualY = desiredHeight / newHeight;
+            if (!double.IsFinite(residualX) || !double.IsFinite(residualY)
+                || residualX <= 1e-12 || residualY <= 1e-12)
+                return;
+
+            // 圆形笔尖在纯等比缩放/旋转下仍为圆形，直接保留无旋转的对角矩阵，避免无意义旋转。
+            bool circularEllipse = da.StylusTip == StylusTip.Ellipse
+                && Math.Abs(desiredWidth - desiredHeight) <= 1e-3 * Math.Max(desiredWidth, desiredHeight)
+                && Math.Abs(c11 * c21 + c12 * c22) <= 1e-3 * desiredWidth * desiredHeight;
+
+            Matrix newTip;
+            if (circularEllipse)
+            {
+                newTip = new Matrix(
+                    SnapNearAxis(residualX), 0,
+                    0, SnapNearAxis(residualY),
+                    0, 0);
+            }
+            else
+            {
+                double m11 = SnapNearAxis((c11 / desiredWidth) * residualX);
+                double m12 = SnapNearAxis((c12 / desiredWidth) * residualX);
+                double m21 = SnapNearAxis((c21 / desiredHeight) * residualY);
+                double m22 = SnapNearAxis((c22 / desiredHeight) * residualY);
+                newTip = new Matrix(m11, m12, m21, m22, 0, 0);
+            }
+
+            if (!newTip.HasInverse || Math.Abs(newTip.Determinant) <= 1e-12)
+                return;
+
+            da.Width = newWidth;
+            da.Height = newHeight;
+            da.StylusTipTransform = newTip;
+        }
+
+        private static double SnapNearAxis(double value)
+        {
+            if (Math.Abs(value) < 1e-6) return 0;
+            if (Math.Abs(value - 1.0) < 1e-6) return 1.0;
+            if (Math.Abs(value + 1.0) < 1e-6) return -1.0;
+            return value;
         }
 
         /// <summary>收尾：恢复原始笔尖变换，并把累计缩放一次性写回 Width/Height。</summary>
@@ -738,6 +862,7 @@ namespace Ink_Canvas
             {
                 _canvasGestureStrokePoints = null;
                 _canvasGestureDrawingAttributes = null;
+                _canvasGestureGeometries = null;
                 _canvasGestureElementTransforms = null;
                 _canvasGestureSelectedStrokes = null;
                 _canvasGestureCompactAffineHistory = false;
@@ -869,6 +994,27 @@ namespace Ink_Canvas
             return true;
         }
 
+        /// <summary>
+        /// 橡皮覆盖层（位于 ScreenChromeWindow）丢失触摸捕获时，清掉登记在 _canvasGestureContacts
+        /// 但尚未进入双指手势接管的残留触点，避免后续切到几何或画笔时单指被误判为双指手势。
+        /// </summary>
+        internal void ReleaseCanvasGestureContactFromOverlay(int touchId)
+        {
+            if (_canvasGestureContacts == null || _canvasGestureOwnsTouchInput)
+                return;
+            if (_canvasGestureContacts.Remove(touchId) && _canvasGestureContacts.Count == 0)
+                _canvasGestureSavedMode = null;
+        }
+
+        /// <summary>禁用橡皮覆盖层时清掉尚未形成双指手势的残留跟踪触点。</summary>
+        internal void ReleaseNonOwnedCanvasGestureContacts()
+        {
+            if (_canvasGestureContacts == null || _canvasGestureOwnsTouchInput)
+                return;
+            _canvasGestureContacts.Clear();
+            _canvasGestureSavedMode = null;
+        }
+
         private void AttachCanvasGestureInputEvents()
         {
             if (_canvasGestureInputEventsAttached) return;
@@ -946,6 +1092,7 @@ namespace Ink_Canvas
                 _canvasGestureSelectedStrokes = null;
                 _canvasGestureStrokePoints = null;
                 _canvasGestureDrawingAttributes = null;
+                _canvasGestureGeometries = null;
                 _canvasGestureElementTransforms = null;
                 _canvasGestureShapeStartStrokes = null;
                 _canvasGestureFirstContactId = -1;
@@ -959,13 +1106,16 @@ namespace Ink_Canvas
             List<Stroke> movedStrokes,
             Matrix matrix,
             Dictionary<Stroke, DrawingAttributes> beforeAttributes,
-            Dictionary<UIElement, Tuple<Transform, Transform>> elementTransforms)
+            Dictionary<UIElement, Tuple<Transform, Transform>> elementTransforms,
+            Dictionary<FilledGlyphStroke, Geometry> beforeGeometries = null)
         {
             if (movedStrokes == null || movedStrokes.Count == 0) return;
             bool affineChain = timeMachine.CanChainAffineManipulation(movedStrokes);
             var chainRootAfterPoints = affineChain
                 ? null
                 : new Dictionary<Stroke, StylusPointCollection>(movedStrokes.Count);
+            Dictionary<FilledGlyphStroke, Geometry> chainRootBeforeGeometries = null;
+            Dictionary<FilledGlyphStroke, Geometry> chainRootAfterGeometries = null;
             Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>> attributeHistory =
                 beforeAttributes != null
                     ? new Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>>()
@@ -982,12 +1132,28 @@ namespace Ink_Canvas
                     var afterPoints = stroke.StylusPoints.Clone();
                     StrokeInitialHistory[stroke] = afterPoints;
                     chainRootAfterPoints[stroke] = afterPoints;
+                    if (stroke is FilledGlyphStroke glyph && glyph.GlyphGeometry != null)
+                    {
+                        chainRootAfterGeometries ??= new Dictionary<FilledGlyphStroke, Geometry>();
+                        chainRootAfterGeometries[glyph] = glyph.GlyphGeometry;
+                        if (beforeGeometries != null
+                            && beforeGeometries.TryGetValue(glyph, out var beforeGeom)
+                            && beforeGeom != null)
+                        {
+                            chainRootBeforeGeometries ??= new Dictionary<FilledGlyphStroke, Geometry>();
+                            chainRootBeforeGeometries[glyph] = beforeGeom;
+                        }
+                    }
+                }
+                if (stroke is FilledGlyphStroke movedGlyph && movedGlyph.GlyphGeometry != null)
+                {
+                    StrokeInitialGeometryHistory[movedGlyph] = movedGlyph.GlyphGeometry;
                 }
                 if (beforeAttributes != null
                     && beforeAttributes.TryGetValue(stroke, out var before))
                 {
                     var after = stroke.DrawingAttributes.Clone();
-                    if (!before.Equals(after))
+                    if (!AreDrawingAttributesEqual(before, after))
                         attributeHistory[stroke] = Tuple.Create(before, after);
                 }
             }
@@ -996,7 +1162,9 @@ namespace Ink_Canvas
                 matrix,
                 chainRootAfterPoints,
                 attributeHistory?.Count > 0 ? attributeHistory : null,
-                elementTransforms?.Count > 0 ? elementTransforms : null);
+                elementTransforms?.Count > 0 ? elementTransforms : null,
+                chainRootBeforeGeometries,
+                chainRootAfterGeometries);
         }
 
         private void CommitCanvasGestureHistory()
@@ -1019,7 +1187,8 @@ namespace Ink_Canvas
                     compactAffine.Strokes,
                     compactAffine.Matrix,
                     _canvasGestureDrawingAttributes,
-                    elements);
+                    elements,
+                    _canvasGestureGeometries);
                 double compactElapsed = GpuInkZoomDiagnostics.ElapsedMilliseconds(diagStarted);
                 string compactDetails =
                     $"source={_canvasGestureDiagSource} compact=true " +
@@ -1038,22 +1207,39 @@ namespace Ink_Canvas
             var presentStrokes = new HashSet<Stroke>(inkCanvas.Strokes, ReferenceEqualityComparer.Instance);
             var points = new Dictionary<Stroke, Tuple<StylusPointCollection, StylusPointCollection>>();
             var attributes = new Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>>();
+            Dictionary<FilledGlyphStroke, Tuple<Geometry, Geometry>> geometries = null;
             foreach (var item in _canvasGestureStrokePoints)
             {
                 if (!presentStrokes.Contains(item.Key)) continue;
                 var after = item.Key.StylusPoints.Clone();
                 var beforeAttributes = _canvasGestureDrawingAttributes[item.Key];
                 var afterAttributes = item.Key.DrawingAttributes.Clone();
-                bool attributesChanged = !beforeAttributes.Equals(afterAttributes);
-                if (!item.Value.SequenceEqual(after) || attributesChanged)
+                bool attributesChanged = !AreDrawingAttributesEqual(beforeAttributes, afterAttributes);
+                bool pointsChanged = !item.Value.SequenceEqual(after);
+                if (pointsChanged || attributesChanged)
                 {
                     points[item.Key] = Tuple.Create(item.Value, after);
                     StrokeInitialHistory[item.Key] = after;
                 }
+                if (item.Key is FilledGlyphStroke glyph
+                    && _canvasGestureGeometries != null
+                    && _canvasGestureGeometries.TryGetValue(glyph, out var beforeGeom)
+                    && beforeGeom != null
+                    && glyph.GlyphGeometry != null
+                    && (!ReferenceEquals(beforeGeom, glyph.GlyphGeometry) || pointsChanged))
+                {
+                    geometries ??= new Dictionary<FilledGlyphStroke, Tuple<Geometry, Geometry>>();
+                    geometries[glyph] = Tuple.Create(beforeGeom, glyph.GlyphGeometry);
+                    StrokeInitialGeometryHistory[glyph] = glyph.GlyphGeometry;
+                }
                 if (attributesChanged) attributes[item.Key] = Tuple.Create(beforeAttributes, afterAttributes);
             }
-            if (points.Count > 0 || attributes.Count > 0 || elements.Count > 0)
-                timeMachine.CommitStrokeManipulationHistory(points, attributes, elements);
+            if (points.Count > 0 || attributes.Count > 0 || elements.Count > 0 || geometries?.Count > 0)
+                timeMachine.CommitStrokeManipulationHistory(
+                    points.Count > 0 ? points : null,
+                    attributes.Count > 0 ? attributes : null,
+                    elements.Count > 0 ? elements : null,
+                    geometries);
             double elapsed = GpuInkZoomDiagnostics.ElapsedMilliseconds(diagStarted);
             string details =
                 $"source={_canvasGestureDiagSource} compact=false " +

@@ -434,15 +434,23 @@ namespace Ink_Canvas.Windows
                 return;
             }
 
-            // 非置顶时不能用 HWND_TOPMOST（会压住其他应用），改成插到主窗口最上面那个
-            // 透明覆盖层之后；没有覆盖层时直接插到主窗口之后。
-            var insertAfter = FindTopmostTransparentOverlay(owner);
-            if (insertAfter == IntPtr.Zero)
+            // 非置顶时不能用 HWND_TOPMOST（会压住其他应用），把工具栏放到主窗口、透明覆盖层
+            // 与所有伴随 chrome 窗口（ScreenChromeWindow / 侧边栏 / 光标层）中最高者的正上方。
+            HWND highestBelow = FindHighestChromePeerBelowToolbar(owner, toolbar);
+            HWND prev = PInvoke.GetWindow(highestBelow, GET_WINDOW_CMD.GW_HWNDPREV);
+            if (prev == toolbar)
             {
-                insertAfter = owner;
+                SyncFloatingBarShadowZOrder();
+                return;
+            }
+            if (prev != IntPtr.Zero
+                && (PInvoke.GetWindowLong(prev, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE)
+                    & (int)WINDOW_EX_STYLE.WS_EX_TOPMOST) != 0)
+            {
+                prev = HWND.Null; // HWND_TOP in non-topmost band
             }
 
-            PInvoke.SetWindowPos(toolbar, insertAfter, 0, 0, 0, 0,
+            PInvoke.SetWindowPos(toolbar, prev, 0, 0, 0, 0,
                 SET_WINDOW_POS_FLAGS.SWP_NOMOVE |
                 SET_WINDOW_POS_FLAGS.SWP_NOSIZE |
                 SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE |
@@ -452,6 +460,22 @@ namespace Ink_Canvas.Windows
 
         internal bool IsFloatingBarShadowActive =>
             _floatingBarShadowWindow?.IsShadowActive == true;
+
+        internal bool IsInteractiveAtScreen(Point screenPx)
+        {
+            if (!IsLoaded || !IsVisible || RootGrid == null) return false;
+            try
+            {
+                Point local = RootGrid.PointFromScreen(screenPx);
+                if (local.X < 0 || local.Y < 0 || local.X > RootGrid.ActualWidth || local.Y > RootGrid.ActualHeight)
+                    return false;
+                return RootGrid.InputHitTest(local) != null;
+            }
+            catch
+            {
+                return false;
+            }
+        }
 
         internal IntPtr FloatingBarShadowHandle =>
             _floatingBarShadowWindow?.ShadowHandle ?? IntPtr.Zero;
@@ -805,16 +829,56 @@ namespace Ink_Canvas.Windows
             }
 
             EnsureAboveOwner();
+            _owner?.ReassertOpenPopupsAboveChrome();
             return false;
         }
 
-        /// <summary>检查工具栏是否在主窗口及其透明覆盖层上方；不在就修好并记一条日志。</summary>
-        private static bool IsAboveOwnerAndOverlays(HWND toolbar, HWND owner)
+        /// <summary>检查工具栏是否在主窗口以及伴随 chrome 窗口（尤其是 ScreenChromeWindow）上方。</summary>
+        private bool IsAboveOwnerAndOverlays(HWND toolbar, HWND owner)
         {
-            // 工具栏只负责自己相对主窗口的层级；各 chrome/popup 阴影由各自宿主
-            // 排到对应控件下方。把所有透明层都当成“压住工具栏”会让多个
-            // SetWindowPos 看门狗互相重排，表现为工具栏周期闪烁。
-            return IsWindowAbove(toolbar, owner);
+            if (!IsWindowAbove(toolbar, owner)) return false;
+
+            // ScreenChromeWindow 在面积擦/框选时会开启全屏 #01000000 覆盖层；
+            // 工具栏若落到它下面，整条浮动工具栏都会变得不可点击。
+            if (!IsAboveVisiblePeer(toolbar, _owner?.ScreenChromeWindowInstance)) return false;
+            if (!IsAboveVisiblePeer(toolbar, _owner?.DrawingCursorWindowInstance)) return false;
+            if (!IsAboveVisiblePeer(toolbar, _owner?.LeftSidePanelChromeWindowInstance)) return false;
+            if (!IsAboveVisiblePeer(toolbar, _owner?.RightSidePanelChromeWindowInstance)) return false;
+            return true;
+        }
+
+        private static bool IsAboveVisiblePeer(HWND toolbar, Window peer)
+        {
+            if (peer == null || !peer.IsLoaded || !peer.IsVisible) return true;
+            IntPtr peerHandle = new WindowInteropHelper(peer).Handle;
+            if (peerHandle == IntPtr.Zero) return true;
+            var peerHwnd = new HWND(peerHandle);
+            if (peerHwnd == toolbar) return true;
+            return IsWindowAbove(toolbar, peerHwnd);
+        }
+
+        private HWND FindHighestChromePeerBelowToolbar(HWND owner, HWND toolbar)
+        {
+            HWND highest = owner;
+            void Consider(HWND candidate)
+            {
+                if (candidate == IntPtr.Zero || candidate == toolbar || candidate == highest) return;
+                if (IsWindowAbove(candidate, highest))
+                    highest = candidate;
+            }
+            void ConsiderWindow(Window win)
+            {
+                if (win == null || !win.IsLoaded || !win.IsVisible) return;
+                IntPtr h = new WindowInteropHelper(win).Handle;
+                if (h != IntPtr.Zero) Consider(new HWND(h));
+            }
+
+            Consider(FindTopmostTransparentOverlay(owner));
+            ConsiderWindow(_owner?.ScreenChromeWindowInstance);
+            ConsiderWindow(_owner?.DrawingCursorWindowInstance);
+            ConsiderWindow(_owner?.LeftSidePanelChromeWindowInstance);
+            ConsiderWindow(_owner?.RightSidePanelChromeWindowInstance);
+            return highest;
         }
 
         /// <summary>upper 是否在 lower 之上：从 lower 沿 Z 序向上（GW_HWNDPREV）能找到 upper 就算。</summary>

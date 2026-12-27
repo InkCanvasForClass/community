@@ -10,8 +10,10 @@ namespace Ink_Canvas.Controls.Toolbar
     {
         public string Id { get; init; }
         public int? PenVariant { get; init; }
+        public int? EraserVariant { get; init; }
         public bool GroupedMember { get; init; }
         public bool IntegratedEraser { get; init; }
+        public bool TemporaryWhenActive { get; init; }
     }
 
     internal static class ToolGroupSettings
@@ -47,6 +49,12 @@ namespace Ink_Canvas.Controls.Toolbar
         public static IReadOnlyList<ToolGroupMember> GetRenderMembers(
             string id,
             Func<string, string> getSetting)
+            => GetRenderMembers(id, getSetting, includeTemporary: false);
+
+        public static IReadOnlyList<ToolGroupMember> GetRenderMembers(
+            string id,
+            Func<string, string> getSetting,
+            bool includeTemporary)
         {
             if (IsPenController(id))
             {
@@ -60,42 +68,41 @@ namespace Ink_Canvas.Controls.Toolbar
 
                 var isBoard = id.StartsWith("board.", StringComparison.OrdinalIgnoreCase);
                 var prefix = isBoard ? "board." : "builtin.";
-                var members = new List<ToolGroupMember>();
-                if (GetBool(getSetting, ShowPrimaryKey, true))
+                var showPrimary = GetBool(getSetting, ShowPrimaryKey, true);
+                var showSecondary = GetBool(getSetting, ShowSecondaryKey, false);
+                var showTertiary = GetBool(getSetting, ShowTertiaryKey, false);
+                if (!showPrimary && !showSecondary && !showTertiary)
+                    showPrimary = true;
+
+                var members = new List<ToolGroupMember>(3);
+                if (showPrimary || includeTemporary)
                 {
                     members.Add(new ToolGroupMember
                     {
                         Id = id,
                         PenVariant = 0,
-                        GroupedMember = true
+                        GroupedMember = true,
+                        TemporaryWhenActive = !showPrimary
                     });
                 }
-                if (GetBool(getSetting, ShowSecondaryKey, false))
+                if (showSecondary || includeTemporary)
                 {
                     members.Add(new ToolGroupMember
                     {
                         Id = prefix + "highlighter",
                         PenVariant = 1,
-                        GroupedMember = true
+                        GroupedMember = true,
+                        TemporaryWhenActive = !showSecondary
                     });
                 }
-                if (GetBool(getSetting, ShowTertiaryKey, false))
+                if (showTertiary || includeTemporary)
                 {
                     members.Add(new ToolGroupMember
                     {
                         Id = prefix + "laserPen",
                         PenVariant = 2,
-                        GroupedMember = true
-                    });
-                }
-
-                if (members.Count == 0)
-                {
-                    members.Add(new ToolGroupMember
-                    {
-                        Id = id,
-                        PenVariant = 0,
-                        GroupedMember = true
+                        GroupedMember = true,
+                        TemporaryWhenActive = !showTertiary
                     });
                 }
 
@@ -117,22 +124,31 @@ namespace Ink_Canvas.Controls.Toolbar
                 }
 
                 var isBoard = id.StartsWith("board.", StringComparison.OrdinalIgnoreCase);
-                var members = new List<ToolGroupMember>();
-                if (GetBool(getSetting, ShowPrimaryKey, true))
-                {
-                    members.Add(new ToolGroupMember { Id = id });
-                }
-                if (GetBool(getSetting, ShowSecondaryKey, false))
+                var showPrimary = GetBool(getSetting, ShowPrimaryKey, true);
+                var showSecondary = GetBool(getSetting, ShowSecondaryKey, false);
+                if (!showPrimary && !showSecondary)
+                    showPrimary = true;
+
+                var members = new List<ToolGroupMember>(2);
+                if (showPrimary || includeTemporary)
                 {
                     members.Add(new ToolGroupMember
                     {
-                        Id = isBoard ? "board.strokeEraser" : "builtin.eraserByStrokes"
+                        Id = id,
+                        EraserVariant = 0,
+                        GroupedMember = true,
+                        TemporaryWhenActive = !showPrimary
                     });
                 }
-
-                if (members.Count == 0)
+                if (showSecondary || includeTemporary)
                 {
-                    members.Add(new ToolGroupMember { Id = id });
+                    members.Add(new ToolGroupMember
+                    {
+                        Id = isBoard ? "board.strokeEraser" : "builtin.eraserByStrokes",
+                        EraserVariant = 1,
+                        GroupedMember = true,
+                        TemporaryWhenActive = !showSecondary
+                    });
                 }
 
                 return members;
@@ -144,16 +160,28 @@ namespace Ink_Canvas.Controls.Toolbar
 
     internal static class ToolGroupViewProperties
     {
-        private const int NoPenVariant = -1;
+        private const int NoVariant = -1;
 
         public static readonly DependencyProperty PenVariantProperty = DependencyProperty.RegisterAttached(
             "PenVariant",
             typeof(int),
             typeof(ToolGroupViewProperties),
-            new PropertyMetadata(NoPenVariant));
+            new PropertyMetadata(NoVariant));
+
+        public static readonly DependencyProperty EraserVariantProperty = DependencyProperty.RegisterAttached(
+            "EraserVariant",
+            typeof(int),
+            typeof(ToolGroupViewProperties),
+            new PropertyMetadata(NoVariant));
 
         public static readonly DependencyProperty IntegratedEraserProperty = DependencyProperty.RegisterAttached(
             "IntegratedEraser",
+            typeof(bool),
+            typeof(ToolGroupViewProperties),
+            new PropertyMetadata(false));
+
+        public static readonly DependencyProperty TemporaryWhenActiveProperty = DependencyProperty.RegisterAttached(
+            "TemporaryWhenActive",
             typeof(bool),
             typeof(ToolGroupViewProperties),
             new PropertyMetadata(false));
@@ -171,11 +199,59 @@ namespace Ink_Canvas.Controls.Toolbar
             return value >= 0 ? value : (int?)null;
         }
 
+        public static int GetEraserVariant(DependencyObject obj)
+            => (int)obj.GetValue(EraserVariantProperty);
+
+        public static void SetEraserVariant(DependencyObject obj, int value)
+            => obj.SetValue(EraserVariantProperty, value);
+
+        public static int? TryGetEraserVariant(DependencyObject obj)
+        {
+            if (obj == null) return null;
+            var value = GetEraserVariant(obj);
+            return value >= 0 ? value : (int?)null;
+        }
+
         public static bool GetIntegratedEraser(DependencyObject obj)
             => (bool)obj.GetValue(IntegratedEraserProperty);
 
         public static void SetIntegratedEraser(DependencyObject obj, bool value)
             => obj.SetValue(IntegratedEraserProperty, value);
+
+        public static bool GetTemporaryWhenActive(DependencyObject obj)
+            => obj != null && (bool)obj.GetValue(TemporaryWhenActiveProperty);
+
+        public static void SetTemporaryWhenActive(DependencyObject obj, bool value)
+            => obj.SetValue(TemporaryWhenActiveProperty, value);
+
+        /// <summary>
+        /// 拆分模式下用户关闭的成员按钮平时隐藏，但当用户在菜单中切换到该笔型或橡皮类型时临时显示并承载高亮。
+        /// </summary>
+        public static bool ShouldHideTemporaryView(
+            DependencyObject obj,
+            string activeToolMode,
+            int activePenType)
+        {
+            if (obj == null || !GetTemporaryWhenActive(obj))
+                return false;
+
+            if (TryGetPenVariant(obj) is int penVariant)
+            {
+                bool isPenTool = string.Equals(activeToolMode, "pen", StringComparison.OrdinalIgnoreCase)
+                                 || string.Equals(activeToolMode, "color", StringComparison.OrdinalIgnoreCase);
+                return !(isPenTool && activePenType == penVariant);
+            }
+
+            if (TryGetEraserVariant(obj) is int eraserVariant)
+            {
+                if (eraserVariant == 0)
+                    return !string.Equals(activeToolMode, "eraser", StringComparison.OrdinalIgnoreCase);
+                if (eraserVariant == 1)
+                    return !string.Equals(activeToolMode, "eraserByStrokes", StringComparison.OrdinalIgnoreCase);
+            }
+
+            return false;
+        }
     }
 
     internal static class ToolGroupSettingsPanelBuilder

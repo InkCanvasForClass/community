@@ -3,6 +3,7 @@ using Ink_Canvas.Controls.Toolbar;
 using Ink_Canvas.Controls.Toolbar.BoardToolbar;
 using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Helpers;
+using Ink_Canvas.Plugins;
 using Ink_Canvas.Properties;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
@@ -38,6 +39,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private bool _isLoaded;
         private bool _suppressConfigChange;
         private bool _suppressSave;
+        private bool _suppressGroupChildSelection;
         private bool _isVideoBoothScope;
         private readonly ObservableCollection<IBoardToolbarItem> _availableItems = new();
         private readonly ICollectionView _availableItemsView;
@@ -83,6 +85,19 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private static void OnSelectedEntryChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         {
             var page = (BoardToolbarPage)d;
+            if (page.SelectedEntry == null)
+            {
+                if (page.ComponentSettingsTab != null)
+                    page.ComponentSettingsTab.Visibility = Visibility.Collapsed;
+                if (page.SettingsTabControl != null
+                    && (page.SettingsTabControl.SelectedItem == page.ComponentSettingsTab
+                        || page.SettingsTabControl.SelectedItem == page.AdvancedSettingsTab
+                        || page.SettingsTabControl.SelectedItem == page.HideByRulesTab))
+                {
+                    page.SettingsTabIndex = 0;
+                }
+                return;
+            }
             page.UpdatePropertiesPanel();
         }
 
@@ -361,6 +376,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             var clone = new BoardToolbarComponentEntry
             {
                 Id = source.Id,
+                Position = source.Position,
+                ShowSeparateBorder = source.ShowSeparateBorder,
                 HidingRuleset = source.HidingRuleset?.Clone()
             };
             if (source.Settings != null && source.Settings.Count > 0)
@@ -421,8 +438,62 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         internal void RefreshGroupsDisplay()
         {
-            AreaGroupsControl.ItemsSource = null;
-            AreaGroupsControl.ItemsSource = AreaGroups;
+            var selected = SelectedEntry;
+            _suppressGroupChildSelection = true;
+            try
+            {
+                AreaGroupsControl.ItemsSource = null;
+                AreaGroupsControl.ItemsSource = AreaGroups;
+            }
+            finally
+            {
+                _suppressGroupChildSelection = false;
+            }
+
+            if (selected != null)
+            {
+                Dispatcher.BeginInvoke(new Action(() => RestoreGroupChildSelection(selected)),
+                    System.Windows.Threading.DispatcherPriority.Loaded);
+            }
+        }
+
+        private void RestoreGroupChildSelection(BoardToolbarComponentEntry target)
+        {
+            if (target == null || AreaGroupsControl == null) return;
+            _suppressGroupChildSelection = true;
+            try
+            {
+                foreach (var listView in FindVisualChildren<ListView>(AreaGroupsControl))
+                {
+                    if (listView.ItemsSource is IList<BoardToolbarComponentEntry> items && items.Contains(target))
+                    {
+                        listView.SelectedItem = target;
+                        SettingsListItemHelper.UpdateRemoveButtonVisibility(listView, "BtnRemoveGroupChild");
+                    }
+                    else if (listView.SelectedItem != null)
+                    {
+                        listView.SelectedItem = null;
+                        SettingsListItemHelper.UpdateRemoveButtonVisibility(listView, "BtnRemoveGroupChild");
+                    }
+                }
+            }
+            finally
+            {
+                _suppressGroupChildSelection = false;
+            }
+        }
+
+        private static IEnumerable<T> FindVisualChildren<T>(DependencyObject parent) where T : DependencyObject
+        {
+            if (parent == null) yield break;
+            int count = VisualTreeHelper.GetChildrenCount(parent);
+            for (int i = 0; i < count; i++)
+            {
+                var child = VisualTreeHelper.GetChild(parent, i);
+                if (child is T typed) yield return typed;
+                foreach (var nested in FindVisualChildren<T>(child))
+                    yield return nested;
+            }
         }
 
         private BoardToolbarAreaEntry FindOrCreateArea(string areaId)
@@ -460,9 +531,38 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void GroupChildList_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (sender is ListView listView)
+            if (sender is not ListView listView) return;
+
+            SettingsListItemHelper.UpdateRemoveButtonVisibility(listView, "BtnRemoveGroupChild");
+            if (_suppressGroupChildSelection) return;
+
+            if (listView.SelectedItem is BoardToolbarComponentEntry entry)
             {
-                SettingsListItemHelper.UpdateRemoveButtonVisibility(listView, "BtnRemoveGroupChild");
+                _suppressGroupChildSelection = true;
+                try
+                {
+                    if (AreaGroupsControl != null)
+                    {
+                        foreach (var other in FindVisualChildren<ListView>(AreaGroupsControl))
+                        {
+                            if (!ReferenceEquals(other, listView) && other.SelectedItem != null)
+                            {
+                                other.SelectedItem = null;
+                                SettingsListItemHelper.UpdateRemoveButtonVisibility(other, "BtnRemoveGroupChild");
+                            }
+                        }
+                    }
+                }
+                finally
+                {
+                    _suppressGroupChildSelection = false;
+                }
+
+                SelectedEntry = entry;
+            }
+            else if (e.RemovedItems != null && e.RemovedItems.Contains(SelectedEntry))
+            {
+                SelectedEntry = null;
             }
         }
 
@@ -470,6 +570,18 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         {
             if (sender is ItemsControl itemsControl)
                 SettingsListItemHelper.UpdateButtonVisibility(itemsControl, "BtnAddItem");
+        }
+
+        internal static void ApplyItemDefaults(BoardToolbarComponentEntry entry, IBoardToolbarItem item)
+        {
+            if (entry == null || item == null) return;
+            entry.ShowSeparateBorder = item.DefaultShowSeparateBorder;
+            if (item.DefaultHidingRuleset != null)
+                entry.HidingRuleset = item.DefaultHidingRuleset.Clone();
+            if (item.DefaultRedStyleIcon)
+                entry.SetSetting(ComponentSettingKeys.RedStyleIcon, true);
+            if (item.DefaultRedStyleText)
+                entry.SetSetting(ComponentSettingKeys.RedStyleText, true);
         }
 
         private void AddLibraryItem_Click(object sender, RoutedEventArgs e)
@@ -485,6 +597,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 {
                     Id = item.Id
                 };
+                ApplyItemDefaults(entry, item);
                 AreaGroups.Last().Components.Add(entry);
                 SelectedEntry = entry;
                 RefreshGroupsDisplay();
@@ -492,7 +605,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             }
         }
 
-        private void ButtonAddRuleGroup_Click(object sender, RoutedEventArgs e)
+        private void ButtonAddLayoutGroup_Click(object sender, RoutedEventArgs e)
         {
             var group = new BoardToolbarGroupEntry { Id = $"group-{Guid.NewGuid():N}" };
             AreaGroups.Add(group);
@@ -503,6 +616,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         {
             var group = (sender as FrameworkElement)?.DataContext as BoardToolbarGroupEntry;
             if (group == null) return;
+            if (SelectedEntry != null && group.Components.Contains(SelectedEntry))
+                SelectedEntry = null;
             AreaGroups.Remove(group);
             SaveSettings();
         }
@@ -548,9 +663,10 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (entry == null) return;
             _suppressSave = true;
 
-            // 组件自定义设置面板（动态生成，如截图组件的全局设置）
+            // 组件自定义设置面板（动态生成：工具组设置 / 内置工厂面板 / 插件声明式设置）
             PanelPluginCustomSettings.Children.Clear();
             PanelPluginCustomSettings.Visibility = Visibility.Collapsed;
+            bool hasCustomSettings = false;
             var builtinItem = BoardToolbarRegistry.FindItem(entry.Id, IsVideoBoothScope);
             var toolGroupPanel = ToolGroupSettingsPanelBuilder.Build(
                 entry.Id,
@@ -561,65 +677,213 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             {
                 PanelPluginCustomSettings.Visibility = Visibility.Visible;
                 PanelPluginCustomSettings.Children.Add(toolGroupPanel);
+                hasCustomSettings = true;
             }
             else if (builtinItem?.CustomSettingsPanelFactory != null)
             {
                 PanelPluginCustomSettings.Visibility = Visibility.Visible;
                 PanelPluginCustomSettings.Children.Add(builtinItem.CustomSettingsPanelFactory());
+                hasCustomSettings = true;
+            }
+            else
+            {
+                var pluginItem = BoardToolbarRegistry.GetPluginItems()
+                    .FirstOrDefault(p => string.Equals(p.Id, entry.Id, StringComparison.OrdinalIgnoreCase));
+                var customSettings = pluginItem?.CustomSettings;
+                if (customSettings != null && customSettings.Count > 0)
+                {
+                    PanelPluginCustomSettings.Visibility = Visibility.Visible;
+                    PopulateDeclarativePluginSettings(entry, customSettings);
+                    hasCustomSettings = true;
+                }
             }
 
-            TextBoxFixedWidth.Text = entry.GetSettingDouble("fixedWidth")?.ToString() ?? "";
-            TextBoxFixedHeight.Text = entry.GetSettingDouble("fixedHeight")?.ToString() ?? "";
-            TextBoxMinWidth.Text = entry.GetSettingDouble("minWidth")?.ToString() ?? "";
-            TextBoxMinHeight.Text = entry.GetSettingDouble("minHeight")?.ToString() ?? "";
-            TextBoxFontSize.Text = entry.GetSettingDouble("fontSize")?.ToString() ?? "";
-            TextBoxOpacity.Text = entry.GetSettingDouble("opacity")?.ToString() ?? "";
-            TextBoxMarginLeft.Text = entry.GetSettingDouble("marginLeft")?.ToString() ?? "";
-            TextBoxMarginTop.Text = entry.GetSettingDouble("marginTop")?.ToString() ?? "";
-            TextBoxMarginRight.Text = entry.GetSettingDouble("marginRight")?.ToString() ?? "";
-            TextBoxMarginBottom.Text = entry.GetSettingDouble("marginBottom")?.ToString() ?? "";
+            // 无自定义设置的组件隐藏“组件设置”标签页；若当前正停留在该标签页，切到“高级设置”
+            if (ComponentSettingsTab != null)
+            {
+                ComponentSettingsTab.Visibility = hasCustomSettings ? Visibility.Visible : Visibility.Collapsed;
+                if (!hasCustomSettings && SettingsTabControl != null
+                    && SettingsTabControl.SelectedItem == ComponentSettingsTab
+                    && AdvancedSettingsTab != null)
+                {
+                    SettingsTabControl.SelectedItem = AdvancedSettingsTab;
+                }
+            }
+
+            if (CardShowSeparateBorder != null)
+                CardShowSeparateBorder.IsOn = entry.ShowSeparateBorder;
+            if (CheckBoxRedStyleIcon != null)
+                CheckBoxRedStyleIcon.IsChecked = entry.GetSettingBool(ComponentSettingKeys.RedStyleIcon);
+            if (CheckBoxRedStyleText != null)
+                CheckBoxRedStyleText.IsChecked = entry.GetSettingBool(ComponentSettingKeys.RedStyleText);
+
             UpdateRulesetEditor(entry);
 
             _suppressSave = false;
         }
 
-        private void ComponentSetting_TextChanged(object sender, TextChangedEventArgs e)
+        private void PopulateDeclarativePluginSettings(
+            BoardToolbarComponentEntry entry,
+            IReadOnlyList<PluginToolbarSettingInfo> customSettings)
+        {
+            foreach (var setting in customSettings)
+            {
+                var card = new Ink_Canvas.Windows.SettingsViews.Handy.SettingsCard
+                {
+                    Header = setting.DisplayName,
+                    Description = setting.Description
+                };
+
+                switch (setting.Type)
+                {
+                    case PluginToolbarSettingType.ComboBox:
+                        var comboBox = new ComboBox { Tag = setting.Key };
+                        bool hasOptionValues = setting.OptionValues != null
+                            && setting.OptionValues.Count == setting.Options.Count
+                            && setting.OptionValues.Count > 0;
+                        for (int i = 0; i < setting.Options.Count; i++)
+                        {
+                            var display = setting.Options[i];
+                            var value = hasOptionValues ? setting.OptionValues[i] : display;
+                            comboBox.Items.Add(new ComboBoxItem { Content = display, Tag = value });
+                        }
+                        var savedValue = entry.GetSettingString(setting.Key) ?? setting.DefaultValue;
+                        for (int i = 0; i < comboBox.Items.Count; i++)
+                        {
+                            if ((comboBox.Items[i] as ComboBoxItem)?.Tag?.ToString() == savedValue)
+                            {
+                                comboBox.SelectedIndex = i;
+                                break;
+                            }
+                        }
+                        comboBox.SelectionChanged += PluginCustomSetting_ComboBox_SelectionChanged;
+                        card.Content = comboBox;
+                        break;
+
+                    case PluginToolbarSettingType.Toggle:
+                        var toggle = new Ink_Canvas.Windows.SettingsViews.Handy.Switch
+                        {
+                            Tag = setting.Key,
+                            MinWidth = 0,
+                            OnContent = "",
+                            OffContent = ""
+                        };
+                        var boolValue = entry.GetSettingBool(setting.Key);
+                        if (setting.DefaultValue == "true")
+                            toggle.IsOn = boolValue || entry.Settings == null || !entry.Settings.ContainsKey(setting.Key);
+                        else
+                            toggle.IsOn = boolValue;
+                        toggle.Toggled += PluginCustomSetting_Toggle_Toggled;
+                        card.Content = toggle;
+                        break;
+
+                    case PluginToolbarSettingType.Slider:
+                        var slider = new Slider
+                        {
+                            Tag = setting.Key,
+                            Width = 150,
+                            Minimum = setting.MinValue ?? 0,
+                            Maximum = setting.MaxValue ?? 100,
+                            VerticalAlignment = VerticalAlignment.Center
+                        };
+                        if (setting.StepSize.HasValue && setting.StepSize.Value > 0)
+                        {
+                            slider.SmallChange = setting.StepSize.Value;
+                            slider.TickFrequency = setting.StepSize.Value;
+                            slider.IsSnapToTickEnabled = true;
+                        }
+                        var numValue = entry.GetSettingDouble(setting.Key);
+                        if (numValue.HasValue) slider.Value = numValue.Value;
+                        else if (double.TryParse(setting.DefaultValue, out var dv)) slider.Value = dv;
+
+                        var sliderValueText = new TextBlock
+                        {
+                            Text = FormatSliderValue(slider, slider.Value),
+                            MinWidth = 40,
+                            Margin = new Thickness(10, 0, 0, 0),
+                            VerticalAlignment = VerticalAlignment.Center,
+                            TextAlignment = TextAlignment.Center
+                        };
+                        slider.ValueChanged += (s, ev) =>
+                        {
+                            sliderValueText.Text = FormatSliderValue(slider, slider.Value);
+                            PluginCustomSetting_Slider_ValueChanged(s, ev);
+                        };
+                        card.Content = new StackPanel
+                        {
+                            Orientation = Orientation.Horizontal,
+                            Children = { slider, sliderValueText }
+                        };
+                        break;
+                }
+
+                PanelPluginCustomSettings.Children.Add(card);
+            }
+        }
+
+        private void PluginCustomSetting_ComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!_isLoaded || SelectedEntry == null || _suppressSave) return;
-            WriteComponentSettingsFromUI(SelectedEntry);
+            var comboBox = sender as ComboBox;
+            var key = comboBox?.Tag as string;
+            var tag = (comboBox?.SelectedItem as ComboBoxItem)?.Tag?.ToString();
+            if (!string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(tag))
+            {
+                SelectedEntry.SetSetting(key, tag);
+                SaveSettings();
+            }
+        }
+
+        private void PluginCustomSetting_Toggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_isLoaded || SelectedEntry == null || _suppressSave) return;
+            var toggle = sender as Ink_Canvas.Windows.SettingsViews.Handy.Switch;
+            var key = toggle?.Tag as string;
+            if (!string.IsNullOrEmpty(key))
+            {
+                SelectedEntry.SetSetting(key, toggle.IsOn);
+                SaveSettings();
+            }
+        }
+
+        private void PluginCustomSetting_Slider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!_isLoaded || SelectedEntry == null || _suppressSave) return;
+            var slider = sender as Slider;
+            var key = slider?.Tag as string;
+            if (!string.IsNullOrEmpty(key))
+            {
+                SelectedEntry.SetSetting(key, slider.Value);
+                SaveSettings();
+            }
+        }
+
+        private static string FormatSliderValue(Slider slider, double value)
+        {
+            bool allIntegral = slider.Minimum % 1 == 0 && slider.Maximum % 1 == 0
+                && (slider.SmallChange <= 0 || slider.SmallChange % 1 == 0);
+            return allIntegral
+                ? ((int)Math.Round(value)).ToString(CultureInfo.InvariantCulture)
+                : value.ToString("0.##", CultureInfo.InvariantCulture);
+        }
+
+        private void CardShowSeparateBorder_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_isLoaded || SelectedEntry == null || _suppressSave) return;
+            SelectedEntry.ShowSeparateBorder = CardShowSeparateBorder.IsOn;
             SaveSettings();
         }
 
-        private void WriteComponentSettingsFromUI(BoardToolbarComponentEntry entry)
-        {
-            WriteDoubleIfNotEmpty(entry, "fixedWidth", TextBoxFixedWidth.Text);
-            WriteDoubleIfNotEmpty(entry, "fixedHeight", TextBoxFixedHeight.Text);
-            WriteDoubleIfNotEmpty(entry, "minWidth", TextBoxMinWidth.Text);
-            WriteDoubleIfNotEmpty(entry, "minHeight", TextBoxMinHeight.Text);
-            WriteDoubleIfNotEmpty(entry, "fontSize", TextBoxFontSize.Text);
-            WriteDoubleIfNotEmpty(entry, "opacity", TextBoxOpacity.Text);
-            WriteDoubleIfNotEmpty(entry, "marginLeft", TextBoxMarginLeft.Text);
-            WriteDoubleIfNotEmpty(entry, "marginTop", TextBoxMarginTop.Text);
-            WriteDoubleIfNotEmpty(entry, "marginRight", TextBoxMarginRight.Text);
-            WriteDoubleIfNotEmpty(entry, "marginBottom", TextBoxMarginBottom.Text);
-        }
+        private void CheckBoxRedStyleIcon_Changed(object sender, RoutedEventArgs e)
+            => ApplyRedStyleSetting(ComponentSettingKeys.RedStyleIcon, CheckBoxRedStyleIcon.IsChecked == true);
 
-        private static void WriteDoubleIfNotEmpty(BoardToolbarComponentEntry entry, string key, string text)
-        {
-            if (string.IsNullOrWhiteSpace(text))
-            {
-                entry.Settings?.Remove(key);
-                return;
-            }
-            if (double.TryParse(text, out var val))
-                entry.SetSetting(key, val);
-        }
+        private void CheckBoxRedStyleText_Changed(object sender, RoutedEventArgs e)
+            => ApplyRedStyleSetting(ComponentSettingKeys.RedStyleText, CheckBoxRedStyleText.IsChecked == true);
 
-        private void ButtonResetComponentSettings_Click(object sender, RoutedEventArgs e)
+        private void ApplyRedStyleSetting(string key, bool value)
         {
-            if (SelectedEntry == null) return;
-            SelectedEntry.Settings?.Clear();
-            UpdatePropertiesPanel();
+            if (!_isLoaded || SelectedEntry == null || _suppressSave) return;
+            SelectedEntry.SetSetting(key, value);
             SaveSettings();
         }
 
@@ -660,9 +924,10 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void RefreshRulesetGroups()
         {
-            var groups = SelectedEntry?.HidingRuleset?.Groups;
+            var ruleset = SelectedEntry?.HidingRuleset;
+            UpdateBoardRulesetStateIndicator(ruleset);
             ItemsControlGroups.ItemsSource = null;
-            ItemsControlGroups.ItemsSource = groups;
+            ItemsControlGroups.ItemsSource = ruleset?.Groups;
         }
 
         private void ComboBoxRulesetMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -670,6 +935,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (!_isLoaded || SelectedEntry == null || _suppressSave) return;
             EnsureRulesetOwned();
             SelectedEntry.HidingRuleset.Mode = (ToolbarLogicalMode)ComboBoxRulesetMode.SelectedIndex;
+            UpdateBoardRulesetStateIndicator(SelectedEntry.HidingRuleset);
             SaveSettings();
         }
 
@@ -678,10 +944,11 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (!_isLoaded || SelectedEntry == null || _suppressSave) return;
             EnsureRulesetOwned();
             SelectedEntry.HidingRuleset.IsReversed = CheckBoxRulesetReversed.IsChecked == true;
+            UpdateBoardRulesetStateIndicator(SelectedEntry.HidingRuleset);
             SaveSettings();
         }
 
-        private void ButtonAddGroup_Click(object sender, RoutedEventArgs e)
+        private void ButtonAddRuleGroup_Click(object sender, RoutedEventArgs e)
         {
             if (SelectedEntry == null) return;
             EnsureRulesetOwned();
@@ -699,6 +966,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (sender is FrameworkElement fe && fe.Tag is ToolbarRuleGroup group)
             {
                 group.Mode = (ToolbarLogicalMode)((ComboBox)sender).SelectedIndex;
+                UpdateBoardRulesetStateIndicator(SelectedEntry?.HidingRuleset);
                 SaveSettings();
             }
         }
@@ -706,12 +974,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private void CheckBoxGroupReversed_Changed(object sender, RoutedEventArgs e)
         {
             if (!_isLoaded || _suppressSave) return;
+            UpdateBoardRulesetStateIndicator(SelectedEntry?.HidingRuleset);
             SaveSettings();
         }
 
         private void CheckBoxGroupEnabled_Changed(object sender, RoutedEventArgs e)
         {
             if (!_isLoaded || _suppressSave) return;
+            UpdateBoardRulesetStateIndicator(SelectedEntry?.HidingRuleset);
             SaveSettings();
         }
 
@@ -765,12 +1035,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private void CheckBoxRuleReversed_Changed(object sender, RoutedEventArgs e)
         {
             if (!_isLoaded || _suppressSave) return;
+            UpdateBoardRulesetStateIndicator(SelectedEntry?.HidingRuleset);
             SaveSettings();
         }
 
         private void ComboBoxRuleCondition_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!_isLoaded || _suppressSave) return;
+            UpdateBoardRulesetStateIndicator(SelectedEntry?.HidingRuleset);
             SaveSettings();
         }
 
@@ -827,6 +1099,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 {
                     Id = item.Id
                 };
+                BoardToolbarPage.ApplyItemDefaults(entry, item);
                 var insertIndex = dropInfo.UnfilteredInsertIndex;
                 if (insertIndex < 0 || insertIndex > group.Components.Count)
                     insertIndex = group.Components.Count;

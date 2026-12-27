@@ -1,10 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using Ink_Canvas.Helpers.Motion;
 using Windows.Win32;
 using Windows.Win32.Foundation;
@@ -520,15 +523,36 @@ namespace Ink_Canvas.Helpers
             /// 也保证了同一次播放里渲染用的曲线与留白用的曲线是同一组数。
             /// </remarks>
             public PopupCurveShape Shape;
+
+            /// <summary>
+            /// 收起动画已播完但 PopupRoot 内仍有未抬起的触摸/手写笔触点，
+            /// 推迟置 IsOpen = false 到触点抬起之后，避免 WPF WispLogic 丢失 Up 导致全局触摸锁死。
+            /// </summary>
+            public bool PendingCloseAfterTouchLift;
+            public Action DeferredCloseAction;
+            public readonly Dictionary<int, WeakReference<TouchDevice>> ActiveTouchDevices = new();
+            public readonly Dictionary<int, WeakReference<StylusDevice>> ActiveStylusDevices = new();
+            public WeakReference<UIElement> TrackedPopupRoot;
+            public EventHandler<TouchEventArgs> RootTouchDownHandler;
+            public StylusDownEventHandler RootStylusDownHandler;
+            public ProcessInputEventHandler GlobalPostProcessHandler;
+            public bool GlobalPostProcessInstalled;
         }
 
         private static AnimationToken TokenFor(Popup popup)
         {
             return PopupTokens.GetValue(popup, owner =>
             {
+                owner.Opened += OnAnimatedPopupOpened;
                 owner.Closed += OnAnimatedPopupClosed;
                 return new AnimationToken();
             });
+        }
+
+        private static void OnAnimatedPopupOpened(object sender, EventArgs e)
+        {
+            if (sender is Popup popup && popup.IsOpen)
+                TrackPopupTouchContacts(popup);
         }
 
         private static void OnAnimatedPopupClosed(object sender, EventArgs e)
@@ -543,6 +567,217 @@ namespace Ink_Canvas.Helpers
             token.Progress = 0.0;
             token.Direction = 0.0;
             token.OnClosed = null;
+            token.PendingCloseAfterTouchLift = false;
+            token.DeferredCloseAction = null;
+            token.ActiveTouchDevices.Clear();
+            token.ActiveStylusDevices.Clear();
+            DetachPopupRootTouchHandlers(token);
+            RemoveGlobalTouchReleaseWatcher(token);
+        }
+
+        /// <summary>
+        /// 为已打开的 <see cref="Popup"/> 的 <c>PopupRoot</c> 挂载触摸/手写笔按下追踪，
+        /// 以便在任何收起流程触底前感知到仍有未抬起的触点并推迟销毁 Popup 窗口。
+        /// </summary>
+        internal static void TrackPopupTouchContacts(Popup popup)
+        {
+            if (popup == null || !popup.IsOpen || popup.Child == null) return;
+
+            var token = TokenFor(popup);
+            var rootVisual = PresentationSource.FromVisual(popup.Child)?.RootVisual as UIElement;
+            if (rootVisual == null) return;
+
+            if (token.TrackedPopupRoot != null
+                && token.TrackedPopupRoot.TryGetTarget(out var existingRoot)
+                && ReferenceEquals(existingRoot, rootVisual))
+            {
+                return;
+            }
+
+            DetachPopupRootTouchHandlers(token);
+
+            token.TrackedPopupRoot = new WeakReference<UIElement>(rootVisual);
+            token.RootTouchDownHandler = (_, e) => OnPopupRootTouchDown(popup, token, e);
+            token.RootStylusDownHandler = (_, e) => OnPopupRootStylusDown(popup, token, e);
+
+            rootVisual.AddHandler(UIElement.PreviewTouchDownEvent, token.RootTouchDownHandler, handledEventsToo: true);
+            rootVisual.AddHandler(Stylus.PreviewStylusDownEvent, token.RootStylusDownHandler, handledEventsToo: true);
+        }
+
+        private static void DetachPopupRootTouchHandlers(AnimationToken token)
+        {
+            if (token.TrackedPopupRoot != null && token.TrackedPopupRoot.TryGetTarget(out var root))
+            {
+                if (token.RootTouchDownHandler != null)
+                    root.RemoveHandler(UIElement.PreviewTouchDownEvent, token.RootTouchDownHandler);
+                if (token.RootStylusDownHandler != null)
+                    root.RemoveHandler(Stylus.PreviewStylusDownEvent, token.RootStylusDownHandler);
+            }
+            token.TrackedPopupRoot = null;
+            token.RootTouchDownHandler = null;
+            token.RootStylusDownHandler = null;
+        }
+
+        private static void OnPopupRootTouchDown(Popup popup, AnimationToken token, TouchEventArgs e)
+        {
+            if (e?.TouchDevice == null) return;
+            token.ActiveTouchDevices[e.TouchDevice.Id] = new WeakReference<TouchDevice>(e.TouchDevice);
+            EnsureGlobalTouchReleaseWatcher(popup, token);
+        }
+
+        private static void OnPopupRootStylusDown(Popup popup, AnimationToken token, StylusDownEventArgs e)
+        {
+            if (e?.StylusDevice == null) return;
+            token.ActiveStylusDevices[e.StylusDevice.Id] = new WeakReference<StylusDevice>(e.StylusDevice);
+            EnsureGlobalTouchReleaseWatcher(popup, token);
+        }
+
+        private static void EnsureGlobalTouchReleaseWatcher(Popup popup, AnimationToken token)
+        {
+            if (token.GlobalPostProcessInstalled) return;
+            token.GlobalPostProcessHandler = (_, args) => OnPopupGlobalPostProcessInput(popup, token, args);
+            InputManager.Current.PostProcessInput += token.GlobalPostProcessHandler;
+            token.GlobalPostProcessInstalled = true;
+        }
+
+        private static void RemoveGlobalTouchReleaseWatcher(AnimationToken token)
+        {
+            if (!token.GlobalPostProcessInstalled) return;
+            if (token.GlobalPostProcessHandler != null)
+                InputManager.Current.PostProcessInput -= token.GlobalPostProcessHandler;
+            token.GlobalPostProcessHandler = null;
+            token.GlobalPostProcessInstalled = false;
+        }
+
+        private static void PruneInactiveContacts(AnimationToken token)
+        {
+            if (token.ActiveTouchDevices.Count > 0)
+            {
+                List<int> stale = null;
+                foreach (var kv in token.ActiveTouchDevices)
+                {
+                    if (!kv.Value.TryGetTarget(out var device) || !device.IsActive)
+                    {
+                        stale ??= new List<int>();
+                        stale.Add(kv.Key);
+                    }
+                }
+                if (stale != null)
+                {
+                    foreach (int id in stale)
+                        token.ActiveTouchDevices.Remove(id);
+                }
+            }
+
+            if (token.ActiveStylusDevices.Count > 0)
+            {
+                List<int> stale = null;
+                foreach (var kv in token.ActiveStylusDevices)
+                {
+                    if (!kv.Value.TryGetTarget(out var device) || device.InAir || device.ActiveSource == null)
+                    {
+                        stale ??= new List<int>();
+                        stale.Add(kv.Key);
+                    }
+                }
+                if (stale != null)
+                {
+                    foreach (int id in stale)
+                        token.ActiveStylusDevices.Remove(id);
+                }
+            }
+        }
+
+        private static bool HasActivePopupTouchOrStylus(AnimationToken token)
+        {
+            PruneInactiveContacts(token);
+            return token.ActiveTouchDevices.Count > 0 || token.ActiveStylusDevices.Count > 0;
+        }
+
+        private static void OnPopupGlobalPostProcessInput(Popup popup, AnimationToken token, ProcessInputEventArgs e)
+        {
+            var input = e?.StagingItem?.Input;
+            if (input == null) return;
+
+            bool contactUpdated = false;
+            if (input is TouchEventArgs te
+                && (te.RoutedEvent == UIElement.TouchUpEvent || te.RoutedEvent == UIElement.PreviewTouchUpEvent))
+            {
+                if (te.TouchDevice != null && token.ActiveTouchDevices.Remove(te.TouchDevice.Id))
+                    contactUpdated = true;
+            }
+            else if (input is StylusEventArgs se
+                && (se.RoutedEvent == Stylus.StylusUpEvent
+                    || se.RoutedEvent == Stylus.PreviewStylusUpEvent
+                    || se.RoutedEvent == Stylus.StylusOutOfRangeEvent))
+            {
+                if (se.StylusDevice != null && token.ActiveStylusDevices.Remove(se.StylusDevice.Id))
+                    contactUpdated = true;
+            }
+            else if (token.PendingCloseAfterTouchLift)
+            {
+                int before = token.ActiveTouchDevices.Count + token.ActiveStylusDevices.Count;
+                PruneInactiveContacts(token);
+                if (before != token.ActiveTouchDevices.Count + token.ActiveStylusDevices.Count)
+                    contactUpdated = true;
+            }
+
+            if (!contactUpdated && !token.PendingCloseAfterTouchLift) return;
+
+            PruneInactiveContacts(token);
+            if (token.ActiveTouchDevices.Count == 0 && token.ActiveStylusDevices.Count == 0)
+            {
+                RemoveGlobalTouchReleaseWatcher(token);
+                if (token.PendingCloseAfterTouchLift && token.DeferredCloseAction != null)
+                {
+                    var deferredClose = token.DeferredCloseAction;
+                    token.DeferredCloseAction = null;
+                    var dispatcher = popup.Dispatcher ?? Application.Current?.Dispatcher;
+                    if (dispatcher != null && !dispatcher.HasShutdownStarted && !dispatcher.HasShutdownFinished)
+                        _ = dispatcher.BeginInvoke(deferredClose, DispatcherPriority.Input);
+                    else
+                        deferredClose();
+                }
+            }
+        }
+
+        private static void CompleteDeferredPopupClose(
+            Popup popup,
+            FrameworkElement child,
+            PopupCurveShape shape,
+            AnimationToken token)
+        {
+            if (popup == null || !popup.IsOpen)
+            {
+                token.PendingCloseAfterTouchLift = false;
+                token.DeferredCloseAction = null;
+                return;
+            }
+
+            if (token.Direction > 0 || !token.PendingCloseAfterTouchLift)
+            {
+                AnimationLog.Log(popup, "HIDE-DEFER-SKIPPED", "reopened");
+                return;
+            }
+
+            if (HasActivePopupTouchOrStylus(token))
+            {
+                token.DeferredCloseAction = () => CompleteDeferredPopupClose(popup, child, shape, token);
+                EnsureGlobalTouchReleaseWatcher(popup, token);
+                return;
+            }
+
+            token.PendingCloseAfterTouchLift = false;
+            token.DeferredCloseAction = null;
+            popup.IsOpen = false;
+            ClearTransformAnimations(child, shape.StartScale, shape.SlideDistance);
+            AnimationLog.Log(popup, "HIDE-DONE-DEFERRED", "progress=0");
+        }
+
+        internal static bool IsPopupCloseDeferredForActiveTouch(Popup popup)
+        {
+            if (popup == null || !popup.IsOpen) return false;
+            return PopupTokens.TryGetValue(popup, out var token) && token.PendingCloseAfterTouchLift;
         }
 
         /// <summary>
@@ -592,6 +827,7 @@ namespace Ink_Canvas.Helpers
             if (popup == null || !popup.IsOpen) return false;
 
             var token = TokenFor(popup);
+            if (token.PendingCloseAfterTouchLift) return false;
             return !token.Running || token.Direction > 0;
         }
 
@@ -607,7 +843,15 @@ namespace Ink_Canvas.Helpers
                 var token = TokenFor(popup);
                 // 真正关闭过的菜单从头播放；仍开着的 Popup 才能在退场途中反向。
                 // IsOpen 可能先于 Closed 改变，必须在 IsOpen = true 前做区分。
-                if (!popup.IsOpen) ResetPopupMotion(token);
+                if (!popup.IsOpen)
+                {
+                    ResetPopupMotion(token);
+                }
+                else
+                {
+                    token.PendingCloseAfterTouchLift = false;
+                    token.DeferredCloseAction = null;
+                }
 
                 // 先预留溢出空间：Popup 窗口尺寸等于内容布局尺寸，
                 // 不留白的话缩放一旦超过 1.0，四边就会被窗口边界裁掉。
@@ -617,6 +861,7 @@ namespace Ink_Canvas.Helpers
                 if (child == null)
                 {
                     popup.IsOpen = true;
+                    TrackPopupTouchContacts(popup);
                     return;
                 }
 
@@ -629,6 +874,7 @@ namespace Ink_Canvas.Helpers
                 if (popup.Child is FrameworkElement host) host.Visibility = Visibility.Visible;
                 child.Visibility = Visibility.Visible;
                 popup.IsOpen = true;
+                TrackPopupTouchContacts(popup);
 
                 // 打开后内容才有真实尺寸：按它校正一次留白
                 PopupOverflowRoom.RefreshPadding(popup, shape);
@@ -668,6 +914,14 @@ namespace Ink_Canvas.Helpers
                 }
 
                 var token = TokenFor(popup);
+                TrackPopupTouchContacts(popup);
+                if (token.PendingCloseAfterTouchLift && token.Direction <= 0 && !token.Running)
+                {
+                    if (HasActivePopupTouchOrStylus(token))
+                        return;
+                    CompleteDeferredPopupClose(popup, child, shape, token);
+                    return;
+                }
                 AnimationLog.Log(popup, "HIDE", $"progress={token.Progress:F3} dir=-1");
 
                 // 收起的"完成动作"：真正关掉 Popup 并复位进度。
@@ -687,6 +941,20 @@ namespace Ink_Canvas.Helpers
                         // 收起中断处(如 0.62)的缩放残留会让 PopupOverflowRoom 的
                         // 定位补偿按中途尺寸测量，下次打开位置就偏了。
                         SetPopupProgress(popup, child, token, 0.0);
+
+                        // 触控安全防护：如果此时仍有手指/手写笔按在该 PopupRoot 上，
+                        // 直接置 IsOpen=false 会销毁 PopupRoot 的 HwndSource，导致 WPF WispLogic
+                        // 永远收不到对应 StylusUp/TouchUp 而锁死全进程触摸（需点 11 下才恢复）。
+                        // 画面此时已缩放淡出至透明，延后到触点全部抬起后的下一 Input 帧再真正关闭。
+                        if (HasActivePopupTouchOrStylus(token))
+                        {
+                            token.PendingCloseAfterTouchLift = true;
+                            token.DeferredCloseAction = () => CompleteDeferredPopupClose(popup, child, shape, token);
+                            EnsureGlobalTouchReleaseWatcher(popup, token);
+                            AnimationLog.Log(popup, "HIDE-DEFER-TOUCH",
+                                $"touches={token.ActiveTouchDevices.Count} styluses={token.ActiveStylusDevices.Count}");
+                            return;
+                        }
 
                         popup.IsOpen = false;
                         // 收起终态直接写进变换，避免下一次打开测量到带动画残留的尺寸

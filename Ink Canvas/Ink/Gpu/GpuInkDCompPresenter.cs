@@ -35,15 +35,14 @@ namespace Ink_Canvas.Ink.Gpu
         private IDCompositionTarget _compositionTarget;
         private IDCompositionVisual _rootVisual;
         private IDCompositionVisual _canvasVisual;
-        private IDCompositionVisual _selectionBaseVisual;
-        private IDCompositionVisual _selectionSelectedVisual;
         private readonly List<IDCompositionVisual> _canvasTileVisuals = new();
         private readonly List<RawRect> _canvasTileRects = new();
         private readonly List<RawRect> _exclusionScreenRects = new();
         private IDXGISwapChain1 _swapChain;
         private ID3D11Texture2D _backBuffer;
-        private IDCompositionSurface _selectionBaseSurface;
-        private IDCompositionSurface _selectionSelectedSurface;
+        private IDXGISwapChain1 _retiredSwapChain;
+        private ID3D11Texture2D _retiredBackBuffer;
+        private bool _swapChainNeedsVisualBind;
 
         private int _surfaceWidth;
         private int _surfaceHeight;
@@ -51,6 +50,8 @@ namespace Ink_Canvas.Ink.Gpu
         private int _boundsY;
         private int _boundsWidth = 1;
         private int _boundsHeight = 1;
+        private int _clientOffsetX;
+        private int _clientOffsetY;
         private bool _boundsApplied;
         private bool _visible;
         private bool _rootAttached;
@@ -58,12 +59,6 @@ namespace Ink_Canvas.Ink.Gpu
         private bool _presentedAnyFrame;
         private bool _needsFullPresent = true;
         private bool _disposed;
-        private bool _selectionPreviewActive;
-        private WpfRect _selectionSelectedBounds;
-        private int _selectionSelectedPixelWidth;
-        private int _selectionSelectedPixelHeight;
-        private double _selectionDpiX = 1.0;
-        private double _selectionDpiY = 1.0;
         private Matrix3x2 _appliedTransform = Matrix3x2.Identity;
         private long _presentCount;
         private long _skippedPresentCount;
@@ -71,6 +66,7 @@ namespace Ink_Canvas.Ink.Gpu
         private long _dirtyPresentCount;
         private long _surfaceGeneration;
         private long _handoffCount;
+        private bool _lastPresentWasSkipped;
 
         internal bool IsActive =>
             !_disposed && _ownerHwnd != IntPtr.Zero
@@ -87,6 +83,7 @@ namespace Ink_Canvas.Ink.Gpu
         internal long DirtyPresentCount => _dirtyPresentCount;
         internal long SurfaceGeneration => _surfaceGeneration;
         internal long HandoffCount => _handoffCount;
+        internal bool LastPresentWasSkipped => _lastPresentWasSkipped;
         internal long InstanceId => _instanceId;
         internal int CanvasTileCount => _directCanvasContent ? 1 : _canvasTileVisuals.Count;
         internal int ExclusionRectCount => _exclusionScreenRects.Count;
@@ -156,11 +153,7 @@ namespace Ink_Canvas.Ink.Gpu
                 .CheckError();
             _compositionDevice.CreateVisual(out _rootVisual).CheckError();
             _compositionDevice.CreateVisual(out _canvasVisual).CheckError();
-            _compositionDevice.CreateVisual(out _selectionBaseVisual).CheckError();
-            _compositionDevice.CreateVisual(out _selectionSelectedVisual).CheckError();
             _rootVisual.AddVisual(_canvasVisual, false, null).CheckError();
-            _rootVisual.AddVisual(_selectionBaseVisual, true, _canvasVisual).CheckError();
-            _rootVisual.AddVisual(_selectionSelectedVisual, true, _selectionBaseVisual).CheckError();
             RebuildCanvasTiles();
 
             GpuInkZoomDiagnostics.Trace("dcomp-presenter-init",
@@ -179,7 +172,6 @@ namespace Ink_Canvas.Ink.Gpu
                 && _surfaceWidth == pixelWidth && _surfaceHeight == pixelHeight)
                 return true;
 
-            ReleaseSwapChain();
             try
             {
                 if (!TryCreateSwapChain(
@@ -190,6 +182,18 @@ namespace Ink_Canvas.Ink.Gpu
                     return false;
                 }
 
+                bool deferBindUntilPresent = _rootAttached && _swapChain != null;
+                if (deferBindUntilPresent)
+                {
+                    DisposeRetiredSwapChain();
+                    _retiredSwapChain = _swapChain;
+                    _retiredBackBuffer = _backBuffer;
+                }
+                else
+                {
+                    ReleaseSwapChain();
+                }
+
                 _swapChain = swapChain;
                 _backBuffer = backBuffer;
                 _surfaceWidth = pixelWidth;
@@ -197,19 +201,30 @@ namespace Ink_Canvas.Ink.Gpu
                 _surfaceGeneration++;
                 _needsFullPresent = true;
                 _presentedAnyFrame = _rootAttached;
-                if (!_selectionPreviewActive)
+                if (deferBindUntilPresent)
+                {
+                    // Keep the previously presented swap chain bound to DWM until the new
+                    // swap chain receives its first Present1, avoiding a blank flash on resize.
+                    _swapChainNeedsVisualBind = true;
+                }
+                else
+                {
+                    _swapChainNeedsVisualBind = false;
                     SetCanvasTileContents(_swapChain);
-                _compositionDevice.Commit().CheckError();
+                    _compositionDevice.Commit().CheckError();
+                }
                 GpuInkZoomDiagnostics.Trace("dcomp-swapchain",
                     $"outcome=created size={pixelWidth}x{pixelHeight} buffers=2 " +
                     $"swapEffect=flip-sequential alpha=premultiplied format=BGRA8 " +
+                    $"deferredBind={deferBindUntilPresent} " +
                     $"target=0x{_ownerHwnd.ToInt64():X} instance={_instanceId}");
                 return true;
             }
             catch (Exception ex)
             {
                 LastFailure = ex.Message;
-                ReleaseSwapChain();
+                if (!_rootAttached)
+                    ReleaseSwapChain();
                 GpuInkZoomDiagnostics.Warning("dcomp-swapchain",
                     $"outcome=failed size={pixelWidth}x{pixelHeight} " +
                     $"exception={ex.GetType().Name}:{ex.Message}");
@@ -284,6 +299,7 @@ namespace Ink_Canvas.Ink.Gpu
             if (!IsActive || (!sourceAlreadyInBackBuffer && source == null))
                 return false;
 
+            _lastPresentWasSkipped = false;
             dirtyPx = IntersectRect(dirtyPx, new RawRect(0, 0, _surfaceWidth, _surfaceHeight));
             bool full = forceFullFrame || _needsFullPresent
                 || dirtyPx.Left == 0 && dirtyPx.Top == 0
@@ -295,17 +311,14 @@ namespace Ink_Canvas.Ink.Gpu
                     : _appliedTransform;
                 bool transformHandoff = transformAfterPresent.HasValue
                     && !MatrixNearlyEqual(_appliedTransform, requestedTransform);
-                bool selectionHandoff = restoreSelectionAfterPresent && _selectionPreviewActive;
-                if (transformHandoff || selectionHandoff || forceAtomicHandoff)
+                if (transformHandoff || forceAtomicHandoff)
                 {
                     return PresentWithAtomicHandoff(
                         source,
                         sourceAlreadyInBackBuffer,
                         transformAfterPresent,
-                        restoreSelectionAfterPresent,
                         dpiX,
-                        dpiY,
-                        selectionHandoff);
+                        dpiY);
                 }
 
                 if (!full && (dirtyPx.Right <= dirtyPx.Left || dirtyPx.Bottom <= dirtyPx.Top))
@@ -361,6 +374,7 @@ namespace Ink_Canvas.Ink.Gpu
                         == (uint)Vortice.DXGI.ResultCode.WasStillDrawing.Code)
                 {
                     _skippedPresentCount++;
+                    _lastPresentWasSkipped = true;
                     GpuInkZoomDiagnostics.TraceThrottled(
                         "dcomp-present-skip",
                         "dcomp-present-skip",
@@ -379,12 +393,19 @@ namespace Ink_Canvas.Ink.Gpu
                 }
 
                 bool visualChanged = false;
-                if (restoreSelectionAfterPresent)
-                    visualChanged |= RestoreCanvasVisualCore();
+                if (_swapChainNeedsVisualBind)
+                {
+                    SetCanvasTileContents(_swapChain);
+                    _swapChainNeedsVisualBind = false;
+                    visualChanged = true;
+                }
                 if (transformAfterPresent.HasValue)
                     visualChanged |= SetTransformCore(transformAfterPresent.Value, dpiX, dpiY);
                 if (visualChanged)
+                {
                     _compositionDevice.Commit().CheckError();
+                    DisposeRetiredSwapChain();
+                }
 
                 FinishPresent(full);
                 return true;
@@ -415,10 +436,8 @@ namespace Ink_Canvas.Ink.Gpu
             ID3D11Texture2D source,
             bool sourceAlreadyInBackBuffer,
             Matrix? transformAfterPresent,
-            bool restoreSelectionAfterPresent,
             double dpiX,
-            double dpiY,
-            bool selectionWasActive)
+            double dpiY)
         {
             IDXGISwapChain1 stagingChain = null;
             ID3D11Texture2D stagingBuffer = null;
@@ -462,15 +481,11 @@ namespace Ink_Canvas.Ink.Gpu
                 // Swap the exact frame and reset the gesture transform in one composition
                 // transaction. The old transformed surface is never displayed with identity,
                 // which is what caused the pre-roam frame to flash after releasing a gesture.
-                RebuildCanvasTiles(commit: false, forceWhileSelectionPreview: selectionWasActive);
+                RebuildCanvasTiles(commit: false);
                 SetCanvasTileContents(stagingChain);
+                _swapChainNeedsVisualBind = false;
                 if (transformAfterPresent.HasValue)
                     SetTransformCore(transformAfterPresent.Value, dpiX, dpiY);
-                if (restoreSelectionAfterPresent || selectionWasActive)
-                {
-                    _selectionBaseVisual?.SetContent(null);
-                    _selectionSelectedVisual?.SetContent(null);
-                }
                 _compositionDevice.Commit().CheckError();
 
                 _swapChain = stagingChain;
@@ -480,18 +495,13 @@ namespace Ink_Canvas.Ink.Gpu
                 _surfaceGeneration++;
                 _handoffCount++;
 
-                if (restoreSelectionAfterPresent || selectionWasActive)
-                {
-                    _selectionPreviewActive = false;
-                    DisposeSelectionSurfaces();
-                }
-
+                DisposeRetiredSwapChain();
                 retiredBuffer?.Dispose();
                 retiredChain?.Dispose();
 
                 FinishPresent(full: true);
                 GpuInkZoomDiagnostics.Trace("dcomp-handoff",
-                    $"outcome=ok selection={selectionWasActive} transform={transformAfterPresent.HasValue} " +
+                    $"outcome=ok transform={transformAfterPresent.HasValue} " +
                     $"size={_surfaceWidth}x{_surfaceHeight} generation={_surfaceGeneration}");
                 return true;
             }
@@ -501,8 +511,7 @@ namespace Ink_Canvas.Ink.Gpu
                 stagingChain?.Dispose();
                 LastFailure = ex.Message;
                 GpuInkZoomDiagnostics.Warning("dcomp-handoff",
-                    $"outcome=exception selection={selectionWasActive} " +
-                    $"exception={ex.GetType().Name}:{ex.Message}");
+                    $"outcome=exception exception={ex.GetType().Name}:{ex.Message}");
                 return false;
             }
         }
@@ -558,299 +567,14 @@ namespace Ink_Canvas.Ink.Gpu
             return true;
         }
 
-        internal bool BeginSelectionPreview(
-            byte[] basePixels,
-            int basePixelWidth,
-            int basePixelHeight,
-            WpfRect baseBounds,
-            byte[] selectedPixels,
-            int selectedPixelWidth,
-            int selectedPixelHeight,
-            WpfRect selectedBounds,
-            Matrix selectionTransform,
-            double dpiX,
-            double dpiY)
-        {
-            if (_disposed || !IsActive || selectedPixels == null
-                || selectedPixelWidth <= 0 || selectedPixelHeight <= 0
-                || selectedBounds.IsEmpty || selectedBounds.Width <= 0 || selectedBounds.Height <= 0)
-                return false;
-
-            IDCompositionSurface baseSurface = null;
-            IDCompositionSurface selectedSurface = null;
-            try
-            {
-                if (basePixels != null && basePixelWidth > 0 && basePixelHeight > 0
-                    && !baseBounds.IsEmpty && baseBounds.Width > 0 && baseBounds.Height > 0)
-                {
-                    baseSurface = CreateSelectionSurface(
-                        basePixels, basePixelWidth, basePixelHeight);
-                }
-                selectedSurface = CreateSelectionSurface(
-                    selectedPixels, selectedPixelWidth, selectedPixelHeight);
-
-                _selectionBaseVisual.SetContent(baseSurface);
-                _selectionSelectedVisual.SetContent(selectedSurface);
-                if (baseSurface != null)
-                {
-                    Matrix3x2 baseTransform = BuildSelectionTransform(
-                        baseBounds,
-                        basePixelWidth,
-                        basePixelHeight,
-                        Matrix.Identity,
-                        dpiX,
-                        dpiY);
-                    _selectionBaseVisual.SetTransform(baseTransform).CheckError();
-                }
-                else
-                {
-                    _selectionBaseVisual.SetTransform(Matrix3x2.Identity).CheckError();
-                }
-
-                _selectionSelectedBounds = selectedBounds;
-                _selectionSelectedPixelWidth = selectedPixelWidth;
-                _selectionSelectedPixelHeight = selectedPixelHeight;
-                _selectionDpiX = dpiX > 0 && double.IsFinite(dpiX) ? dpiX : 1.0;
-                _selectionDpiY = dpiY > 0 && double.IsFinite(dpiY) ? dpiY : 1.0;
-                Matrix3x2 selectedTransform = BuildSelectionTransform(
-                    selectedBounds,
-                    selectedPixelWidth,
-                    selectedPixelHeight,
-                    selectionTransform,
-                    _selectionDpiX,
-                    _selectionDpiY);
-                _selectionSelectedVisual.SetTransform(selectedTransform).CheckError();
-
-                SetCanvasTileContents(null);
-                _selectionBaseSurface?.Dispose();
-                _selectionBaseSurface = baseSurface;
-                _selectionSelectedSurface?.Dispose();
-                _selectionSelectedSurface = selectedSurface;
-                baseSurface = null;
-                selectedSurface = null;
-                _selectionPreviewActive = true;
-                _rootVisual.SetTransform(Matrix3x2.Identity).CheckError();
-                _appliedTransform = Matrix3x2.Identity;
-                _compositionDevice.Commit().CheckError();
-                return true;
-            }
-            catch (Exception ex)
-            {
-                baseSurface?.Dispose();
-                selectedSurface?.Dispose();
-                try
-                {
-                    _selectionBaseVisual?.SetContent(null);
-                    _selectionSelectedVisual?.SetContent(null);
-                    DisposeSelectionSurfaces();
-                    _selectionPreviewActive = false;
-                    RebuildCanvasTiles();
-                    if (_swapChain != null)
-                        SetCanvasTileContents(_swapChain);
-                    _compositionDevice?.Commit();
-                }
-                catch { }
-                LastFailure = ex.Message;
-                GpuInkZoomDiagnostics.Warning("dcomp-selection",
-                    $"outcome=begin-failed exception={ex.GetType().Name}:{ex.Message}");
-                return false;
-            }
-        }
-
-        internal bool UpdateSelectionPreviewTransform(
-            Matrix selectionTransform,
-            double dpiX,
-            double dpiY)
-        {
-            if (_disposed || !_selectionPreviewActive || _selectionSelectedVisual == null)
-                return false;
-            try
-            {
-                _selectionDpiX = dpiX > 0 && double.IsFinite(dpiX) ? dpiX : 1.0;
-                _selectionDpiY = dpiY > 0 && double.IsFinite(dpiY) ? dpiY : 1.0;
-                Matrix3x2 transform = BuildSelectionTransform(
-                    _selectionSelectedBounds,
-                    _selectionSelectedPixelWidth,
-                    _selectionSelectedPixelHeight,
-                    selectionTransform,
-                    _selectionDpiX,
-                    _selectionDpiY);
-                _selectionSelectedVisual.SetTransform(transform).CheckError();
-                _compositionDevice.Commit().CheckError();
-                GpuInkZoomDiagnostics.TraceThrottled(
-                    "dcomp-selection-transform",
-                    "dcomp-selection-transform",
-                    $"matrix={GpuInkZoomDiagnostics.Matrix(selectionTransform)} " +
-                    $"physical=[{transform.M11:F5},{transform.M12:F5},{transform.M21:F5}," +
-                    $"{transform.M22:F5},tx={transform.M31:F2},ty={transform.M32:F2}]",
-                    120);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                LastFailure = ex.Message;
-                GpuInkZoomDiagnostics.Warning("dcomp-selection",
-                    $"outcome=transform-failed exception={ex.GetType().Name}:{ex.Message}");
-                return false;
-            }
-        }
-
-        internal void EndSelectionPreview()
-        {
-            if (_disposed || _compositionDevice == null)
-                return;
-            try
-            {
-                if (RestoreCanvasVisualCore())
-                    _compositionDevice.Commit().CheckError();
-            }
-            catch (Exception ex)
-            {
-                LastFailure = ex.Message;
-                GpuInkZoomDiagnostics.Warning("dcomp-selection",
-                    $"outcome=end-failed exception={ex.GetType().Name}:{ex.Message}");
-            }
-        }
-
-        private bool RestoreCanvasVisualCore()
-        {
-            if (!_selectionPreviewActive && _canvasVisual != null
-                && _swapChain != null)
-            {
-                return false;
-            }
-
-            _selectionBaseVisual?.SetContent(null);
-            _selectionSelectedVisual?.SetContent(null);
-            _selectionPreviewActive = false;
-            DisposeSelectionSurfaces();
-            RebuildCanvasTiles();
-            SetCanvasTileContents(_swapChain);
-            return true;
-        }
-
-        private void DisposeSelectionSurfaces()
-        {
-            _selectionBaseSurface?.Dispose();
-            _selectionBaseSurface = null;
-            _selectionSelectedSurface?.Dispose();
-            _selectionSelectedSurface = null;
-        }
-
-        private IDCompositionSurface CreateSelectionSurface(
-            byte[] pixels,
-            int pixelWidth,
-            int pixelHeight)
-        {
-            int expectedLength = checked(pixelWidth * pixelHeight * 4);
-            if (pixels.Length < expectedLength)
-                throw new ArgumentException("Selection bitmap pixel buffer is too small.", nameof(pixels));
-
-            _compositionDevice.CreateSurface(
-                (uint)pixelWidth,
-                (uint)pixelHeight,
-                Format.B8G8R8A8_UNorm,
-                AlphaMode.Premultiplied,
-                out IDCompositionSurface surface).CheckError();
-
-            ID3D11Texture2D upload = null;
-            IDXGISurface drawSurface = null;
-            try
-            {
-                uint rowPitch = (uint)(pixelWidth * 4);
-                upload = _device.CreateTexture2D(new Texture2DDescription
-                {
-                    Width = (uint)pixelWidth,
-                    Height = (uint)pixelHeight,
-                    MipLevels = 1,
-                    ArraySize = 1,
-                    Format = Format.B8G8R8A8_UNorm,
-                    SampleDescription = new SampleDescription(1, 0),
-                    Usage = ResourceUsage.Default,
-                    BindFlags = BindFlags.None
-                });
-                _context.UpdateSubresource(
-                    pixels.AsSpan(0, expectedLength),
-                    upload,
-                    0,
-                    rowPitch,
-                    rowPitch * (uint)pixelHeight,
-                    null);
-
-                drawSurface = surface.BeginDraw<IDXGISurface>(
-                    (RawRect?)null,
-                    out Int2 offset);
-                using ID3D11Texture2D surfaceTexture =
-                    drawSurface.QueryInterface<ID3D11Texture2D>();
-                var box = new Box(0, 0, 0, pixelWidth, pixelHeight, 1);
-                _context.CopySubresourceRegion(
-                    surfaceTexture,
-                    0,
-                    (uint)Math.Max(0, offset.X),
-                    (uint)Math.Max(0, offset.Y),
-                    0,
-                    upload,
-                    0,
-                    box);
-                _context.Flush();
-                surface.EndDraw().CheckError();
-                drawSurface.Dispose();
-                drawSurface = null;
-                upload.Dispose();
-                upload = null;
-                return surface;
-            }
-            catch
-            {
-                if (drawSurface != null)
-                {
-                    try { surface.EndDraw(); } catch { }
-                    drawSurface.Dispose();
-                }
-                upload?.Dispose();
-                surface.Dispose();
-                throw;
-            }
-        }
-
-        private static Matrix3x2 BuildSelectionTransform(
-            WpfRect bounds,
-            int pixelWidth,
-            int pixelHeight,
-            Matrix dipTransform,
-            double dpiX,
-            double dpiY)
-        {
-            dpiX = dpiX > 0 && double.IsFinite(dpiX) ? dpiX : 1.0;
-            dpiY = dpiY > 0 && double.IsFinite(dpiY) ? dpiY : 1.0;
-            double scaleX = bounds.Width / Math.Max(1, pixelWidth);
-            double scaleY = bounds.Height / Math.Max(1, pixelHeight);
-            Point origin = dipTransform.Transform(new Point(bounds.Left, bounds.Top));
-            double m11 = dipTransform.M11 * scaleX * dpiX;
-            double m12 = dipTransform.M12 * scaleX * dpiY;
-            double m21 = dipTransform.M21 * scaleY * dpiX;
-            double m22 = dipTransform.M22 * scaleY * dpiY;
-            double m31 = origin.X * dpiX;
-            double m32 = origin.Y * dpiY;
-            if (!double.IsFinite(m11) || !double.IsFinite(m12)
-                || !double.IsFinite(m21) || !double.IsFinite(m22)
-                || !double.IsFinite(m31) || !double.IsFinite(m32))
-                throw new ArgumentException("Selection composition transform is not finite.");
-            return new Matrix3x2(
-                (float)m11,
-                (float)m12,
-                (float)m21,
-                (float)m22,
-                (float)m31,
-                (float)m32);
-        }
-
-        internal void SetBounds(int x, int y, int width, int height)
+        internal void SetBounds(int x, int y, int width, int height, int clientOffsetX = 0, int clientOffsetY = 0)
         {
             width = Math.Max(1, width);
             height = Math.Max(1, height);
+            bool offsetChanged = clientOffsetX != _clientOffsetX || clientOffsetY != _clientOffsetY;
             if (x == _boundsX && y == _boundsY
                 && width == _boundsWidth && height == _boundsHeight
+                && !offsetChanged
                 && _boundsApplied)
                 return;
 
@@ -858,12 +582,21 @@ namespace Ink_Canvas.Ink.Gpu
             _boundsY = y;
             _boundsWidth = width;
             _boundsHeight = height;
+            _clientOffsetX = clientOffsetX;
+            _clientOffsetY = clientOffsetY;
             _boundsApplied = true;
-            RebuildCanvasTiles();
+            if (offsetChanged && _canvasVisual != null && _compositionDevice != null)
+            {
+                _canvasVisual.SetOffsetX(_clientOffsetX).CheckError();
+                _canvasVisual.SetOffsetY(_clientOffsetY).CheckError();
+            }
+            RebuildCanvasTiles(commit: !offsetChanged);
+            if (offsetChanged && _compositionDevice != null)
+                _compositionDevice.Commit().CheckError();
             GpuInkZoomDiagnostics.TraceThrottled(
                 "dcomp-bounds",
                 "dcomp-presenter-bounds",
-                $"bounds=({x},{y},{width},{height}) target=0x{_ownerHwnd.ToInt64():X}",
+                $"bounds=({x},{y},{width},{height}) offset=({clientOffsetX},{clientOffsetY}) target=0x{_ownerHwnd.ToInt64():X}",
                 250);
         }
 
@@ -897,12 +630,12 @@ namespace Ink_Canvas.Ink.Gpu
             RebuildCanvasTiles();
         }
 
-        private void RebuildCanvasTiles(bool commit = true, bool forceWhileSelectionPreview = false)
+        private void RebuildCanvasTiles(bool commit = true)
         {
             if (_compositionDevice == null || _canvasVisual == null)
                 return;
-            if (_selectionPreviewActive && !forceWhileSelectionPreview)
-                return;
+
+            IUnknown activeContent = _swapChainNeedsVisualBind ? _retiredSwapChain : _swapChain;
 
             if (_exclusionScreenRects.Count == 0)
             {
@@ -911,7 +644,7 @@ namespace Ink_Canvas.Ink.Gpu
                     return;
 
                 _canvasVisual.RemoveAllVisuals().CheckError();
-                _canvasVisual.SetContent(_selectionPreviewActive ? null : _swapChain).CheckError();
+                _canvasVisual.SetContent(activeContent).CheckError();
                 for (int i = 0; i < _canvasTileVisuals.Count; i++)
                 {
                     _canvasTileVisuals[i].SetContent(null);
@@ -976,7 +709,7 @@ namespace Ink_Canvas.Ink.Gpu
             {
                 RawRect rect = nextRects[i];
                 IDCompositionVisual tile = _canvasTileVisuals[i];
-                tile.SetContent(_selectionPreviewActive ? null : _swapChain);
+                tile.SetContent(activeContent);
                 tile.SetTransform(Matrix3x2.Identity).CheckError();
                 tile.SetOffsetX(0f).CheckError();
                 tile.SetOffsetY(0f).CheckError();
@@ -1152,13 +885,19 @@ namespace Ink_Canvas.Ink.Gpu
             Math.Min(a.Right, b.Right),
             Math.Min(a.Bottom, b.Bottom));
 
+        private void DisposeRetiredSwapChain()
+        {
+            _retiredBackBuffer?.Dispose();
+            _retiredBackBuffer = null;
+            _retiredSwapChain?.Dispose();
+            _retiredSwapChain = null;
+        }
+
         private void ReleaseSwapChain()
         {
             SetCanvasTileContents(null);
-            try { _selectionBaseVisual?.SetContent(null); } catch { }
-            try { _selectionSelectedVisual?.SetContent(null); } catch { }
-            _selectionPreviewActive = false;
-            DisposeSelectionSurfaces();
+            _swapChainNeedsVisualBind = false;
+            DisposeRetiredSwapChain();
             _backBuffer?.Dispose();
             _backBuffer = null;
             _swapChain?.Dispose();
@@ -1181,10 +920,6 @@ namespace Ink_Canvas.Ink.Gpu
             try { DetachRootCore(); } catch { }
             try { _compositionDevice?.Commit(); } catch { }
 
-            _selectionSelectedVisual?.Dispose();
-            _selectionSelectedVisual = null;
-            _selectionBaseVisual?.Dispose();
-            _selectionBaseVisual = null;
             foreach (IDCompositionVisual tile in _canvasTileVisuals)
                 tile.Dispose();
             _canvasTileVisuals.Clear();

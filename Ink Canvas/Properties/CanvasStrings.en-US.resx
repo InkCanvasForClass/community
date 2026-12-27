@@ -262,7 +262,7 @@
     <value>Mouse cursor type</value>
   </data>
   <data name="Canvas_PenCursorTypeHint" xml:space="preserve">
-    <value>Use the system pointer by default or choose a custom cursor. Pens show a brush-sized dot while hovering.</value>
+    <value>Choose how the mouse pointer looks while drawing: built-in pen cursor, system pointer, or a custom cursor file.</value>
   </data>
   <data name="Canvas_PenCursorType_System" xml:space="preserve">
     <value>System pointer</value>
@@ -272,6 +272,30 @@
   </data>
   <data name="Canvas_PenCursorType_Custom" xml:space="preserve">
     <value>Custom cursor</value>
+  </data>
+  <data name="Canvas_CursorType_PenDot" xml:space="preserve">
+    <value>Brush-sized dot</value>
+  </data>
+  <data name="Canvas_CursorType_Hidden" xml:space="preserve">
+    <value>Hide cursor</value>
+  </data>
+  <data name="Canvas_StylusCursor" xml:space="preserve">
+    <value>Tablet pen cursor</value>
+  </data>
+  <data name="Canvas_StylusCursorHint" xml:space="preserve">
+    <value>Choose how the cursor appears when hovering or drawing with a stylus or graphics tablet pen.</value>
+  </data>
+  <data name="Canvas_StylusCursorType" xml:space="preserve">
+    <value>Pen cursor type</value>
+  </data>
+  <data name="Canvas_TouchCursor" xml:space="preserve">
+    <value>Touchscreen cursor</value>
+  </data>
+  <data name="Canvas_TouchCursorHint" xml:space="preserve">
+    <value>Choose the pointer or brush-dot feedback shown when drawing on a touchscreen.</value>
+  </data>
+  <data name="Canvas_TouchCursorType" xml:space="preserve">
+    <value>Touch cursor type</value>
   </data>
   <data name="Canvas_CustomPenCursorPath" xml:space="preserve">
     <value>Custom cursor file</value>

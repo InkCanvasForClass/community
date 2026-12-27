@@ -1676,9 +1676,14 @@ namespace InkCanvas.Calibration.Tests
             var eraserPopup = new EraserPopupContent();
             eraserPopup.ConfigureToolTabs(integrated: false, selectedIndex: 0);
             Check(!eraserPopup.IntegratedMode
-                  && eraserPopup.TabBar.Tabs.Count == 1
+                  && eraserPopup.TabBar.Tabs.Count == 2
                   && eraserPopup.SelectedToolIndex == 0,
-                "Grouped eraser popup must show the area-eraser tab only");
+                "Grouped eraser popup must show both area and stroke eraser tabs like the pen menu");
+            eraserPopup.ConfigureToolTabs(integrated: false, selectedIndex: 1);
+            Check(!eraserPopup.IntegratedMode
+                  && eraserPopup.TabBar.Tabs.Count == 2
+                  && eraserPopup.SelectedToolIndex == 1,
+                "Grouped eraser popup must honor selecting the stroke eraser tab");
             eraserPopup.ConfigureToolTabs(integrated: true, selectedIndex: 1);
             Check(eraserPopup.IntegratedMode
                   && eraserPopup.TabBar.Tabs.Count == 2
@@ -1738,6 +1743,24 @@ namespace InkCanvas.Calibration.Tests
                   && groupedPenSingle[0].Id == "builtin.highlighter"
                   && groupedPenSingle[0].PenVariant == 1,
                 "Grouped pen mode must allow showing only the highlighter");
+
+            var groupedPenWithTemp = ToolGroupSettings.GetRenderMembers(
+                "builtin.pen",
+                key => key switch
+                {
+                    ToolGroupSettings.ModeKey => "grouped",
+                    ToolGroupSettings.ShowPrimaryKey => "true",
+                    ToolGroupSettings.ShowSecondaryKey => "true",
+                    ToolGroupSettings.ShowTertiaryKey => "false",
+                    _ => null
+                },
+                includeTemporary: true);
+            Check(groupedPenWithTemp.Count == 3
+                  && !groupedPenWithTemp[0].TemporaryWhenActive
+                  && !groupedPenWithTemp[1].TemporaryWhenActive
+                  && groupedPenWithTemp[2].Id == "builtin.laserPen"
+                  && groupedPenWithTemp[2].TemporaryWhenActive,
+                "Grouped pen with temporary variants must mark disabled variants as TemporaryWhenActive");
 
             var defaultEraser = Resolve("board.eraser", new Dictionary<string, string>());
             Check(defaultEraser.Count == 1

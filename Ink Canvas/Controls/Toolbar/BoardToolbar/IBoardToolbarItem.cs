@@ -1,3 +1,4 @@
+using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using System;
 using System.Windows;
 
@@ -18,6 +19,14 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
         string IconGlyph { get; }
 
         ButtonPosition DefaultPosition { get; }
+
+        bool DefaultShowSeparateBorder => false;
+
+        bool DefaultRedStyleIcon => false;
+
+        bool DefaultRedStyleText => false;
+
+        ToolbarRuleset DefaultHidingRuleset => null;
 
         /// <summary>
         /// 自定义设置面板工厂。若提供此属性，设置页面将在"组件设置"中附加此工厂返回的 UI。

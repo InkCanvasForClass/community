@@ -315,11 +315,12 @@
                                   IsHitTestVisible="False" Visibility="Collapsed"
                                   Opacity="0.42" />
             <Canvas x:Name="EraserOverlayCanvas" d:Visibility="Collapsed"
-                    Background="Transparent"
+                    Background="#01000000"
+                    Visibility="Collapsed"
                     IsHitTestVisible="False"
                     Loaded="EraserOverlayCanvas_Loaded"
-                    Panel.ZIndex="1000">
-                <!-- 橡皮擦视觉反馈图像 -->
+                    Panel.ZIndex="850">
+                <!-- 橡皮擦视觉反馈图像：纯视觉反馈，不参与命中测试 -->
                 <Image x:Name="EraserFeedback"
                        Canvas.Left="0"
                        Canvas.Top="0"
@@ -327,6 +328,7 @@
                        RenderTransformOrigin="0,0"
                        Width="0"
                        Height="0"
+                       IsHitTestVisible="False"
                        Visibility="Collapsed">
                     <Image.RenderTransform>
                         <TranslateTransform x:Name="EraserFeedbackTranslateTransform"/>
@@ -787,6 +789,7 @@
             </Border>
             <!-- 图片选择工具栏 -->
             <Border Name="BorderImageSelectionControl"
+                    Panel.ZIndex="1001"
                     HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,0,0,0"
                     CornerRadius="5" Height="80"
                     Background="{DynamicResource FloatingBarBackgroundBrush}"
