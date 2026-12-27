@@ -1385,7 +1385,6 @@ namespace Ink_Canvas.Windows.SettingsViews
             {
                 // 高频页面：设置窗口打开后最常被访问，优先预热。
                 case "HotkeyPage":
-                case "ToolbarPage":
                 case "AppearancePage":
                 case "CanvasPage":
                 case "StartupPage":
@@ -1393,6 +1392,10 @@ namespace Ink_Canvas.Windows.SettingsViews
                     return 0;
 
                 // 常用功能页：完成高频页面后再预热。
+                // ToolbarPage remains a common page, but its XAML/DataBindEngine/StyleHelper
+                // follow-up work can occupy the Dispatcher for tens of milliseconds. Warm it
+                // after the first high-priority pages, with the normal tier-1 idle gaps.
+                case "ToolbarPage":
                 case "PrivacyPage":
                 case "SecurityPage":
                 case "SidebarPage":
