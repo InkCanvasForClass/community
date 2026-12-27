@@ -23,6 +23,7 @@ namespace InkCanvas.Calibration.Tests
         public static void RunAll()
         {
             ResolveRootPathHandlesExplicitAndVersionedLayouts();
+            LegacyDefaultAutoSavedStrokesLocationDetectionWorks();
             DataLayoutMigrationMovesLegacyDirectories();
             ManifestValidationRejectsUnsafeOrMismatchedPackages();
             BuildPlanOnlyDownloadsChangedFiles();
@@ -73,6 +74,32 @@ namespace InkCanvas.Calibration.Tests
                 AppPaths.NormalizeDirectory(installRoot),
                 AppPaths.ResolveInstallRoot(Array.Empty<string>(), versionDir),
                 "app-<version> runtime resolves install root");
+        }
+
+        private static void LegacyDefaultAutoSavedStrokesLocationDetectionWorks()
+        {
+            string baseDir = CreateCaseDirectory("legacy-saves-path");
+            string installRoot = Path.Combine(baseDir, "install");
+            string dataRoot = Path.Combine(installRoot, "data");
+            string legacySaves = Path.Combine(installRoot, "Saves");
+            string newSaves = Path.Combine(dataRoot, "Saves");
+            string customSaves = Path.Combine(baseDir, "CustomBoards");
+
+            AssertEqual(true,
+                AppPaths.IsLegacyDefaultAutoSavedStrokesLocation(legacySaves, installRoot, dataRoot),
+                "versioned layout must detect installRoot\\Saves as legacy default");
+            AssertEqual(true,
+                AppPaths.IsLegacyDefaultAutoSavedStrokesLocation(legacySaves + Path.DirectorySeparatorChar, installRoot, dataRoot),
+                "trailing separator must still match legacy default Saves");
+            AssertEqual(false,
+                AppPaths.IsLegacyDefaultAutoSavedStrokesLocation(newSaves, installRoot, dataRoot),
+                "data\\Saves is already migrated");
+            AssertEqual(false,
+                AppPaths.IsLegacyDefaultAutoSavedStrokesLocation(customSaves, installRoot, dataRoot),
+                "user custom save path must not be overwritten");
+            AssertEqual(false,
+                AppPaths.IsLegacyDefaultAutoSavedStrokesLocation(legacySaves, installRoot, installRoot),
+                "flat layout where installRoot == dataRoot must keep root Saves");
         }
 
         private static void DataLayoutMigrationMovesLegacyDirectories()

@@ -53,7 +53,8 @@ namespace InkCanvas.Launcher
             "startup-count",
             "toolbar_motion_trace.flag",
             "calibration.json",
-            "StartupPathAcknowledgements.txt"
+            "StartupPathAcknowledgements.txt",
+            "Log.txt"
         };
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -382,13 +383,28 @@ namespace InkCanvas.Launcher
                 string source = Path.Combine(installRoot, directoryName);
                 if (!Directory.Exists(source)) continue;
                 string destination = Path.Combine(dataRoot, directoryName);
-                if (!Directory.Exists(destination))
+                try
                 {
-                    Directory.Move(source, destination);
-                }
-                else
-                {
+                    if (!Directory.Exists(destination))
+                    {
+                        try
+                        {
+                            Directory.Move(source, destination);
+                            continue;
+                        }
+                        catch (Exception moveEx) when (moveEx is IOException || moveEx is UnauthorizedAccessException)
+                        {
+                            // 若目录中仅个别文件被短暂占用导致整目录 Directory.Move 失败，
+                            // 回退为逐文件合并搬迁，尽量把其余未占用文件先迁移到 data\，避免阻断后续所有项。
+                            TryWriteLog(dataRoot, moveEx);
+                        }
+                    }
+
                     MergeDirectory(source, destination, dataRoot, directoryName);
+                }
+                catch (Exception ex)
+                {
+                    TryWriteLog(dataRoot, ex);
                 }
             }
 
@@ -397,7 +413,14 @@ namespace InkCanvas.Launcher
                 string source = Path.Combine(installRoot, fileName);
                 if (!File.Exists(source)) continue;
                 string destination = Path.Combine(dataRoot, fileName);
-                MoveOrPreserveConflict(source, destination, dataRoot, fileName);
+                try
+                {
+                    MoveOrPreserveConflict(source, destination, dataRoot, fileName);
+                }
+                catch (Exception ex)
+                {
+                    TryWriteLog(dataRoot, ex);
+                }
             }
         }
 
@@ -413,20 +436,35 @@ namespace InkCanvas.Launcher
                 string fileName = Path.GetFileName(sourceFile);
                 string destinationFile = Path.Combine(destinationDirectory, fileName);
                 string relativeFile = Path.Combine(relativePath, fileName);
-                MoveOrPreserveConflict(sourceFile, destinationFile, dataRoot, relativeFile);
+                try
+                {
+                    MoveOrPreserveConflict(sourceFile, destinationFile, dataRoot, relativeFile);
+                }
+                catch (Exception ex)
+                {
+                    TryWriteLog(dataRoot, ex);
+                }
             }
 
             foreach (string sourceSubDirectory in Directory.GetDirectories(sourceDirectory))
             {
                 string directoryName = Path.GetFileName(sourceSubDirectory);
-                MergeDirectory(
-                    sourceSubDirectory,
-                    Path.Combine(destinationDirectory, directoryName),
-                    dataRoot,
-                    Path.Combine(relativePath, directoryName));
+                try
+                {
+                    MergeDirectory(
+                        sourceSubDirectory,
+                        Path.Combine(destinationDirectory, directoryName),
+                        dataRoot,
+                        Path.Combine(relativePath, directoryName));
+                }
+                catch (Exception ex)
+                {
+                    TryWriteLog(dataRoot, ex);
+                }
             }
 
-            TryDeleteDirectory(sourceDirectory);
+            // 仅在源目录已完全迁空时删除，避免个别文件被锁未迁出时被递归误删。
+            TryDeleteIfEmpty(sourceDirectory);
         }
 
         private static void MoveOrPreserveConflict(

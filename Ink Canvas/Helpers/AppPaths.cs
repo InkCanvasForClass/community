@@ -319,5 +319,40 @@ namespace Ink_Canvas.Helpers
                 return full;
             return full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         }
+
+        /// <summary>
+        /// 判断已配置的自动保存路径是否仍指向旧扁平布局的默认根目录 Saves（installRoot\Saves），
+        /// 且当前运行在独立的 data 目录下（installRoot != dataRoot）。
+        /// 用于在根目录 Saves 因个别残留文件未被删空时，依然把默认保存路径迁移到 data\Saves，
+        /// 同时不影响用户自定义的其他盘/目录路径。
+        /// </summary>
+        internal static bool IsLegacyDefaultAutoSavedStrokesLocation(
+            string configuredSavePath,
+            string installRootPath,
+            string dataRootPath)
+        {
+            if (string.IsNullOrWhiteSpace(configuredSavePath) ||
+                string.IsNullOrWhiteSpace(installRootPath) ||
+                string.IsNullOrWhiteSpace(dataRootPath))
+            {
+                return false;
+            }
+
+            try
+            {
+                string normalizedInstallRoot = NormalizeDirectory(installRootPath);
+                string normalizedDataRoot = NormalizeDirectory(dataRootPath);
+                if (string.Equals(normalizedInstallRoot, normalizedDataRoot, StringComparison.OrdinalIgnoreCase))
+                    return false;
+
+                string normalizedSavePath = NormalizeDirectory(configuredSavePath);
+                string legacyDefaultSaves = NormalizeDirectory(Path.Combine(normalizedInstallRoot, "Saves"));
+                return string.Equals(normalizedSavePath, legacyDefaultSaves, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
     }
 }

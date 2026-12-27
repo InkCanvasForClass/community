@@ -3044,7 +3044,9 @@ namespace Ink_Canvas
             {
                 string savePath = Settings.Automation.AutoSavedStrokesLocation;
                 bool needFix = false;
-                if (string.IsNullOrWhiteSpace(savePath) || !Directory.Exists(savePath))
+                if (string.IsNullOrWhiteSpace(savePath) ||
+                    AppPaths.IsLegacyDefaultAutoSavedStrokesLocation(savePath, App.InstallRootPath, App.RootPath) ||
+                    !Directory.Exists(savePath))
                 {
                     needFix = true;
                 }
