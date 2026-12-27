@@ -358,6 +358,8 @@ GitHub 的 `/releases/tags/<tag>` 查询不能可靠找到 draft。旧合并发�
 
 对于迁移版或需要人工精炼说明的版本，可在发布分支放置 `docs/release-notes/<version>.md`。工作流检测到该文件后会优先使用人工正文，并跳过自动生成的安装包清单、文件大小表和签名策略追加；通道标记与运行时提示仍由工作流自动添加。1.8.1.6 使用 `docs/release-notes/1.8.1.6.md`。
 
+旧主仓的 README、全部后续 Release，以及仍保留在主仓的 1.8.1.6 Release，都必须在正文可见区域最上方固定放置新发版页入口：`[前往新版发版页面](https://github.com/InkCanvasForClass/community-update/releases)`。隐藏的通道和范围标记仍放在该入口之前，避免影响自动更新器识别。
+
 ### 8.5 arm64 重建不能只挑更新器提交
 
 net6 1.8.1.6 的第一次重建只带了更新逻辑，结果 ARM64 发布报 `NETSDK1032`，同时缺少 ARM64 运行时包恢复。重建 net6 中间版时必须至少保留以下构建修复：
