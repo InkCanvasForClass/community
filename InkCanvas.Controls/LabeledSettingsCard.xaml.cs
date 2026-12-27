@@ -1,4 +1,5 @@
 using iNKORE.UI.WPF.Modern.Common.IconKeys;
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -7,6 +8,11 @@ namespace Ink_Canvas.Controls
 {
     public partial class LabeledSettingsCard : UserControl
     {
+        private static readonly DependencyPropertyDescriptor ToggleSwitchIsOnDescriptor =
+            DependencyPropertyDescriptor.FromProperty(
+                iNKORE.UI.WPF.Modern.Controls.ToggleSwitch.IsOnProperty,
+                typeof(iNKORE.UI.WPF.Modern.Controls.ToggleSwitch));
+
         public iNKORE.UI.WPF.Modern.Controls.ToggleSwitch ToggleSwitchControl => ToggleSwitch;
 
         public static readonly DependencyProperty HeaderProperty = DependencyProperty.Register(
@@ -171,6 +177,7 @@ namespace Ink_Canvas.Controls
             // three per-instance RelativeSource bindings.
             SettingsCard.Header = Header;
             SettingsCard.Description = Description;
+            ToggleSwitchIsOnDescriptor?.AddValueChanged(ToggleSwitch, ToggleSwitch_IsOnChanged);
             ToggleSwitch.IsOn = IsOn;
 
             Loaded += LabeledSettingsCard_Loaded;
@@ -183,13 +190,18 @@ namespace Ink_Canvas.Controls
             ApplyIcon();
         }
 
-        private void ToggleSwitch_Toggled(object sender, RoutedEventArgs e)
+        private void ToggleSwitch_IsOnChanged(object sender, EventArgs e)
         {
-            // Preserve an external binding on LabeledSettingsCard.IsOn while mirroring changes
-            // from the inner ToggleSwitch without a permanent child-to-parent BindingExpression.
+            // Also mirror programmatic changes made through the public ToggleSwitchControl
+            // property; the Routed Toggled event alone is not the dependency-property contract.
             if (IsOn != ToggleSwitch.IsOn)
                 SetCurrentValue(IsOnProperty, ToggleSwitch.IsOn);
+        }
 
+        private void ToggleSwitch_Toggled(object sender, RoutedEventArgs e)
+        {
+            // Preserve the public Toggled event contract. IsOn synchronization is handled by
+            // the dependency-property descriptor above for both user and programmatic changes.
             Toggled?.Invoke(this, e);
         }
     }
