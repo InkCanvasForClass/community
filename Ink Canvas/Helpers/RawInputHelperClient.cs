@@ -18,6 +18,7 @@ namespace Ink_Canvas.Helpers
         private const string HelperSwitch = "--rawinput-helper";
         private const string SharedMemoryArg = "--rawinput-shm=";
         private const string WakeEventArg = "--rawinput-wake=";
+        private const string WakePendingEventArg = "--rawinput-wake-pending=";
         private const string StopEventArg = "--rawinput-stop=";
         private const string ParentPidArg = "--rawinput-parent=";
         private const string ParentWindowArg = "--rawinput-hwnd=";
@@ -28,11 +29,13 @@ namespace Ink_Canvas.Helpers
         private readonly IntPtr _parentWindow;
         private readonly string _sharedMemoryName;
         private readonly string _wakeEventName;
+        private readonly string _wakePendingEventName;
         private readonly string _stopEventName;
         private readonly ManualResetEvent _readerStop = new(false);
         private readonly ManualResetEvent _processExit = new(false);
         private RawInputSharedRingBuffer _buffer;
         private EventWaitHandle _wakeEvent;
+        private EventWaitHandle _wakePendingEvent;
         private EventWaitHandle _stopEvent;
         private Process _helper;
         private Thread _readerThread;
@@ -51,6 +54,7 @@ namespace Ink_Canvas.Helpers
             string suffix = $"{Environment.ProcessId}.{Guid.NewGuid():N}";
             _sharedMemoryName = $"Local\\ICC.RawInput.{suffix}";
             _wakeEventName = $"Local\\ICC.RawInput.Wake.{suffix}";
+            _wakePendingEventName = $"Local\\ICC.RawInput.WakePending.{suffix}";
             _stopEventName = $"Local\\ICC.RawInput.Stop.{suffix}";
         }
 
@@ -84,6 +88,8 @@ namespace Ink_Canvas.Helpers
                 _buffer.UseSystemPointerPosition = RawMouseInput.UseSystemPointerPosition;
                 _wakeEvent = new EventWaitHandle(
                     false, EventResetMode.AutoReset, _wakeEventName);
+                _wakePendingEvent = new EventWaitHandle(
+                    false, EventResetMode.ManualReset, _wakePendingEventName);
                 _stopEvent = new EventWaitHandle(
                     false, EventResetMode.AutoReset, _stopEventName);
 
@@ -99,6 +105,7 @@ namespace Ink_Canvas.Helpers
                     $"{HelperSwitch} "
                     + $"{SharedMemoryArg}\"{_sharedMemoryName}\" "
                     + $"{WakeEventArg}\"{_wakeEventName}\" "
+                    + $"{WakePendingEventArg}\"{_wakePendingEventName}\" "
                     + $"{StopEventArg}\"{_stopEventName}\" "
                     + $"{ParentPidArg}{Environment.ProcessId} "
                     + $"{ParentWindowArg}0x{unchecked((ulong)_parentWindow.ToInt64()):X}";
@@ -166,6 +173,12 @@ namespace Ink_Canvas.Helpers
         internal int Drain(List<InputItem> output)
             => _buffer?.Drain(output) ?? 0;
 
+        internal void ResetWakePending()
+        {
+            try { _wakePendingEvent?.Reset(); }
+            catch { }
+        }
+
         internal void SetUseSystemPointerPosition(bool enabled)
         {
             if (_buffer != null)
@@ -226,7 +239,7 @@ namespace Ink_Canvas.Helpers
             if (Interlocked.Exchange(ref _uiNotificationPending, 1) != 0)
                 return;
 
-            _dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() =>
+            _dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
             {
                 Volatile.Write(ref _uiNotificationPending, 0);
                 _dataAvailable?.Invoke();
@@ -273,6 +286,7 @@ namespace Ink_Canvas.Helpers
 
             try { _buffer?.Dispose(); } catch { }
             try { _wakeEvent?.Dispose(); } catch { }
+            try { _wakePendingEvent?.Dispose(); } catch { }
             try { _stopEvent?.Dispose(); } catch { }
             try { _helper?.Dispose(); } catch { }
             _readerStop.Dispose();

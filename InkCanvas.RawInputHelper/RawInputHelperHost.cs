@@ -16,9 +16,26 @@ namespace InkCanvas.RawInputHelper
         internal const string HelperSwitch = "--rawinput-helper";
         internal const string SharedMemoryArg = "--rawinput-shm=";
         internal const string WakeEventArg = "--rawinput-wake=";
+        internal const string WakePendingEventArg = "--rawinput-wake-pending=";
         internal const string StopEventArg = "--rawinput-stop=";
         internal const string ParentPidArg = "--rawinput-parent=";
         internal const string ParentWindowArg = "--rawinput-hwnd=";
+
+        // PROCESS_INFORMATION_CLASS.ProcessPowerThrottling = 4
+        private const int ProcessPowerThrottling = 4;
+        private const uint ProcessPowerThrottlingCurrentVersion = 1;
+        private const uint ProcessPowerThrottlingExecutionSpeed = 0x1;
+
+        private static readonly long WakeFallbackIntervalTicks =
+            Math.Max(1L, Stopwatch.Frequency * 16 / 1000);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ProcessPowerThrottlingState
+        {
+            public uint Version;
+            public uint ControlMask;
+            public uint StateMask;
+        }
 
         private static readonly object LogGate = new();
         private static readonly List<RawHidTouch.RawFrame> AnnotatedFrames = new();
@@ -28,6 +45,22 @@ namespace InkCanvas.RawInputHelper
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool PostMessageW(IntPtr hWnd, uint msg,
             IntPtr wParam, IntPtr lParam);
+
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr GetCurrentProcess();
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetProcessInformation(
+            IntPtr process,
+            int processInformationClass,
+            ref ProcessPowerThrottlingState processInformation,
+            int processInformationSize);
+
+        [DllImport("winmm.dll")]
+        private static extern uint timeBeginPeriod(uint period);
+
+        [DllImport("winmm.dll")]
+        private static extern uint timeEndPeriod(uint period);
 
         internal static bool IsHelperCommand(string[] args)
         {
@@ -43,13 +76,16 @@ namespace InkCanvas.RawInputHelper
         {
             RawInputSharedRingBuffer buffer = null;
             EventWaitHandle wakeEvent = null;
+            EventWaitHandle wakePendingEvent = null;
             EventWaitHandle stopEvent = null;
+            bool highResTimerEnabled = false;
             EncodedDeviceNames.Clear();
             AnnotatedFrames.Clear();
             try
             {
                 string sharedMemoryName = ReadArg(args, SharedMemoryArg);
                 string wakeEventName = ReadArg(args, WakeEventArg);
+                string wakePendingEventName = ReadArg(args, WakePendingEventArg);
                 string stopEventName = ReadArg(args, StopEventArg);
                 string parentPidText = ReadArg(args, ParentPidArg);
                 IntPtr parentWindow = ReadWindowHandle(args, ParentWindowArg);
@@ -65,9 +101,15 @@ namespace InkCanvas.RawInputHelper
                 _logPath = Path.Combine(Path.GetTempPath(),
                     $"ICC.RawInputHelper.{parentPid}.{Environment.ProcessId}.log");
                 AppendLog("helper starting");
+                highResTimerEnabled = ApplyHelperPerformanceMode();
 
                 buffer = RawInputSharedRingBuffer.OpenProducer(sharedMemoryName);
                 wakeEvent = EventWaitHandle.OpenExisting(wakeEventName);
+                if (!string.IsNullOrWhiteSpace(wakePendingEventName))
+                {
+                    try { wakePendingEvent = EventWaitHandle.OpenExisting(wakePendingEventName); }
+                    catch (Exception ex) { AppendLog("open wakePendingEvent failed: " + ex.Message); }
+                }
                 stopEvent = EventWaitHandle.OpenExisting(stopEventName);
 
                 RawInputDiagnostics.Sink = AppendLog;
@@ -77,8 +119,16 @@ namespace InkCanvas.RawInputHelper
 
                 long dropped = 0;
                 int postMessageFailures = 0;
+                int inputThreadPriorityApplied = 0;
+                long lastWakePostTicks = 0;
                 InputThread.ItemSink = item =>
                 {
+                    if (Interlocked.Exchange(ref inputThreadPriorityApplied, 1) == 0)
+                    {
+                        try { Thread.CurrentThread.Priority = ThreadPriority.Highest; }
+                        catch { }
+                    }
+
                     bool published;
                     try
                     {
@@ -91,6 +141,20 @@ namespace InkCanvas.RawInputHelper
                     }
                     if (published)
                     {
+                        long nowTicks = Stopwatch.GetTimestamp();
+                        bool shouldPost = wakePendingEvent == null
+                            || !wakePendingEvent.WaitOne(0)
+                            || nowTicks - lastWakePostTicks >= WakeFallbackIntervalTicks;
+                        if (!shouldPost)
+                            return;
+
+                        if (wakePendingEvent != null)
+                        {
+                            try { wakePendingEvent.Set(); }
+                            catch { }
+                        }
+                        lastWakePostTicks = nowTicks;
+
                         bool posted = parentWindow != IntPtr.Zero
                             && PostMessageW(parentWindow, (uint)InputThread.WakeMessage,
                                 IntPtr.Zero, IntPtr.Zero);
@@ -170,10 +234,67 @@ namespace InkCanvas.RawInputHelper
                 RawInputDiagnostics.Sink = null;
                 EncodedDeviceNames.Clear();
                 AnnotatedFrames.Clear();
+                if (highResTimerEnabled)
+                {
+                    try { timeEndPeriod(1); }
+                    catch { }
+                }
                 stopEvent?.Dispose();
+                wakePendingEvent?.Dispose();
                 wakeEvent?.Dispose();
                 buffer?.Dispose();
             }
+        }
+
+        /// <summary>
+        /// 退出 Windows EcoQoS 效率模式节流、提升计时器精度并将进程设为 High 优先级
+        /// （搭配采集线程 Highest，总基优先级 15；不用 RealTime 避免抢占内核/DWM/HID 驱动导致整机卡死）。
+        /// </summary>
+        private static bool ApplyHelperPerformanceMode()
+        {
+            bool highResTimer = false;
+            try
+            {
+                var state = new ProcessPowerThrottlingState
+                {
+                    Version = ProcessPowerThrottlingCurrentVersion,
+                    ControlMask = ProcessPowerThrottlingExecutionSpeed,
+                    StateMask = 0
+                };
+                bool ok = SetProcessInformation(
+                    GetCurrentProcess(),
+                    ProcessPowerThrottling,
+                    ref state,
+                    Marshal.SizeOf<ProcessPowerThrottlingState>());
+                AppendLog($"ecoQosOptOut={ok}");
+            }
+            catch (Exception ex)
+            {
+                AppendLog("ecoQosOptOut failed: " + ex.Message);
+            }
+
+            try
+            {
+                using var current = Process.GetCurrentProcess();
+                current.PriorityClass = ProcessPriorityClass.High;
+                AppendLog($"priorityClass={current.PriorityClass}");
+            }
+            catch (Exception ex)
+            {
+                AppendLog("set PriorityClass=High failed: " + ex.Message);
+            }
+
+            try
+            {
+                highResTimer = timeBeginPeriod(1) == 0;
+                AppendLog($"highResTimer={highResTimer}");
+            }
+            catch (Exception ex)
+            {
+                AppendLog("timeBeginPeriod failed: " + ex.Message);
+            }
+
+            return highResTimer;
         }
 
         private static string ReadArg(string[] args, string prefix)

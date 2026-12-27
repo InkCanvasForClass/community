@@ -407,6 +407,10 @@ namespace Ink_Canvas.Ink.Gpu
         private bool _dcompSelectionPreviewActive;
         private RawRect _dcompLiveLastBoundsPx;
         private bool _dcompLiveLastBoundsValid;
+        private bool _dcompLiveAccumValid;
+        private RawRect _dcompLiveBackBufferDirtyPx;
+        private bool _dcompLiveBackBufferDirtyValid;
+        private readonly Dictionary<Stroke, int> _dcompLiveDrawnPointCounts = new();
         private ID3D11Texture2D _liveCompositeTexture;
         private ID3D11RenderTargetView _liveCompositeRtv;
         private RawRect _nonDcompLiveLastBoundsPx;
@@ -487,6 +491,8 @@ namespace Ink_Canvas.Ink.Gpu
             _dcompPresenter?.IsVisible == true;
         internal bool HasActiveLiveOverlay =>
             _dcompLiveLastBoundsValid || _nonDcompLiveLastBoundsValid;
+        internal bool LastDirectCompositionLivePresentWasSkipped =>
+            _dcompPresenter?.LastPresentWasSkipped == true;
         public int PixelWidth => _pixelWidth;
         public int PixelHeight => _pixelHeight;
         internal bool HasSceneCache => _sceneRuns != null;
@@ -518,11 +524,15 @@ namespace Ink_Canvas.Ink.Gpu
                 ? "DirectComposition"
                 : UsingD3DImage
                     ? "D3DImage"
-                    : _d3d9BridgeFailed
-                        ? "WriteableBitmap(D3D9Ex回退)"
-                        : PreferWriteableBitmapPresent
-                            ? "WriteableBitmap(Win7/偏好)"
-                            : "WriteableBitmap";
+                    : _pixelWidth <= 0 && _preferDComp && _isHardware
+                        ? "DirectComposition(待命)"
+                        : _pixelWidth <= 0 && _isHardware && !PreferWriteableBitmapPresent && !_d3d9BridgeFailed && _d3dImage != null
+                            ? "D3DImage(待命)"
+                            : _d3d9BridgeFailed
+                                ? "WriteableBitmap(D3D9Ex回退)"
+                                : PreferWriteableBitmapPresent
+                                    ? "WriteableBitmap(Win7/偏好)"
+                                    : "WriteableBitmap";
             string batchText = _batchingDisabled
                 ? "逐笔(批量降级)"
                 : HasSceneCache
@@ -1293,8 +1303,40 @@ namespace Ink_Canvas.Ink.Gpu
             PresentRegion(fullRect);
         }
 
+        private void InvalidateDirectCompositionLiveAccumulation()
+        {
+            _dcompLiveAccumValid = false;
+            _dcompLiveBackBufferDirtyValid = false;
+            _dcompLiveBackBufferDirtyPx = default;
+            _dcompLiveDrawnPointCounts.Clear();
+        }
+
         internal bool RenderDirectCompositionLiveStrokes(
             IReadOnlyList<(Stroke Stroke, GpuStrokeCacheEntry Entry)> items,
+            double dpiX,
+            double dpiY)
+        {
+            if (items == null || items.Count == 0)
+            {
+                ClearDirectCompositionLiveOverlay();
+                return true;
+            }
+            var wrapped = new GpuLiveStrokeRenderItem[items.Count];
+            for (int i = 0; i < items.Count; i++)
+            {
+                var item = items[i];
+                wrapped[i] = new GpuLiveStrokeRenderItem(
+                    item.Stroke,
+                    item.Entry,
+                    fullRebuild: true,
+                    replacedSyntheticTail: false,
+                    deltaDipBounds: item.Entry?.DipBounds ?? WpfRect.Empty);
+            }
+            return RenderDirectCompositionLiveStrokes(wrapped, dpiX, dpiY);
+        }
+
+        internal bool RenderDirectCompositionLiveStrokes(
+            IReadOnlyList<GpuLiveStrokeRenderItem> items,
             double dpiX,
             double dpiY)
         {
@@ -1305,11 +1347,15 @@ namespace Ink_Canvas.Ink.Gpu
                 ClearDirectCompositionLiveOverlay();
                 return true;
             }
+            bool allOpaque = true;
             for (int i = 0; i < items.Count; i++)
             {
-                if (items[i].Entry == null || items[i].Entry.IsEmpty
-                    || items[i].Entry.Kind == GpuStrokeKind.D2DFallback)
+                GpuStrokeCacheEntry entry = items[i].Entry;
+                if (entry == null || entry.IsEmpty
+                    || entry.Kind == GpuStrokeKind.D2DFallback)
                     return false;
+                if (entry.IsErase || entry.EffectiveOpacity < 0.999f)
+                    allOpaque = false;
             }
             if (IsDeviceLost())
             {
@@ -1331,19 +1377,253 @@ namespace Ink_Canvas.Ink.Gpu
                 return false;
 
             var fullRect = new RawRect(0, 0, _pixelWidth, _pixelHeight);
-            RawRect dirtyPx = _dcompLiveLastBoundsValid
-                ? UnionRect(_dcompLiveLastBoundsPx, newBounds)
-                : newBounds;
-            bool full = _presentNeedsFullBlit;
-            if (full)
-                dirtyPx = fullRect;
-            dirtyPx = IntersectRect(dirtyPx, fullRect);
-            if (dirtyPx.Right <= dirtyPx.Left || dirtyPx.Bottom <= dirtyPx.Top)
-                return true;
+            bool full = _presentNeedsFullBlit || (_dcompPresenter?.NeedsFullPresent == true);
+
+            bool canIncremental = !full
+                && allOpaque
+                && _dcompLiveAccumValid
+                && _liveCompositeTexture != null
+                && _liveCompositeRtv != null;
+            if (canIncremental)
+            {
+                int matchedExisting = 0;
+                for (int i = 0; i < items.Count; i++)
+                {
+                    var item = items[i];
+                    if (_dcompLiveDrawnPointCounts.TryGetValue(item.Stroke, out int prevCount))
+                    {
+                        matchedExisting++;
+                        if (item.FullRebuild || item.Entry.PointCount < prevCount)
+                        {
+                            canIncremental = false;
+                            break;
+                        }
+                    }
+                }
+                if (matchedExisting != _dcompLiveDrawnPointCounts.Count)
+                    canIncremental = false;
+            }
 
             try
             {
-                var box = new Box(
+                var viewTransform = new Vector4(
+                    (float)(dpiX > 0 ? dpiX : 1.0),
+                    (float)(dpiY > 0 ? dpiY : 1.0),
+                    0f,
+                    0f);
+
+                if (canIncremental)
+                {
+                    BindBasePipelineState(_pixelWidth, _pixelHeight);
+                    bool d2dDirty = false;
+                    for (int i = 0; i < items.Count; i++)
+                    {
+                        var item = items[i];
+                        int curCount = item.Entry.PointCount;
+                        _dcompLiveDrawnPointCounts.TryGetValue(item.Stroke, out int prevCount);
+                        if (prevCount >= curCount && !item.ReplacedSyntheticTail)
+                            continue;
+
+                        int startIdx = (prevCount <= 0 || item.ReplacedSyntheticTail)
+                            ? 0
+                            : Math.Max(0, prevCount - 1);
+                        int drawCount = curCount - startIdx;
+                        if (drawCount < 2)
+                            continue;
+
+                        WpfRect segDipBounds = prevCount <= 0 || item.DeltaDipBounds.IsEmpty
+                            ? item.Entry.DipBounds
+                            : item.DeltaDipBounds;
+                        RawRect segClipPx = IntersectRect(
+                            DipRectToPx(segDipBounds, dpiX, dpiY),
+                            fullRect);
+                        if (segClipPx.Right <= segClipPx.Left || segClipPx.Bottom <= segClipPx.Top)
+                        {
+                            _dcompLiveDrawnPointCounts[item.Stroke] = curCount;
+                            continue;
+                        }
+
+                        RawRect drawn = DrawSingleStroke(
+                            item.Entry,
+                            item.Stroke,
+                            viewTransform,
+                            Vector4.Zero,
+                            segClipPx,
+                            _liveCompositeRtv,
+                            _liveCompositeTexture,
+                            _pixelWidth,
+                            _pixelHeight,
+                            ref d2dDirty,
+                            pointStartIndex: startIdx,
+                            pointCount: drawCount,
+                            overrideBounds: segDipBounds);
+                        if (drawn.Right > drawn.Left && drawn.Bottom > drawn.Top)
+                        {
+                            _dcompLiveBackBufferDirtyPx = _dcompLiveBackBufferDirtyValid
+                                ? UnionRect(_dcompLiveBackBufferDirtyPx, drawn)
+                                : drawn;
+                            _dcompLiveBackBufferDirtyValid = true;
+                        }
+                        _dcompLiveDrawnPointCounts[item.Stroke] = curCount;
+                    }
+
+                    _context.OMSetRenderTargets((ID3D11RenderTargetView)null);
+                    if (!_dcompLiveBackBufferDirtyValid)
+                    {
+                        _dcompLiveLastBoundsPx = _dcompLiveLastBoundsValid
+                            ? UnionRect(_dcompLiveLastBoundsPx, newBounds)
+                            : newBounds;
+                        _dcompLiveLastBoundsValid = true;
+                        return true;
+                    }
+
+                    RawRect copyDirtyPx = IntersectRect(_dcompLiveBackBufferDirtyPx, fullRect);
+                    if (copyDirtyPx.Right <= copyDirtyPx.Left || copyDirtyPx.Bottom <= copyDirtyPx.Top)
+                    {
+                        _dcompLiveBackBufferDirtyValid = false;
+                        _dcompLiveBackBufferDirtyPx = default;
+                        return true;
+                    }
+
+                    var incBox = new Box(
+                        copyDirtyPx.Left,
+                        copyDirtyPx.Top,
+                        0,
+                        copyDirtyPx.Right,
+                        copyDirtyPx.Bottom,
+                        1);
+                    _context.CopySubresourceRegion(
+                        backBuffer,
+                        0,
+                        (uint)copyDirtyPx.Left,
+                        (uint)copyDirtyPx.Top,
+                        0,
+                        _liveCompositeTexture,
+                        0,
+                        incBox);
+
+                    if (!PresentWindowFrame(
+                            null,
+                            copyDirtyPx,
+                            false,
+                            null,
+                            false,
+                            1.0,
+                            1.0,
+                            sourceAlreadyInBackBuffer: true,
+                            allowPresentSkip: true))
+                    {
+                        FallbackFromDirectComposition(
+                            ActivePresentationFailure ?? "live Present1 failed");
+                        return false;
+                    }
+
+                    if (_dcompPresenter?.LastPresentWasSkipped != true)
+                    {
+                        _dcompLiveBackBufferDirtyValid = false;
+                        _dcompLiveBackBufferDirtyPx = default;
+                    }
+                    _dcompLiveLastBoundsPx = _dcompLiveLastBoundsValid
+                        ? UnionRect(_dcompLiveLastBoundsPx, newBounds)
+                        : newBounds;
+                    _dcompLiveLastBoundsValid = true;
+                    return true;
+                }
+
+                RawRect dirtyPx = _dcompLiveLastBoundsValid
+                    ? UnionRect(_dcompLiveLastBoundsPx, newBounds)
+                    : newBounds;
+                if (full)
+                    dirtyPx = fullRect;
+                dirtyPx = IntersectRect(dirtyPx, fullRect);
+                if (dirtyPx.Right <= dirtyPx.Left || dirtyPx.Bottom <= dirtyPx.Top)
+                    return true;
+
+                if (allOpaque)
+                {
+                    EnsureLiveCompositeSurface();
+                }
+
+                if (allOpaque && _liveCompositeTexture != null && _liveCompositeRtv != null)
+                {
+                    _context.CopyResource(_liveCompositeTexture, _l2WorkTexture);
+                    BindBasePipelineState(_pixelWidth, _pixelHeight);
+                    bool d2dDirty = false;
+                    _dcompLiveDrawnPointCounts.Clear();
+                    for (int i = 0; i < items.Count; i++)
+                    {
+                        var item = items[i];
+                        DrawSingleStroke(
+                            item.Entry,
+                            item.Stroke,
+                            viewTransform,
+                            Vector4.Zero,
+                            dirtyPx,
+                            _liveCompositeRtv,
+                            _liveCompositeTexture,
+                            _pixelWidth,
+                            _pixelHeight,
+                            ref d2dDirty);
+                        _dcompLiveDrawnPointCounts[item.Stroke] = item.Entry.PointCount;
+                    }
+
+                    _context.OMSetRenderTargets((ID3D11RenderTargetView)null);
+                    var box = new Box(
+                        dirtyPx.Left,
+                        dirtyPx.Top,
+                        0,
+                        dirtyPx.Right,
+                        dirtyPx.Bottom,
+                        1);
+                    _context.CopySubresourceRegion(
+                        backBuffer,
+                        0,
+                        (uint)dirtyPx.Left,
+                        (uint)dirtyPx.Top,
+                        0,
+                        _liveCompositeTexture,
+                        0,
+                        box);
+
+                    if (!PresentWindowFrame(
+                            null,
+                            dirtyPx,
+                            full,
+                            null,
+                            false,
+                            1.0,
+                            1.0,
+                            sourceAlreadyInBackBuffer: true,
+                            allowPresentSkip: !full))
+                    {
+                        FallbackFromDirectComposition(
+                            ActivePresentationFailure ?? "live Present1 failed");
+                        return false;
+                    }
+
+                    bool skipped = _dcompPresenter?.LastPresentWasSkipped == true;
+                    if (!skipped)
+                        _presentNeedsFullBlit = false;
+                    _dcompLiveAccumValid = true;
+                    if (skipped)
+                    {
+                        _dcompLiveBackBufferDirtyPx = _dcompLiveBackBufferDirtyValid
+                            ? UnionRect(_dcompLiveBackBufferDirtyPx, dirtyPx)
+                            : dirtyPx;
+                        _dcompLiveBackBufferDirtyValid = true;
+                    }
+                    else
+                    {
+                        _dcompLiveBackBufferDirtyValid = false;
+                        _dcompLiveBackBufferDirtyPx = default;
+                    }
+                    _dcompLiveLastBoundsPx = skipped ? dirtyPx : newBounds;
+                    _dcompLiveLastBoundsValid = true;
+                    return true;
+                }
+
+                InvalidateDirectCompositionLiveAccumulation();
+                var fallbackBox = new Box(
                     dirtyPx.Left,
                     dirtyPx.Top,
                     0,
@@ -1358,15 +1638,10 @@ namespace Ink_Canvas.Ink.Gpu
                     0,
                     _l2WorkTexture,
                     0,
-                    box);
+                    fallbackBox);
 
                 BindBasePipelineState(_pixelWidth, _pixelHeight);
-                var viewTransform = new Vector4(
-                    (float)(dpiX > 0 ? dpiX : 1.0),
-                    (float)(dpiY > 0 ? dpiY : 1.0),
-                    0f,
-                    0f);
-                bool d2dDirty = false;
+                bool d2dDirtyFallback = false;
                 for (int i = 0; i < items.Count; i++)
                 {
                     var item = items[i];
@@ -1380,7 +1655,7 @@ namespace Ink_Canvas.Ink.Gpu
                         backBuffer,
                         _pixelWidth,
                         _pixelHeight,
-                        ref d2dDirty);
+                        ref d2dDirtyFallback);
                 }
 
                 _context.OMSetRenderTargets((ID3D11RenderTargetView)null);
@@ -1400,11 +1675,13 @@ namespace Ink_Canvas.Ink.Gpu
                     return false;
                 }
 
-                _presentNeedsFullBlit = false;
+                bool fallbackSkipped = _dcompPresenter?.LastPresentWasSkipped == true;
+                if (!fallbackSkipped)
+                    _presentNeedsFullBlit = false;
                 // 若 Present1(DoNotWait) 因 WasStillDrawing 跳帧，交换链未翻转：前台仍保留上一帧的
                 // 旧覆盖区、后台又写入了本帧的新覆盖区，必须保留两者并集 dirtyPx 作为下帧恢复脏区，
                 // 避免切换工具或擦除收尾时在 FlipSequential 表面残留脏像素。
-                _dcompLiveLastBoundsPx = _dcompPresenter?.LastPresentWasSkipped == true
+                _dcompLiveLastBoundsPx = fallbackSkipped
                     ? dirtyPx
                     : newBounds;
                 _dcompLiveLastBoundsValid = true;
@@ -1412,6 +1689,7 @@ namespace Ink_Canvas.Ink.Gpu
             }
             catch (Exception ex)
             {
+                InvalidateDirectCompositionLiveAccumulation();
                 LogHelper.WriteLogToFile(
                     $"[GpuInk] DComp 湿墨迹合成失败: {ex.Message}",
                     LogHelper.LogType.Warning);
@@ -1422,6 +1700,7 @@ namespace Ink_Canvas.Ink.Gpu
 
         internal void ClearDirectCompositionLiveOverlay(bool presentRestore = true)
         {
+            InvalidateDirectCompositionLiveAccumulation();
             if (!_dcompLiveLastBoundsValid)
                 return;
             if (!presentRestore)
@@ -1528,6 +1807,7 @@ namespace Ink_Canvas.Ink.Gpu
 
             try
             {
+                InvalidateDirectCompositionLiveAccumulation();
                 EnsureLiveCompositeSurface();
                 if (_liveCompositeTexture == null || _liveCompositeRtv == null)
                     return false;
@@ -1683,6 +1963,56 @@ namespace Ink_Canvas.Ink.Gpu
             _dcompBackBufferRtv.Dispose();
             _dcompBackBufferRtv = null;
             _dcompBackBufferRtvGeneration = -1;
+        }
+
+        private static RawRect ComputeLiveStrokeBoundsPx(
+            IReadOnlyList<GpuLiveStrokeRenderItem> items,
+            double dpiX,
+            double dpiY)
+        {
+            double minX = double.PositiveInfinity;
+            double minY = double.PositiveInfinity;
+            double maxX = double.NegativeInfinity;
+            double maxY = double.NegativeInfinity;
+            dpiX = dpiX > 0 && double.IsFinite(dpiX) ? dpiX : 1.0;
+            dpiY = dpiY > 0 && double.IsFinite(dpiY) ? dpiY : 1.0;
+            for (int i = 0; i < items.Count; i++)
+            {
+                WpfRect b = items[i].Entry.DipBounds;
+                if (b.IsEmpty) continue;
+                minX = Math.Min(minX, b.Left * dpiX);
+                minY = Math.Min(minY, b.Top * dpiY);
+                maxX = Math.Max(maxX, b.Right * dpiX);
+                maxY = Math.Max(maxY, b.Bottom * dpiY);
+            }
+            if (!double.IsFinite(minX) || !double.IsFinite(minY)
+                || !double.IsFinite(maxX) || !double.IsFinite(maxY))
+                return default;
+            return new RawRect(
+                ClampDoubleToInt(Math.Floor(minX) - 4.0, -1_000_000, 1_000_000),
+                ClampDoubleToInt(Math.Floor(minY) - 4.0, -1_000_000, 1_000_000),
+                ClampDoubleToInt(Math.Ceiling(maxX) + 4.0, -1_000_000, 1_000_000),
+                ClampDoubleToInt(Math.Ceiling(maxY) + 4.0, -1_000_000, 1_000_000));
+        }
+
+        private static RawRect DipRectToPx(WpfRect dipRect, double dpiX, double dpiY)
+        {
+            if (dipRect.IsEmpty)
+                return default;
+            dpiX = dpiX > 0 && double.IsFinite(dpiX) ? dpiX : 1.0;
+            dpiY = dpiY > 0 && double.IsFinite(dpiY) ? dpiY : 1.0;
+            double minX = dipRect.Left * dpiX;
+            double minY = dipRect.Top * dpiY;
+            double maxX = dipRect.Right * dpiX;
+            double maxY = dipRect.Bottom * dpiY;
+            if (!double.IsFinite(minX) || !double.IsFinite(minY)
+                || !double.IsFinite(maxX) || !double.IsFinite(maxY))
+                return default;
+            return new RawRect(
+                ClampDoubleToInt(Math.Floor(minX) - 4.0, -1_000_000, 1_000_000),
+                ClampDoubleToInt(Math.Floor(minY) - 4.0, -1_000_000, 1_000_000),
+                ClampDoubleToInt(Math.Ceiling(maxX) + 4.0, -1_000_000, 1_000_000),
+                ClampDoubleToInt(Math.Ceiling(maxY) + 4.0, -1_000_000, 1_000_000));
         }
 
         private static RawRect ComputeLiveStrokeBoundsPx(
@@ -2041,6 +2371,7 @@ namespace Ink_Canvas.Ink.Gpu
             ReleaseDirectCompositionWorldPreviewTexture();
             _dcompLiveLastBoundsValid = false;
             _dcompLiveLastBoundsPx = default;
+            InvalidateDirectCompositionLiveAccumulation();
             _nonDcompLiveLastBoundsValid = false;
             _nonDcompLiveLastBoundsPx = default;
             _liveCompositeRtv?.Dispose();
@@ -2286,6 +2617,7 @@ namespace Ink_Canvas.Ink.Gpu
             bool allowBatching)
         {
             bool batchedUsed = false;
+            InvalidateDirectCompositionLiveAccumulation();
             _context.ClearRenderTargetView(_l2WorkRtv, new Color4(0f, 0f, 0f, 0f));
             BindBasePipelineState(_pixelWidth, _pixelHeight);
 
@@ -3197,6 +3529,7 @@ namespace Ink_Canvas.Ink.Gpu
             IReadOnlyList<(Stroke Stroke, GpuStrokeCacheEntry Entry)> newItems,
             Vector4 viewTransform)
         {
+            InvalidateDirectCompositionLiveAccumulation();
             BindBasePipelineState(_pixelWidth, _pixelHeight);
             var fullClip = new RawRect(0, 0, _pixelWidth, _pixelHeight);
             bool d2dDirty = false;
@@ -3239,6 +3572,7 @@ namespace Ink_Canvas.Ink.Gpu
                     return;
                 }
 
+                InvalidateDirectCompositionLiveAccumulation();
                 BindBasePipelineState(_pixelWidth, _pixelHeight);
 
                 // Pass 0: Clear dirty rectangle on L2 with blending disabled (mode 4).
@@ -3303,6 +3637,7 @@ namespace Ink_Canvas.Ink.Gpu
                     return false;
                 }
 
+                InvalidateDirectCompositionLiveAccumulation();
                 BindBasePipelineState(_pixelWidth, _pixelHeight);
 
                 // Clear only the damaged region, then redraw every stroke clipped
@@ -6003,11 +6338,14 @@ namespace Ink_Canvas.Ink.Gpu
             ID3D11Texture2D targetTex,
             int targetW,
             int targetH,
-            ref bool d2dDirty)
+            ref bool d2dDirty,
+            int pointStartIndex = 0,
+            int pointCount = -1,
+            WpfRect? overrideBounds = null)
         {
             if (entry == null || entry.IsEmpty) return default;
 
-            WpfRect b = entry.DipBounds;
+            WpfRect b = overrideBounds ?? entry.DipBounds;
             double x0, y0, x1, y1;
             if (viewTransform2.X == 0f && viewTransform2.Y == 0f)
             {
@@ -6090,12 +6428,17 @@ namespace Ink_Canvas.Ink.Gpu
             _context.OMSetBlendState(_coverageMaxBlendState);
             GpuInkPoint[] pts = entry.Points;
             uint drawMode = (uint)(entry.Kind == GpuStrokeKind.RectNib ? 1 : 0);
-            int totalPoints = pts.Length;
-            int startIndex = 0;
+            int entryPointCount = entry.PointCount;
+            int startIndex = Math.Clamp(pointStartIndex, 0, entryPointCount);
+            int endIndex = pointCount < 0
+                ? entryPointCount
+                : Math.Min(entryPointCount, startIndex + pointCount);
+            if (endIndex - startIndex < 2)
+                return default;
 
-            while (startIndex < totalPoints - 1)
+            while (startIndex < endIndex - 1)
             {
-                int remaining = totalPoints - startIndex;
+                int remaining = endIndex - startIndex;
                 int batchCount = Math.Min(remaining, MaxPointCapacity);
 
                 MapMode mapMode = MapMode.WriteNoOverwrite;
@@ -6372,6 +6715,7 @@ namespace Ink_Canvas.Ink.Gpu
                     _dcompLiveLastBoundsValid = false;
                     _dcompLiveLastBoundsPx = default;
                 }
+                InvalidateDirectCompositionLiveAccumulation();
                 var fullRect = new RawRect(0, 0, _pixelWidth, _pixelHeight);
                 RawRect frameDirty = _presentNeedsFullBlit
                     ? fullRect
@@ -6712,6 +7056,7 @@ namespace Ink_Canvas.Ink.Gpu
             ReleaseDirectCompositionTiles();
             _dcompLiveLastBoundsValid = false;
             _dcompLiveLastBoundsPx = default;
+            InvalidateDirectCompositionLiveAccumulation();
             _nonDcompLiveLastBoundsValid = false;
             _nonDcompLiveLastBoundsPx = default;
             _liveCompositeRtv?.Dispose();

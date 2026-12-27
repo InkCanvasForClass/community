@@ -60,6 +60,7 @@ namespace InkCanvas.Calibration.Tests
                 TestDestinationOutEraseAndLineEraseDimming();
                 TestZoomedInPanLoadsOffscreenInkWithoutZoomOut();
                 TestTileBoundaryHasNoSeamAlphaDrop();
+                TestIncrementalDirectCompositionLiveStrokesAndIdleHudStatus();
                 TestDirectCompositionHostPresent();
                 TestD3D11MultiMouseCursorOverlay();
                 TestWin32LayeredMultiMouseCursorOverlay();
@@ -2579,6 +2580,143 @@ namespace InkCanvas.Calibration.Tests
 
                 host.ClearPreviewTransform(flushIfNeeded: true);
                 Console.WriteLine("  [PASS] TestTileBoundaryHasNoSeamAlphaDrop");
+            }
+            finally
+            {
+                host?.Dispose();
+                try { window.Close(); } catch { }
+                GpuInkD3D11Engine.PreferDirectCompositionPresent = savedDComp;
+                GpuInkD3D11Engine.PreferWriteableBitmapPresent = savedBitmap;
+            }
+        }
+
+        private static void TestIncrementalDirectCompositionLiveStrokesAndIdleHudStatus()
+        {
+            // 1. Unit-test incremental realtime cache state: 1 pt -> 2 pts (synthetic tail replaced)
+            //    -> 2000 pts (delta-only appends without full rebuild).
+            var liveStroke = new Stroke(
+                new StylusPointCollection { new StylusPoint(40, 60, 0.5f) },
+                new DrawingAttributes { Color = Colors.Blue, Width = 8, Height = 8, IgnorePressure = true });
+            GpuLiveStrokeCacheState state = null;
+            GpuLiveStrokeRenderItem first = GpuStrokeCacheEntry.UpdateRealtime(liveStroke, ref state);
+            Check(state != null && first.Entry != null && first.FullRebuild && first.Entry.PointCount == 2
+                  && state.HasSyntheticTailDuplicate,
+                "First realtime live point should build a 2-point synthetic dot entry");
+
+            liveStroke.StylusPoints.Add(new StylusPoint(60, 60, 0.5f));
+            GpuLiveStrokeRenderItem second = GpuStrokeCacheEntry.UpdateRealtime(liveStroke, ref state);
+            Check(!second.FullRebuild && second.ReplacedSyntheticTail && !state.HasSyntheticTailDuplicate
+                  && second.Entry.PointCount == 2,
+                "Second realtime point must replace synthetic tail without full rebuild");
+
+            var refEntry = second.Entry;
+            for (int i = 2; i < 2000; i++)
+                liveStroke.StylusPoints.Add(new StylusPoint(60 + i * 0.25, 60 + (i % 10), 0.5f));
+            GpuLiveStrokeRenderItem grown = GpuStrokeCacheEntry.UpdateRealtime(liveStroke, ref state);
+            Check(!grown.FullRebuild && ReferenceEquals(grown.Entry, refEntry) && grown.Entry.PointCount == 2000,
+                $"Realtime append must reuse cached entry in-place (fullRebuild={grown.FullRebuild}, count={grown.Entry?.PointCount})");
+            Check(!grown.DeltaDipBounds.IsEmpty && grown.DeltaDipBounds.Left >= 50,
+                $"Incremental delta bounds should stay tight around appended segment: {grown.DeltaDipBounds}");
+
+            GpuLiveStrokeRenderItem unchanged = GpuStrokeCacheEntry.UpdateRealtime(liveStroke, ref state);
+            Check(!unchanged.FullRebuild && unchanged.DeltaDipBounds.IsEmpty,
+                "Unchanged live stroke must report empty delta bounds");
+
+            // 2. Verify HUD status reports DirectComposition(待命) on empty surface rather than WriteableBitmap,
+            //    and DComp incremental live overlay stays non-blocking & cleans up on clear.
+            bool savedDComp = GpuInkD3D11Engine.PreferDirectCompositionPresent;
+            bool savedBitmap = GpuInkD3D11Engine.PreferWriteableBitmapPresent;
+            GpuInkD3D11Engine.PreferDirectCompositionPresent = true;
+            GpuInkD3D11Engine.PreferWriteableBitmapPresent = false;
+            var inkCanvas = new System.Windows.Controls.InkCanvas
+            {
+                Width = 640,
+                Height = 360,
+                Background = Brushes.Transparent
+            };
+            var window = new PerformanceTransparentWin
+            {
+                Width = 640,
+                Height = 360,
+                WindowStyle = WindowStyle.None,
+                ResizeMode = ResizeMode.NoResize,
+                ShowInTaskbar = false,
+                ShowActivated = false,
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                Topmost = true,
+                Left = 120,
+                Top = 120,
+                Content = inkCanvas
+            };
+            GpuInkCanvasHost host = null;
+            try
+            {
+                window.Show();
+                inkCanvas.UpdateLayout();
+                PumpDispatcher(TimeSpan.FromMilliseconds(60));
+
+                host = GpuInkCanvasHost.TryAttach(inkCanvas);
+                Check(host != null && host.IsActive, "Incremental live test failed to attach GPU host");
+                if (host.UsesDirectCompositionLayout && host.Engine.IsHardware)
+                {
+                    string idleHud = host.DescribeHudStatus();
+                    Check(idleHud.Contains("DirectComposition(待命)"),
+                        $"Idle DComp host HUD must report DirectComposition(待命), got: {idleHud}");
+                }
+
+                inkCanvas.Strokes.Add(new Stroke(
+                    new StylusPointCollection { new StylusPoint(20, 20, 0.5f), new StylusPoint(120, 20, 0.5f) },
+                    new DrawingAttributes { Color = Colors.Black, Width = 6, Height = 6, IgnorePressure = true }));
+                host.FlushNow();
+
+                if (host.UsingDirectComposition)
+                {
+                    Check(host.DescribeHudStatus().Contains("DirectComposition"),
+                        $"Active DComp host HUD must report DirectComposition, got: {host.DescribeHudStatus()}");
+
+                    var finger1 = new Stroke(
+                        new StylusPointCollection { new StylusPoint(40, 120, 0.5f), new StylusPoint(80, 120, 0.5f) },
+                        new DrawingAttributes { Color = Colors.Red, Width = 6, Height = 6, IgnorePressure = true });
+                    var finger2 = new Stroke(
+                        new StylusPointCollection { new StylusPoint(40, 220, 0.5f), new StylusPoint(80, 220, 0.5f) },
+                        new DrawingAttributes { Color = Colors.Green, Width = 6, Height = 6, IgnorePressure = true });
+                    var active = new List<Stroke> { finger1, finger2 };
+
+                    Check(host.UpdateDirectCompositionLiveStrokes(active),
+                        "Initial multi-touch DComp live overlay render failed");
+                    Check(Field<bool>(host.Engine, "_dcompLiveAccumValid"),
+                        "Opaque DComp live overlay should initialize incremental accumulation surface");
+
+                    for (int step = 0; step < 8; step++)
+                    {
+                        for (int p = 0; p < 50; p++)
+                        {
+                            double x = 80 + (step * 50 + p) * 0.8;
+                            finger1.StylusPoints.Add(new StylusPoint(x, 120 + (p % 6), 0.5f));
+                            finger2.StylusPoints.Add(new StylusPoint(x, 220 + (p % 6), 0.5f));
+                        }
+                        Check(host.UpdateDirectCompositionLiveStrokes(active),
+                            $"Incremental DComp live update failed at step {step}");
+                        Check(host.UsingDirectComposition,
+                            $"Incremental DComp live update unexpectedly fell back at step {step}");
+                        Check(Field<bool>(host.Engine, "_dcompLiveAccumValid"),
+                            $"Opaque incremental path unexpectedly lost accumulation at step {step}");
+                    }
+
+                    // Removing one finger while the other continues must stay clean without fallback.
+                    active.Remove(finger2);
+                    finger1.StylusPoints.Add(new StylusPoint(460, 125, 0.5f));
+                    Check(host.UpdateDirectCompositionLiveStrokes(active) && host.UsingDirectComposition,
+                        "Lifting one finger during DComp live ink must not fall back");
+
+                    host.ClearDirectCompositionLiveOverlay();
+                    Check(!Field<bool>(host.Engine, "_dcompLiveAccumValid"),
+                        "Clearing DComp live overlay must invalidate live accumulation state");
+                    Check(Field<Dictionary<Stroke, GpuLiveStrokeCacheState>>(host, "_dcompLiveStrokeCache").Count == 0,
+                        "Clearing DComp live overlay must release per-stroke live cache");
+                }
+
+                Console.WriteLine("  [PASS] TestIncrementalDirectCompositionLiveStrokesAndIdleHudStatus");
             }
             finally
             {

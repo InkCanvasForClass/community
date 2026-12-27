@@ -1982,9 +1982,11 @@ namespace Ink_Canvas
                 || Settings?.Canvas?.DisablePressure == true
                 || (Settings?.Canvas?.PointerBrushTipMode == 1 && Settings?.Canvas?.PenPressureWidthMode == 2);
 
+            bool suppressForDcomp = !isLiveLaser && IsDirectCompositionLiveOverlayCandidate;
             var strokeVisual = new StrokeVisual(drawingAttributes)
             {
-                IsLaserStroke = isLiveLaser
+                IsLaserStroke = isLiveLaser,
+                SuppressVisualRendering = suppressForDcomp
             };
             strokeVisual.Redrawn += OnStrokeVisualRedrawn;
             StrokeVisualList[id] = strokeVisual;

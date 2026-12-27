@@ -55,12 +55,16 @@ namespace Ink_Canvas
 
         /// <summary>输入线程唤醒后的批量处理间隔。</summary>
         private const int RawInputFlushIntervalMs = 30;
+        /// <summary>单次 DrainRawInput 的时间预算（毫秒）。超预算后让出给 Input 优先级，防止高负载下饿死 UI。</summary>
+        private static readonly long RawDrainTimeBudgetTicks =
+            Math.Max(1L, System.Diagnostics.Stopwatch.Frequency * 6 / 1000);
 
         private bool _rawInputInitialized;
         /// <summary>未启动的原因。HUD 直接显示，便于在没有日志的设备上看清为什么 RawInput 没生效。</summary>
         private string _rawInputInitStatus = "尚未初始化";
         private bool _rawInitRetryScheduled;
         private bool _rawDrainPending;
+        private int _rawInputReadIndex;
         private IntPtr _rawMainWindowHandle;
         private HwndSource _rawInputHwndSource;
         private ContactTracker _rawContactTracker;
@@ -1090,6 +1094,7 @@ namespace Ink_Canvas
             _rawPenDeviceHandles.Clear();
             _rawSizeDiagLogged.Clear();
             _rawDrainPending = false;
+            _rawInputReadIndex = 0;
             _rawInputItems.Clear();
             _rawMainWindowHandle = IntPtr.Zero;
             try { ResetPenCursorInteractionState(); }
@@ -1121,12 +1126,12 @@ namespace Ink_Canvas
             QueueRawInputDrain();
         }
 
-        private void QueueRawInputDrain()
+        private void QueueRawInputDrain(DispatcherPriority priority = DispatcherPriority.Normal)
         {
             if (_rawDrainPending || Dispatcher.HasShutdownStarted)
                 return;
             _rawDrainPending = true;
-            Dispatcher.BeginInvoke(new Action(DrainRawInput), DispatcherPriority.Render);
+            Dispatcher.BeginInvoke(new Action(DrainRawInput), priority);
         }
 
         private void OnRawInputHelperFaulted(string reason)
@@ -1183,20 +1188,39 @@ namespace Ink_Canvas
             _rawDrainPending = false;
             if (!_rawInputInitialized || _rawContactTracker == null || _rawPenContactTracker == null) return;
 
-            _rawInputItems.Clear();
-            bool hasItems = _rawInputUsesHelper
-                ? _rawInputHelperClient?.Drain(_rawInputItems) > 0
-                : InputThread.Drain(_rawInputItems);
-            if (!hasItems)
-                return;
+            if (_rawInputReadIndex >= _rawInputItems.Count)
+            {
+                _rawInputItems.Clear();
+                _rawInputReadIndex = 0;
+                if (_rawInputUsesHelper)
+                    _rawInputHelperClient?.ResetWakePending();
+                bool hasItems = _rawInputUsesHelper
+                    ? _rawInputHelperClient?.Drain(_rawInputItems) > 0
+                    : InputThread.Drain(_rawInputItems);
+                if (!hasItems)
+                    return;
+            }
 
+            long drainStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            bool yielded = false;
+            int processedInPass = 0;
+            BeginDirectCompositionLiveSyncBatch();
             try
             {
                 if (!CanRawStackOwnTouchInput() && CountActiveCanvasRawContacts() > 0)
                     AbortRawContacts();
 
-                foreach (var item in _rawInputItems)
+                while (_rawInputReadIndex < _rawInputItems.Count)
                 {
+                    if (processedInPass > 0
+                        && System.Diagnostics.Stopwatch.GetTimestamp() - drainStart >= RawDrainTimeBudgetTicks)
+                    {
+                        yielded = true;
+                        break;
+                    }
+
+                    var item = _rawInputItems[_rawInputReadIndex++];
+                    processedInPass++;
                     long processStart = System.Diagnostics.Stopwatch.GetTimestamp();
                     if (item.Ticks > 0)
                         InkLatencyStats.ReportInputQueue(
@@ -1223,14 +1247,21 @@ namespace Ink_Canvas
             }
             finally
             {
-                _rawInputItems.Clear();
+                if (_rawInputReadIndex >= _rawInputItems.Count)
+                {
+                    _rawInputItems.Clear();
+                    _rawInputReadIndex = 0;
+                }
                 FlushRawMouseCursorOverlay();
                 RealtimeInkFrameScheduler.Flush();
+                EndDirectCompositionLiveSyncBatch();
                 UpdateCommittedInkRendering();
                 // The input debug overlay rebuilds WPF visuals. Updating it for every
                 // high-rate input batch makes the UI thread compete with ink rendering;
                 // the 30 ms flush timer owns that diagnostic refresh instead.
                 MaybeLogInputRate();
+                if (yielded)
+                    QueueRawInputDrain(DispatcherPriority.Input);
             }
         }
 

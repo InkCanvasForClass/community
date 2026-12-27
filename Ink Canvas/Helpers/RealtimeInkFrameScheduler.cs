@@ -246,7 +246,10 @@ namespace Ink_Canvas.Helpers
             if (strokeVisual == null)
                 return;
 
-            if (InkLiveRender.Enabled && InkLiveRender.IsReady)
+            // 只有真正走独立 InkLiveRender 线程绘制的笔画才直通投递；
+            // 当湿墨已被 DComp 覆盖层接管（SuppressVisualRendering=true）时，
+            // 必须进入 PendingRedraws 合帧，否则每个触点的每条 HID 报文都会同步触发一次 GPU 重绘与 Present。
+            if (InkLiveRender.Enabled && InkLiveRender.IsReady && !strokeVisual.SuppressVisualRendering)
             {
                 if (PendingRedraws.TryGetValue(strokeVisual, out var existing))
                 {

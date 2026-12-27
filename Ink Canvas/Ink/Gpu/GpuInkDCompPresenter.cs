@@ -84,6 +84,7 @@ namespace Ink_Canvas.Ink.Gpu
         internal long SurfaceGeneration => _surfaceGeneration;
         internal long HandoffCount => _handoffCount;
         internal bool LastPresentWasSkipped => _lastPresentWasSkipped;
+        internal bool NeedsFullPresent => _needsFullPresent;
         internal long InstanceId => _instanceId;
         internal int CanvasTileCount => _directCanvasContent ? 1 : _canvasTileVisuals.Count;
         internal int ExclusionRectCount => _exclusionScreenRects.Count;

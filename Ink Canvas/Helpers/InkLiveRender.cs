@@ -84,6 +84,7 @@ namespace Ink_Canvas.Helpers
 
         private static Thread _thread;
         private static Dispatcher _dispatcher;
+        private static VisualTarget _target;
         private static ContainerVisual _root;
         private static bool _failed;
 
@@ -154,11 +155,14 @@ namespace Ink_Canvas.Helpers
                 thread.Start();
 
                 _thread = thread;
-                // 1 秒内没起来就放弃，主线程渲染路径继续用老实现。
-                if (!ready.Wait(1000))
+                // 启动期冷加载可能超过 1 秒，放宽到 3 秒；若仍未就绪先标记失败但不阻断后续自然就绪。
+                if (!ready.Wait(3000))
                 {
-                    _failed = true;
-                    System.Diagnostics.Debug.WriteLine("[InkLiveRender] 墨水线程启动超时，回退主线程渲染");
+                    if (!IsReady)
+                        _failed = true;
+                    LogHelper.WriteLogToFile(
+                        "[InkLiveRender] 墨水线程启动超过 3 秒，暂回退主线程渲染（后台就绪后将自动切回）",
+                        LogHelper.LogType.Warning);
                 }
             }
         }
@@ -209,21 +213,44 @@ namespace Ink_Canvas.Helpers
 
         private static void ThreadBody(HostVisual hostVisual, ManualResetEventSlim ready)
         {
+            VisualTarget target = null;
             try
             {
                 _dispatcher = Dispatcher.CurrentDispatcher;
-                var target = new VisualTarget(hostVisual);
-                _root = new ContainerVisual();
-                target.RootVisual = _root;
+                target = new VisualTarget(hostVisual);
+                var root = new ContainerVisual();
+                target.RootVisual = root;
+                _target = target;
+                _root = root;
+                _failed = false;
 
                 ready.Set();
                 Dispatcher.Run();
             }
+            catch (ObjectDisposedException)
+            {
+                // EnsureStarted 超时后释放了 ready；线程已初始化完成，继续运行消息循环。
+                if (_root != null)
+                {
+                    try { Dispatcher.Run(); }
+                    catch { }
+                }
+            }
             catch (Exception ex)
             {
                 _failed = true;
-                System.Diagnostics.Debug.WriteLine("[InkLiveRender] 墨水线程启动失败: " + ex);
-                ready.Set();
+                LogHelper.WriteLogToFile(
+                    "[InkLiveRender] 墨水线程启动失败: " + ex.Message,
+                    LogHelper.LogType.Warning);
+                try { ready.Set(); }
+                catch (ObjectDisposedException) { }
+            }
+            finally
+            {
+                if (ReferenceEquals(_target, target))
+                    _target = null;
+                try { target?.Dispose(); }
+                catch { }
             }
         }
 

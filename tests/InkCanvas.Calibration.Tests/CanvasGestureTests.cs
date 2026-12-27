@@ -95,6 +95,7 @@ namespace InkCanvas.Calibration.Tests
                     StaleRawPalmFlagDoesNotSwallowFirstStroke,
                     ExternalGestureHistoryCommitsOnce,
                     RealtimeStrokeModelerPredictsAndSchedulerFlushes,
+                    SuppressedStrokeVisualCoalescesInScheduler,
                     RawInputSharedRingRoundTripsTouchAndMouse,
                     RawInputHelperPolicySkipsElevatedParent,
                     RawInputHelperModeStartsAndStops,
@@ -3696,6 +3697,44 @@ namespace InkCanvas.Calibration.Tests
             sv.ClearPrediction();
             Check(sv.Stroke.StylusPoints.Count == 2,
                 "Prediction visualization polluted committed Stroke.StylusPoints");
+        }
+
+        private static void SuppressedStrokeVisualCoalescesInScheduler()
+        {
+            var sv = new StrokeVisual(new DrawingAttributes { Color = Colors.Red, Width = 4, Height = 4 })
+            {
+                SuppressVisualRendering = true
+            };
+            var canvas = new VisualCanvas();
+            sv.SetVisualCanvas(canvas);
+            sv.Stroke = new Stroke(new StylusPointCollection { new StylusPoint(10, 10) });
+
+            int redrawnCount = 0;
+            sv.Redrawn += _ => redrawnCount++;
+
+            RealtimeInkFrameScheduler.Clear();
+            try
+            {
+                for (int i = 1; i <= 25; i++)
+                {
+                    sv.Add(new StylusPoint(10 + i * 3, 10 + i));
+                    RealtimeInkFrameScheduler.RequestRedraw(sv);
+                }
+
+                // Suppressed visual (owned by DComp live overlay) must coalesce instead of
+                // executing synchronously per contact move even if InkLiveRender is ready.
+                Check(redrawnCount == 0,
+                    $"Suppressed StrokeVisual bypassed coalescing during RequestRedraw (redrawnCount={redrawnCount})");
+
+                RealtimeInkFrameScheduler.Flush();
+                Check(redrawnCount == 1,
+                    $"Expected exactly 1 coalesced Redrawn on Flush, got {redrawnCount}");
+            }
+            finally
+            {
+                RealtimeInkFrameScheduler.Cancel(sv);
+                RealtimeInkFrameScheduler.Clear();
+            }
         }
 
         private static void RawInputToolbarDownSuppressedButCanvasDragContinuesOverToolbar()

@@ -242,6 +242,10 @@ namespace Ink_Canvas.Ink.Gpu
         private RawRect _dcompExactPreviewLastBoundsPx;
         private bool _dcompLiveOverlayActive;
         private bool _liveEraserOverlayActive;
+        private readonly Dictionary<Stroke, GpuLiveStrokeCacheState> _dcompLiveStrokeCache = new();
+        private readonly List<GpuLiveStrokeRenderItem> _dcompLiveRenderItems = new();
+        private readonly HashSet<Stroke> _dcompLiveActiveStrokeSet = new();
+        private readonly List<Stroke> _dcompLiveStaleStrokes = new();
         private readonly HashSet<Stroke> _lineEraseDimmedStrokes = new();
         private float _lineErasePreviewOpacity = 0.42f;
         private Func<IReadOnlyList<Int32Rect>> _dcompExclusionProvider;
@@ -381,6 +385,14 @@ namespace Ink_Canvas.Ink.Gpu
         public bool UsingD3DImage => _engine?.UsingD3DImage == true;
         public bool UsingDirectComposition => _engine?.UsingDirectComposition == true;
         internal bool UsesDirectCompositionLayout => _engine?.UsesDirectCompositionLayout == true;
+        internal bool CanAcceptDirectCompositionLiveStrokes =>
+            !_disposed && UsingDirectComposition && _engine.PixelWidth > 0
+            && !_hasPreviewTransform && !_dcompVisualPreviewActive && !_dcompTexturePreviewActive
+            && !_heldDcompTexturePreview && !_dcompExactPreviewActive
+            && !_selectionPreviewActive && !_selectionPreviewHeld
+            && !_dcompSelectionPreviewActive && !_visualPreviewActive;
+        internal bool LastDirectCompositionLivePresentWasSkipped =>
+            _engine?.LastDirectCompositionLivePresentWasSkipped == true;
         internal event Action PresentationStateChanged;
         public int CachedStrokeCount => _strokeCache.Count;
         public int BatchDepth => _batchDepth;
@@ -404,12 +416,7 @@ namespace Ink_Canvas.Ink.Gpu
 
         internal bool UpdateDirectCompositionLiveStrokes(IReadOnlyList<Stroke> liveStrokes)
         {
-            if (_disposed || !UsingDirectComposition || _engine.PixelWidth <= 0
-                || _hasPreviewTransform || _dcompVisualPreviewActive || _dcompTexturePreviewActive
-                || _heldDcompTexturePreview
-                || _dcompExactPreviewActive
-                || _selectionPreviewActive || _selectionPreviewHeld
-                || _dcompSelectionPreviewActive || _visualPreviewActive)
+            if (!CanAcceptDirectCompositionLiveStrokes)
             {
                 ClearDirectCompositionLiveOverlay();
                 return false;
@@ -420,23 +427,47 @@ namespace Ink_Canvas.Ink.Gpu
                 return false;
             }
 
-            var items = new List<(Stroke, GpuStrokeCacheEntry)>(liveStrokes.Count);
+            _dcompLiveRenderItems.Clear();
+            _dcompLiveActiveStrokeSet.Clear();
             for (int i = 0; i < liveStrokes.Count; i++)
             {
                 Stroke stroke = liveStrokes[i];
                 if (stroke == null || stroke.StylusPoints == null
                     || stroke.StylusPoints.Count == 0)
                     continue;
-                items.Add((stroke, GpuStrokeCacheEntry.Build(stroke, realtimeRawPoints: true)));
+                _dcompLiveActiveStrokeSet.Add(stroke);
+                _dcompLiveStrokeCache.TryGetValue(stroke, out var state);
+                GpuLiveStrokeRenderItem item = GpuStrokeCacheEntry.UpdateRealtime(stroke, ref state);
+                if (state != null)
+                    _dcompLiveStrokeCache[stroke] = state;
+                else
+                    _dcompLiveStrokeCache.Remove(stroke);
+                if (item.Entry != null)
+                    _dcompLiveRenderItems.Add(item);
             }
-            if (items.Count == 0)
+            if (_dcompLiveStrokeCache.Count > _dcompLiveActiveStrokeSet.Count)
+            {
+                _dcompLiveStaleStrokes.Clear();
+                foreach (Stroke cached in _dcompLiveStrokeCache.Keys)
+                {
+                    if (!_dcompLiveActiveStrokeSet.Contains(cached))
+                        _dcompLiveStaleStrokes.Add(cached);
+                }
+                for (int i = 0; i < _dcompLiveStaleStrokes.Count; i++)
+                    _dcompLiveStrokeCache.Remove(_dcompLiveStaleStrokes[i]);
+                _dcompLiveStaleStrokes.Clear();
+            }
+            _dcompLiveActiveStrokeSet.Clear();
+
+            if (_dcompLiveRenderItems.Count == 0)
             {
                 ClearDirectCompositionLiveOverlay();
                 return false;
             }
 
             bool rendered = _engine.RenderDirectCompositionLiveStrokes(
-                items, _dpiX, _dpiY);
+                _dcompLiveRenderItems, _dpiX, _dpiY);
+            _dcompLiveRenderItems.Clear();
             NotifyPresentationStateIfChanged();
             if (rendered)
             {
@@ -450,6 +481,10 @@ namespace Ink_Canvas.Ink.Gpu
 
         internal void ClearDirectCompositionLiveOverlay()
         {
+            _dcompLiveStrokeCache.Clear();
+            _dcompLiveRenderItems.Clear();
+            _dcompLiveActiveStrokeSet.Clear();
+            _dcompLiveStaleStrokes.Clear();
             if (!_dcompLiveOverlayActive)
                 return;
             _dcompLiveOverlayActive = false;

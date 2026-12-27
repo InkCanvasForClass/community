@@ -33,7 +33,10 @@ namespace Ink_Canvas.Helpers
         protected override void OnVisualParentChanged(DependencyObject oldParent)
         {
             base.OnVisualParentChanged(oldParent);
-            if (VisualParent != null) EnsureRenderThread();
+            // 只在窗口已经建立 PresentationSource（HWND 就绪）后再挂接独立 VisualTarget，
+            // 避免 InitializeComponent 阶段抢跑启动墨水线程并与主窗口创建竞争超时。
+            if (VisualParent != null && PresentationSource.FromVisual(this) != null)
+                EnsureRenderThread();
         }
 
         private void OnLoaded(object sender, RoutedEventArgs e)
