@@ -26,6 +26,14 @@ on:
           - stable
           - beta
           - preview
+      release_scope:
+        description: "Stable runtime set: both waits for net6 + net10 assets before publishing"
+        required: true
+        default: "both"
+        type: choice
+        options:
+          - both
+          - net10-only
       draft:
         description: "Create as draft release"
         required: true
@@ -41,8 +49,8 @@ env:
   PACKAGE_RUNTIME_SUFFIX: "-net10"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ github.sha }}
-  cancel-in-progress: true
+  group: icc-release-${{ github.repository }}-${{ github.event.inputs.release_version || github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
   prepare:
@@ -52,6 +60,7 @@ jobs:
       version: ${{ steps.get_tag.outputs.version }}
       base_version: ${{ steps.get_tag.outputs.base_version }}
       release_channel: ${{ steps.release_type.outputs.release_channel }}
+      release_scope: ${{ steps.get_tag.outputs.release_scope }}
       release_title: ${{ steps.release_type.outputs.release_title }}
       is_prerelease: ${{ steps.release_type.outputs.is_prerelease }}
       is_draft: ${{ steps.release_type.outputs.is_draft }}
@@ -90,6 +99,7 @@ jobs:
         env:
           RELEASE_VERSION_OVERRIDE: ${{ github.event.inputs.release_version }}
           REQUESTED_CHANNEL: ${{ github.event.inputs.release_channel }}
+          REQUESTED_SCOPE: ${{ github.event.inputs.release_scope }}
           VERSION_TYPE: ${{ github.event.inputs.version_type }}
         run: |
           $releasePattern = '^[vV]?(?<base>\d+\.\d+\.\d+\.\d+)(?:-(?<channel>beta|preview)(?<sequence>[1-9]\d*))?$'
@@ -117,6 +127,8 @@ jobs:
             echo "base_version=$($parsed.Base)" >> $env:GITHUB_OUTPUT
             echo "release_channel=$($parsed.Channel)" >> $env:GITHUB_OUTPUT
             echo "prerelease_sequence=$($parsed.Sequence)" >> $env:GITHUB_OUTPUT
+            $scope = if ($parsed.Channel -eq "stable") { "both" } else { "net10-only" }
+            echo "release_scope=$scope" >> $env:GITHUB_OUTPUT
             Write-Host "Using pushed tag $tagName as $($parsed.Channel) release $($parsed.Version)"
           } else {
             $overrideVersion = "$env:RELEASE_VERSION_OVERRIDE".Trim()
@@ -177,11 +189,17 @@ jobs:
             if ($parsed.Channel -ne "stable" -and $parsed.Sequence -le 0) {
               throw "Pre-release versions must include an explicit suffix such as -$($parsed.Channel)1."
             }
+            $requestedScope = if ("$env:REQUESTED_SCOPE") { "$env:REQUESTED_SCOPE".Trim().ToLowerInvariant() } else { "both" }
+            if ($requestedScope -notin @("both", "net10-only")) {
+              throw "Invalid release_scope '$requestedScope'. Expected both or net10-only."
+            }
+            $scope = if ($parsed.Channel -eq "stable") { $requestedScope } else { "net10-only" }
             echo "tag_name=$($parsed.Version)" >> $env:GITHUB_OUTPUT
             echo "version=$($parsed.Version)" >> $env:GITHUB_OUTPUT
             echo "base_version=$($parsed.Base)" >> $env:GITHUB_OUTPUT
             echo "release_channel=$($parsed.Channel)" >> $env:GITHUB_OUTPUT
             echo "prerelease_sequence=$($parsed.Sequence)" >> $env:GITHUB_OUTPUT
+            echo "release_scope=$scope" >> $env:GITHUB_OUTPUT
             Write-Host "Resolved $($parsed.Channel) release $($parsed.Version) (base $($parsed.Base), sequence $($parsed.Sequence))"
           }
 
@@ -209,7 +227,8 @@ jobs:
               if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace(($releaseJson -join ""))) {
                 $release = ($releaseJson -join "`n") | ConvertFrom-Json
                 $appendToExisting = "true"
-                $isDraft = $release.isDraft.ToString().ToLower()
+                # 已有草稿可能是另一运行时留下的暂存区；是否继续保持草稿只由本次输入决定。
+                $isDraft = if ("$env:DRAFT_INPUT") { "$env:DRAFT_INPUT".Trim().ToLower() } else { "false" }
                 $marker = [regex]::Match(
                   [string]$release.body,
                   'icc-update-channel:\s*(stable|beta|preview)',
@@ -780,6 +799,7 @@ jobs:
       contents: write
     outputs:
       enhanced_changelog: ${{steps.enhanced_changelog.outputs.enhanced_changelog}}
+      published: ${{ steps.publish_release.outputs.published }}
 
     steps:
       - name: Download Build Artifacts
@@ -798,11 +818,13 @@ jobs:
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
           RELEASE_CHANNEL: ${{ needs.prepare.outputs.release_channel }}
+          RELEASE_SCOPE: ${{ needs.prepare.outputs.release_scope }}
           ORIGINAL_CHANGELOG: ${{ needs.prepare.outputs.changelog }}
         run: |
           version="$RELEASE_VERSION"
           channel="$RELEASE_CHANNEL"
           channelMarker="<!-- icc-update-channel: ${channel} -->"
+          scopeMarker="<!-- icc-release-scope: ${RELEASE_SCOPE} -->"
 
           # 通过环境变量读取 git-cliff 生成的 changelog，避免提交信息含单引号等字符导致脚本语法错误或命令注入
           originalChangelog="$ORIGINAL_CHANGELOG"
@@ -854,7 +876,7 @@ jobs:
           signingPolicy+="$signingPolicyLine"
 
           # 将表格附加到原始changelog
-          enhancedChangelog="${channelMarker}"$'\n\n'"${originalChangelog}${packageGuide}${fileTable}${signingPolicy}"
+          enhancedChangelog="${channelMarker}"$'\n'"${scopeMarker}"$'\n\n'"${originalChangelog}${packageGuide}${fileTable}${signingPolicy}"
 
           # 使用随机分隔符输出增强版 changelog，避免正文含 EOF 截断
           delimiter="EOF_$(date +%s%N)_$$"
@@ -874,174 +896,67 @@ jobs:
           echo "Channel: ${{ needs.prepare.outputs.release_channel }}"
           echo "Pre-release: ${{ needs.prepare.outputs.is_prerelease }}"
 
-      - name: Create GitHub Release
-        if: needs.prepare.outputs.append_to_existing != 'true'
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ needs.prepare.outputs.tag_name }}
-          name: ${{ needs.prepare.outputs.release_title }}
-          body: |
-            ${{ steps.enhanced_changelog.outputs.enhanced_changelog }}
-          draft: ${{ needs.prepare.outputs.is_draft == 'true' }}
-          prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
-          files: |
-            InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}*-net10.zip
-            InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}.manifest.json
-            InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}*-net10.Setup.exe
-          fail_on_unmatched_files: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Verify standalone .NET 10 release assets
-        if: needs.prepare.outputs.append_to_existing != 'true'
+      - name: Stage and finalize GitHub Release
+        id: publish_release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.prepare.outputs.tag_name }}
           VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_CHANNEL: ${{ needs.prepare.outputs.release_channel }}
+          RELEASE_SCOPE: ${{ needs.prepare.outputs.release_scope }}
+          IS_PRERELEASE: ${{ needs.prepare.outputs.is_prerelease }}
+          IS_DRAFT: ${{ needs.prepare.outputs.is_draft }}
+          ENHANCED_CHANGELOG: ${{ steps.enhanced_changelog.outputs.enhanced_changelog }}
         run: |
           set -euo pipefail
-          ACTUAL=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | sort)
-          EXPECTED=$(cat <<EOF
-          InkCanvasForClass.CE.${VERSION}-arm64-net10.Setup.exe
-          InkCanvasForClass.CE.${VERSION}-arm64-net10.zip
-          InkCanvasForClass.CE.${VERSION}-x64-net10.Setup.exe
-          InkCanvasForClass.CE.${VERSION}-x64-net10.zip
-          InkCanvasForClass.CE.${VERSION}-x86-net10.Setup.exe
-          InkCanvasForClass.CE.${VERSION}-x86-net10.zip
-          InkCanvasForClass.CE.${VERSION}.manifest.json
-          EOF
-          )
-          EXPECTED=$(printf '%s\n' "$EXPECTED" | sort)
-          if [ "$ACTUAL" != "$EXPECTED" ]; then
-            echo "::error::Standalone .NET 10 release $TAG assets do not match the expected seven files."
-            echo "$ACTUAL"
-            exit 1
-          fi
+          channel_marker="<!-- icc-update-channel: ${RELEASE_CHANNEL} -->"
+          scope_marker="<!-- icc-release-scope: ${RELEASE_SCOPE} -->"
+          body_file="release-body.md"
+          printf '%s\n' "$ENHANCED_CHANGELOG" > "$body_file"
 
-      - name: Verify existing release contains .NET 6 artifacts
-        if: needs.prepare.outputs.append_to_existing == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.prepare.outputs.tag_name }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          set -euo pipefail
-          ASSETS=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
-          for required in \
-            "InkCanvasForClass.CE.${VERSION}-x64.zip" \
-            "InkCanvasForClass.CE.${VERSION}-x64.Setup.exe" \
-            "InkCanvasForClass.CE.${VERSION}.zip" \
-            "InkCanvasForClass.CE.${VERSION}.Setup.exe" \
-            "InkCanvasForClass.CE.${VERSION}-arm64.zip" \
-            "InkCanvasForClass.CE.${VERSION}-arm64.Setup.exe" \
-            "InkCanvasForClass.CE.${VERSION}-x64-selfcontained.zip" \
-            "InkCanvasForClass.CE.${VERSION}-x64-selfcontained.Setup.exe" \
-            "InkCanvasForClass.CE.${VERSION}-x86-selfcontained.zip" \
-            "InkCanvasForClass.CE.${VERSION}-x86-selfcontained.Setup.exe" \
-            "InkCanvasForClass.CE.${VERSION}-arm64-selfcontained.zip" \
-            "InkCanvasForClass.CE.${VERSION}-arm64-selfcontained.Setup.exe"; do
-            if ! grep -Fxq "$required" <<< "$ASSETS"; then
-              echo "::error::Existing release $TAG is missing .NET 6 asset: $required. Publish the .NET 6 artifacts first."
+          if [ "$IS_PRERELEASE" = "true" ]; then prerelease_value=true; else prerelease_value=false; fi
+          release_info="release-info.json"
+          if gh api "/repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" > "$release_info" 2>/dev/null; then
+            release_exists=true
+            release_id=$(jq -r '.id' "$release_info")
+            release_draft=$(jq -r '.draft' "$release_info")
+            existing_scope=$(jq -r '.body // ""' "$release_info" | sed -n 's/.*icc-release-scope: \([a-z0-9-]*\).*/\1/p' | head -n 1)
+            if [ -n "$existing_scope" ] && [ "$existing_scope" != "$RELEASE_SCOPE" ]; then
+              echo "::error::Release $TAG was staged with scope '$existing_scope', but this run uses '$RELEASE_SCOPE'."
               exit 1
             fi
-          done
-
-      - name: Remove stale .NET 10 assets from existing release
-        if: needs.prepare.outputs.append_to_existing == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.prepare.outputs.tag_name }}
-        run: |
-          set -euo pipefail
-          mapfile -t STALE < <(
-            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' |
-              grep -E '^(InkCanvasForClass\.CE\..+\.manifest\.json(\.sigstore\.json)?|InkCanvasForClass\.CE\..*-net10\.(zip|Setup\.exe)|InkCanvasForClass\.CE\..*-net10.*\.sigstore\.json)$' ||
-              true
-          )
-          for asset in "${STALE[@]}"; do
-            echo "Removing stale .NET 10 asset: $asset"
-            gh release delete-asset "$TAG" "$asset" --repo "$GITHUB_REPOSITORY" --yes
-          done
-
-      - name: Upload artifacts to existing GitHub Release
-        if: needs.prepare.outputs.append_to_existing == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.prepare.outputs.tag_name }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          gh release upload "$TAG" \
-            InkCanvasForClass.CE."${VERSION}"*-net10.zip \
-            InkCanvasForClass.CE."${VERSION}".manifest.json \
-            InkCanvasForClass.CE."${VERSION}"*-net10.Setup.exe \
-            --repo "$GITHUB_REPOSITORY" \
-            --clobber
-
-      - name: Update existing release metadata for both runtimes
-        if: needs.prepare.outputs.append_to_existing == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_CHANNEL: ${{ needs.prepare.outputs.release_channel }}
-        run: |
-          set -euo pipefail
-          TAG='${{ needs.prepare.outputs.tag_name }}'
-          CURRENT_BODY=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq '.body')
-          if ! grep -Fq '<!-- icc-update-channel:' <<< "$CURRENT_BODY"; then
-            CURRENT_BODY="<!-- icc-update-channel: ${RELEASE_CHANNEL} -->"$'\n\n'"$CURRENT_BODY"
-          fi
-          MARKER='<!-- icc-release-assets: .NET 6 + .NET 10 -->'
-          if grep -Fq "$MARKER" <<< "$CURRENT_BODY"; then
-            printf '%s' "$CURRENT_BODY" > release-body.md
           else
-            {
-              printf '%s\n\n' "$CURRENT_BODY"
-              cat <<'EOF'
-          <!-- icc-release-assets: .NET 6 + .NET 10 -->
-          ## .NET 10 安装包
-
-          - `InkCanvasForClass.CE.*-net10.zip` / `*.Setup.exe`：框架依赖安装包，支持 x64、x86 与 ARM64。
-          - `InkCanvasForClass.CE.*.manifest.json`：整个版本共用一个统一清单，包含所有架构与压缩包的文件 SHA-256 和 Range 信息。
-          EOF
-              if ! grep -Fq '## Code signing policy' <<< "$CURRENT_BODY"; then
-                cat <<'EOF'
-
-          ## Code signing policy
-
-          Free code signing provided by SignPath.io, certificate by SignPath Foundation.
-
-          EOF
-                printf -- '- [Code signing policy](https://github.com/%s/blob/net10/CODE_SIGNING.md)\n' "$GITHUB_REPOSITORY"
-                printf -- '- [Privacy Policy](https://github.com/%s/blob/net10/PRIVACY.md)\n' "$GITHUB_REPOSITORY"
-              fi
-            } > release-body.md
+            release_exists=false
+            staging_body="$(mktemp)"
+            printf '%s\n%s\n\nRelease assets are staged while waiting for the required runtime artifacts.\n' \
+              "$channel_marker" "$scope_marker" > "$staging_body"
+            release_id=$(gh api \
+              --method POST \
+              "/repos/${GITHUB_REPOSITORY}/releases" \
+              -f tag_name="$TAG" \
+              -f target_commitish="$GITHUB_SHA" \
+              -f name="ICC CE $VERSION" \
+              -f body="$(cat "$staging_body")" \
+              -F draft=true \
+              -F prerelease="$prerelease_value" \
+              --jq '.id')
+            rm -f "$staging_body"
           fi
-          gh release edit "$TAG" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "ICC CE $TAG (.NET 6 / .NET 10)" \
-            --notes-file release-body.md
 
-      - name: Verify combined release assets
-        if: needs.prepare.outputs.append_to_existing == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.prepare.outputs.tag_name }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          set -euo pipefail
-          ASSETS=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
-          required_assets=(
-            "InkCanvasForClass.CE.${VERSION}-x64.zip"
-            "InkCanvasForClass.CE.${VERSION}-x64.Setup.exe"
-            "InkCanvasForClass.CE.${VERSION}.zip"
-            "InkCanvasForClass.CE.${VERSION}.Setup.exe"
-            "InkCanvasForClass.CE.${VERSION}-arm64.zip"
-            "InkCanvasForClass.CE.${VERSION}-arm64.Setup.exe"
-            "InkCanvasForClass.CE.${VERSION}-x64-selfcontained.zip"
-            "InkCanvasForClass.CE.${VERSION}-x64-selfcontained.Setup.exe"
-            "InkCanvasForClass.CE.${VERSION}-x86-selfcontained.zip"
-            "InkCanvasForClass.CE.${VERSION}-x86-selfcontained.Setup.exe"
-            "InkCanvasForClass.CE.${VERSION}-arm64-selfcontained.zip"
-            "InkCanvasForClass.CE.${VERSION}-arm64-selfcontained.Setup.exe"
+          shopt -s nullglob
+          assets=(
+            InkCanvasForClass.CE."${VERSION}"*-net10.zip
+            InkCanvasForClass.CE."${VERSION}".manifest.json
+            InkCanvasForClass.CE."${VERSION}"*-net10.Setup.exe
+          )
+          if [ "${#assets[@]}" -eq 0 ]; then
+            echo "::error::No .NET 10 release assets were downloaded."
+            exit 1
+          fi
+          gh release upload "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+
+          actual_assets=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          required_net10=(
             "InkCanvasForClass.CE.${VERSION}-x64-net10.zip"
             "InkCanvasForClass.CE.${VERSION}-x64-net10.Setup.exe"
             "InkCanvasForClass.CE.${VERSION}-x86-net10.zip"
@@ -1051,33 +966,58 @@ jobs:
             "InkCanvasForClass.CE.${VERSION}.manifest.json"
           )
           missing=0
-          for required in "${required_assets[@]}"; do
-            if ! grep -Fxq "$required" <<< "$ASSETS"; then
-              echo "::error::Combined release $TAG is missing asset: $required"
+          for required in "${required_net10[@]}"; do
+            if ! grep -Fxq "$required" <<< "$actual_assets"; then
+              echo "::error::Release $TAG is missing .NET 10 asset: $required"
               missing=1
             fi
           done
-          if [ "$missing" -ne 0 ]; then
-            exit 1
+          if [ "$missing" -ne 0 ]; then exit 1; fi
+
+          if [ "$RELEASE_SCOPE" = "both" ]; then
+            required_net6=(
+              "InkCanvasForClass.CE.${VERSION}-x64.zip"
+              "InkCanvasForClass.CE.${VERSION}-x64.Setup.exe"
+              "InkCanvasForClass.CE.${VERSION}-x64-selfcontained.zip"
+              "InkCanvasForClass.CE.${VERSION}-x64-selfcontained.Setup.exe"
+              "InkCanvasForClass.CE.${VERSION}.zip"
+              "InkCanvasForClass.CE.${VERSION}.Setup.exe"
+              "InkCanvasForClass.CE.${VERSION}-x86-selfcontained.zip"
+              "InkCanvasForClass.CE.${VERSION}-x86-selfcontained.Setup.exe"
+            )
+            for required in "${required_net6[@]}"; do
+              if ! grep -Fxq "$required" <<< "$actual_assets"; then
+                echo "::notice::Staged .NET 10 assets for $TAG; waiting for .NET 6 artifact: $required"
+                echo "published=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            done
           fi
-          actual_net10=$(grep -E '^(InkCanvasForClass\.CE\..+\.manifest\.json|InkCanvasForClass\.CE\..*-net10\.(zip|Setup\.exe))$' <<< "$ASSETS" | sort)
-          expected_net10=$(printf '%s\n' \
-            "InkCanvasForClass.CE.${VERSION}-arm64-net10.Setup.exe" \
-            "InkCanvasForClass.CE.${VERSION}-arm64-net10.zip" \
-            "InkCanvasForClass.CE.${VERSION}-x64-net10.Setup.exe" \
-            "InkCanvasForClass.CE.${VERSION}-x64-net10.zip" \
-            "InkCanvasForClass.CE.${VERSION}-x86-net10.Setup.exe" \
-            "InkCanvasForClass.CE.${VERSION}-x86-net10.zip" \
-            "InkCanvasForClass.CE.${VERSION}.manifest.json" | sort)
-          if [ "$actual_net10" != "$expected_net10" ]; then
-            echo "::error::Combined release $TAG contains unexpected or stale .NET 10 assets."
-            echo "$actual_net10"
-            exit 1
+
+          if [ "$IS_DRAFT" = "true" ]; then
+            echo "::notice::Release $TAG is complete but was requested as a draft."
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+
+          if [ "$RELEASE_SCOPE" = "both" ]; then
+            release_title="ICC CE ${VERSION} (.NET 6 / .NET 10)"
+          else
+            release_title="ICC CE ${VERSION} (.NET 10)"
+          fi
+          gh api \
+            --method PATCH \
+            "/repos/${GITHUB_REPOSITORY}/releases/${release_id}" \
+            -F draft=false \
+            -F prerelease="$prerelease_value" \
+            -f name="$release_title" \
+            -f body="$(cat "$body_file")" >/dev/null
+          echo "published=true" >> "$GITHUB_OUTPUT"
+          echo "Published $release_title ($RELEASE_CHANNEL, $RELEASE_SCOPE)"
 
   post_release:
     needs: [prepare, release]
-    if: success() && needs.prepare.outputs.is_draft != 'true'
+    if: success() && needs.release.outputs.published == 'true' && needs.prepare.outputs.is_draft != 'true'
     runs-on: ubuntu-slim
     permissions:
       id-token: write
@@ -1095,7 +1035,7 @@ jobs:
           name: release-manifest-${{ needs.prepare.outputs.version }}
 
       - name: Get beta token
-        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_channel == 'stable'
+        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_channel == 'stable' && needs.prepare.outputs.release_scope == 'both'
         uses: octo-sts/action@main
         id: octo-sts-beta
         with:
@@ -1103,115 +1043,115 @@ jobs:
           identity: repo-sync
 
       - name: Update AutomaticUpdateVersionControl in beta repo
-        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_channel == 'stable'
+        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_channel == 'stable' && needs.prepare.outputs.release_scope == 'both'
         env:
           GITHUB_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
           NEW_VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
-          EXISTING_JSON=$(gh api "/repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt?ref=main" 2>/dev/null || echo "")
-          SHA=$(printf '%s' "$EXISTING_JSON" | jq -r '.sha // empty' 2>/dev/null || echo "")
-          CURRENT_VERSION=$(printf '%s' "$EXISTING_JSON" | jq -r '.content // empty' 2>/dev/null | tr -d '\n' | base64 -d 2>/dev/null | tr -d '[:space:]' | sed 's/^[vV]//' || echo "")
-          if [ -n "$CURRENT_VERSION" ] && [ "$(printf '%s\n%s\n' "$CURRENT_VERSION" "$NEW_VERSION" | sort -V | tail -n 1)" = "$CURRENT_VERSION" ] && [ "$CURRENT_VERSION" != "$NEW_VERSION" ]; then
-            echo "Skip downgrading community-beta AutomaticUpdateVersionControl.txt ($CURRENT_VERSION -> $NEW_VERSION)"
-            exit 0
-          fi
+          for branch in main net6; do
+            EXISTING_JSON=$(gh api "/repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt?ref=${branch}" 2>/dev/null || echo "")
+            SHA=$(printf '%s' "$EXISTING_JSON" | jq -r '.sha // empty' 2>/dev/null || echo "")
+            CURRENT_VERSION=$(printf '%s' "$EXISTING_JSON" | jq -r '.content // empty' 2>/dev/null | tr -d '\n' | base64 -d 2>/dev/null | tr -d '[:space:]' | sed 's/^[vV]//' || echo "")
+            if [ -n "$CURRENT_VERSION" ] && [ "$(printf '%s\n%s\n' "$CURRENT_VERSION" "$NEW_VERSION" | sort -V | tail -n 1)" = "$CURRENT_VERSION" ] && [ "$CURRENT_VERSION" != "$NEW_VERSION" ]; then
+              echo "Skip downgrading community-beta/${branch} AutomaticUpdateVersionControl.txt ($CURRENT_VERSION -> $NEW_VERSION)"
+              continue
+            fi
 
-          CONTENT=$(printf '%s' "$NEW_VERSION" | base64 -w0)
-          gh api \
-            --method PUT \
-            /repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt \
-            -f message="Update AutomaticUpdateVersionControl.txt" \
-            -f content="$CONTENT" \
-            -f branch="main" \
-            ${SHA:+-f sha="$SHA"}
+            CONTENT=$(printf '%s' "$NEW_VERSION" | base64 -w0)
+            gh api \
+              --method PUT \
+              /repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt \
+              -f message="Update AutomaticUpdateVersionControl.txt" \
+              -f content="$CONTENT" \
+              -f branch="$branch" \
+              ${SHA:+-f sha="$SHA"}
+          done
 
       - name: Sync GitHub Release on beta repo
-        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_channel == 'stable'
+        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_channel == 'stable' && needs.prepare.outputs.release_scope == 'both'
         env:
           GH_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
+          COMMUNITY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.prepare.outputs.tag_name }}
           VERSION: ${{ needs.prepare.outputs.version }}
           ENHANCED_CHANGELOG: ${{ needs.release.outputs.enhanced_changelog }}
         run: |
           set -euo pipefail
-          if gh release view "$TAG" --repo InkCanvasForClass/community-beta >/dev/null 2>&1; then
-            mapfile -t STALE < <(
-              gh release view "$TAG" --repo InkCanvasForClass/community-beta --json assets --jq '.assets[].name' |
-                grep -E '^(InkCanvasForClass\.CE\..+\.manifest\.json(\.sigstore\.json)?|InkCanvasForClass\.CE\..*-net10\.zip|InkCanvasForClass\.CE\..*-net10.*\.sigstore\.json)$' ||
-                true
-            )
-            for asset in "${STALE[@]}"; do
-              echo "Removing stale beta .NET 10 asset: $asset"
-              gh release delete-asset "$TAG" "$asset" --repo InkCanvasForClass/community-beta --yes
-            done
+          SYNC_DIR=$(mktemp -d)
+          GH_TOKEN="$COMMUNITY_TOKEN" gh release download "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "InkCanvasForClass.CE.${VERSION}*" \
+            --dir "$SYNC_DIR" \
+            --clobber
+          printf '%s\n' "$ENHANCED_CHANGELOG" > "$SYNC_DIR/beta-release-body.md"
 
+          if gh release view "$TAG" --repo InkCanvasForClass/community-beta >/dev/null 2>&1; then
             gh release upload "$TAG" \
-              InkCanvasForClass.CE."${VERSION}"*-net10.zip \
-              InkCanvasForClass.CE."${VERSION}".manifest.json \
+              "$SYNC_DIR"/InkCanvasForClass.CE."${VERSION}"* \
               --repo InkCanvasForClass/community-beta \
               --clobber
-
-            ASSETS=$(gh release view "$TAG" --repo InkCanvasForClass/community-beta --json assets --jq '.assets[].name')
-            if grep -Fxq "InkCanvasForClass.CE.${VERSION}-x64.zip" <<< "$ASSETS"; then
-              TITLE="ICC CE $VERSION (.NET 6 / .NET 10)"
-            else
-              TITLE="ICC CE $VERSION (.NET 10)"
-            fi
-            gh release edit "$TAG" --repo InkCanvasForClass/community-beta --title "$TITLE"
+            gh release edit "$TAG" \
+              --repo InkCanvasForClass/community-beta \
+              --title "ICC CE $VERSION (.NET 6 / .NET 10)" \
+              --notes-file "$SYNC_DIR/beta-release-body.md" \
+              --prerelease=false
           else
-            printf '%s\n' "$ENHANCED_CHANGELOG" > beta-release-body.md
-            create_args=(
-              release create "$TAG"
-              InkCanvasForClass.CE."${VERSION}"*-net10.zip
-              InkCanvasForClass.CE."${VERSION}".manifest.json
-              --repo InkCanvasForClass/community-beta
-              --title "ICC CE $VERSION (.NET 10)"
-              --notes-file beta-release-body.md
-            )
-            gh "${create_args[@]}"
+            gh release create "$TAG" \
+              "$SYNC_DIR"/InkCanvasForClass.CE."${VERSION}"* \
+              --repo InkCanvasForClass/community-beta \
+              --title "ICC CE $VERSION (.NET 6 / .NET 10)" \
+              --notes-file "$SYNC_DIR/beta-release-body.md"
           fi
 
       - name: Update community channel version pointer
-        if: always() && needs.prepare.outputs.is_draft != 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NEW_VERSION: ${{ needs.prepare.outputs.version }}
           RELEASE_CHANNEL: ${{ needs.prepare.outputs.release_channel }}
+          RELEASE_SCOPE: ${{ needs.prepare.outputs.release_scope }}
         run: |
           set -euo pipefail
           case "$RELEASE_CHANNEL" in
-            stable) CHANNEL_BRANCH="net10" ;;
-            beta) CHANNEL_BRANCH="beta" ;;
-            preview) CHANNEL_BRANCH="preview" ;;
+            stable)
+              if [ "$RELEASE_SCOPE" = "both" ]; then
+                CHANNEL_BRANCHES=(net10 net6)
+              else
+                CHANNEL_BRANCHES=(net10)
+              fi
+              ;;
+            beta) CHANNEL_BRANCHES=(beta) ;;
+            preview) CHANNEL_BRANCHES=(preview) ;;
             *) echo "::error::Invalid release channel: $RELEASE_CHANNEL"; exit 1 ;;
           esac
 
-          if [ "$RELEASE_CHANNEL" != "stable" ] && ! gh api "/repos/${GITHUB_REPOSITORY}/git/ref/heads/${CHANNEL_BRANCH}" >/dev/null 2>&1; then
-            echo "Creating channel branch $CHANNEL_BRANCH at $GITHUB_SHA"
+          for channel_branch in "${CHANNEL_BRANCHES[@]}"; do
+            if ! gh api "/repos/${GITHUB_REPOSITORY}/git/ref/heads/${channel_branch}" >/dev/null 2>&1; then
+              echo "Creating channel branch $channel_branch at $GITHUB_SHA"
+              gh api \
+                --method POST \
+                "/repos/${GITHUB_REPOSITORY}/git/refs" \
+                -f ref="refs/heads/${channel_branch}" \
+                -f sha="$GITHUB_SHA" >/dev/null
+            fi
+
+            EXISTING_JSON=$(gh api "/repos/${GITHUB_REPOSITORY}/contents/AutomaticUpdateVersionControl.txt?ref=${channel_branch}" 2>/dev/null || echo "")
+            SHA=$(printf '%s' "$EXISTING_JSON" | jq -r '.sha // empty' 2>/dev/null || echo "")
+            CURRENT_VERSION=$(printf '%s' "$EXISTING_JSON" | jq -r '.content // empty' 2>/dev/null | tr -d '\n' | base64 -d 2>/dev/null | tr -d '[:space:]' | sed 's/^[vV]//' || echo "")
+            if [ -n "$CURRENT_VERSION" ] && [ "$(printf '%s\n%s\n' "$CURRENT_VERSION" "$NEW_VERSION" | sort -V | tail -n 1)" = "$CURRENT_VERSION" ] && [ "$CURRENT_VERSION" != "$NEW_VERSION" ]; then
+              echo "Skip downgrading $channel_branch AutomaticUpdateVersionControl.txt ($CURRENT_VERSION -> $NEW_VERSION)"
+              continue
+            fi
+
+            CONTENT=$(printf '%s' "$NEW_VERSION" | base64 -w0)
             gh api \
-              --method POST \
-              "/repos/${GITHUB_REPOSITORY}/git/refs" \
-              -f ref="refs/heads/${CHANNEL_BRANCH}" \
-              -f sha="$GITHUB_SHA" >/dev/null
-          fi
-
-          EXISTING_JSON=$(gh api "/repos/${GITHUB_REPOSITORY}/contents/AutomaticUpdateVersionControl.txt?ref=${CHANNEL_BRANCH}" 2>/dev/null || echo "")
-          SHA=$(printf '%s' "$EXISTING_JSON" | jq -r '.sha // empty' 2>/dev/null || echo "")
-          CURRENT_VERSION=$(printf '%s' "$EXISTING_JSON" | jq -r '.content // empty' 2>/dev/null | tr -d '\n' | base64 -d 2>/dev/null | tr -d '[:space:]' | sed 's/^[vV]//' || echo "")
-          if [ -n "$CURRENT_VERSION" ] && [ "$(printf '%s\n%s\n' "$CURRENT_VERSION" "$NEW_VERSION" | sort -V | tail -n 1)" = "$CURRENT_VERSION" ] && [ "$CURRENT_VERSION" != "$NEW_VERSION" ]; then
-            echo "Skip downgrading $CHANNEL_BRANCH AutomaticUpdateVersionControl.txt ($CURRENT_VERSION -> $NEW_VERSION)"
-            exit 0
-          fi
-
-          CONTENT=$(printf '%s' "$NEW_VERSION" | base64 -w0)
-          gh api \
-            --method PUT \
-            "/repos/${GITHUB_REPOSITORY}/contents/AutomaticUpdateVersionControl.txt" \
-            -f message="Update AutomaticUpdateVersionControl.txt" \
-            -f content="$CONTENT" \
-            -f branch="${CHANNEL_BRANCH}" \
-            ${SHA:+-f sha="$SHA"}
+              --method PUT \
+              "/repos/${GITHUB_REPOSITORY}/contents/AutomaticUpdateVersionControl.txt" \
+              -f message="Update AutomaticUpdateVersionControl.txt" \
+              -f content="$CONTENT" \
+              -f branch="${channel_branch}" \
+              ${SHA:+-f sha="$SHA"}
+          done
 
       - name: Get download token
         if: github.repository == 'InkCanvasForClass/community'
@@ -1223,10 +1163,14 @@ jobs:
 
       # Optional downloads mirror sync runs after release; mirror failures must not block it.
       - name: Sync downloads repos(Universal)
-        if: github.repository == 'InkCanvasForClass/community' && steps.octo-sts-downloads.outputs.token != ''
+        if: github.repository == 'InkCanvasForClass/community' && steps.octo-sts-downloads.outputs.token != '' && (needs.prepare.outputs.release_channel != 'stable' || needs.prepare.outputs.release_scope == 'both')
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ steps.octo-sts-downloads.outputs.token }}
+          COMMUNITY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag_name }}
+          RELEASE_CHANNEL: ${{ needs.prepare.outputs.release_channel }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -e
           git config --global user.name "github-actions[bot]"
@@ -1236,12 +1180,6 @@ jobs:
           git clone --depth 1 --filter=blob:none --branch main https://x-access-token:${{ steps.octo-sts-downloads.outputs.token }}@github.com/InkCanvasForClass/downloads.git "$REPO_DIR"
 
           cd "$REPO_DIR"
-          RELEASE_CHANNEL="${{ needs.prepare.outputs.release_channel }}"
-          VERSION="${{ needs.prepare.outputs.version }}"
-          ZIP_FILES="InkCanvasForClass.CE.$VERSION-x64-net10.zip InkCanvasForClass.CE.$VERSION-arm64-net10.zip InkCanvasForClass.CE.$VERSION-x86-net10.zip"
-          MANIFEST_FILES="InkCanvasForClass.CE.$VERSION.manifest.json"
-          PACKAGE_FILES="$ZIP_FILES $MANIFEST_FILES"
-
           update_version_file() {
             local target="$1"
             local new_ver="$2"
@@ -1264,12 +1202,12 @@ jobs:
             *) echo "::error::Invalid release channel: $RELEASE_CHANNEL"; exit 1 ;;
           esac
           mkdir -p "$CHANNEL_DIR"
-          for f in $PACKAGE_FILES; do
-            if [ -f "$GITHUB_WORKSPACE/$f" ]; then
-              cp "$GITHUB_WORKSPACE/$f" "$CHANNEL_DIR/"
-              git add "$CHANNEL_DIR/$f"
-            fi
-          done
+          GH_TOKEN="$COMMUNITY_TOKEN" gh release download "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "InkCanvasForClass.CE.${VERSION}*" \
+            --dir "$CHANNEL_DIR" \
+            --clobber
+          git add "$CHANNEL_DIR"
           update_version_file "$CHANNEL_DIR/AutomaticUpdateVersionControl.txt" "$VERSION"
           COMMIT_MESSAGE="Add $VERSION $RELEASE_CHANNEL"
 
