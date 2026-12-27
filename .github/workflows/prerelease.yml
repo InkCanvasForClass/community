@@ -611,12 +611,16 @@ jobs:
           inputs: |
             build-files-${{ needs.prepare.outputs.version }}-x64-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x64.zip
             build-files-${{ needs.prepare.outputs.version }}-x64-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x64.Setup.exe
-            build-files-${{ needs.prepare.outputs.version }}-x86-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}.zip
-            build-files-${{ needs.prepare.outputs.version }}-x86-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}.Setup.exe
+            build-files-${{ needs.prepare.outputs.version }}-x86-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x86.zip
+            build-files-${{ needs.prepare.outputs.version }}-x86-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x86.Setup.exe
+            build-files-${{ needs.prepare.outputs.version }}-arm64-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-arm64.zip
+            build-files-${{ needs.prepare.outputs.version }}-arm64-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-arm64.Setup.exe
             build-files-${{ needs.prepare.outputs.version }}-x64-sc/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x64-selfcontained.zip
             build-files-${{ needs.prepare.outputs.version }}-x64-sc/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x64-selfcontained.Setup.exe
             build-files-${{ needs.prepare.outputs.version }}-x86-sc/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x86-selfcontained.zip
             build-files-${{ needs.prepare.outputs.version }}-x86-sc/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x86-selfcontained.Setup.exe
+            build-files-${{ needs.prepare.outputs.version }}-arm64-sc/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-arm64-selfcontained.zip
+            build-files-${{ needs.prepare.outputs.version }}-arm64-sc/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-arm64-selfcontained.Setup.exe
           release-signing-artifacts: true
           upload-signing-artifacts: true
         env:
@@ -629,8 +633,10 @@ jobs:
           path: |
             build-files-${{ needs.prepare.outputs.version }}-x64-fd/*.sigstore.json
             build-files-${{ needs.prepare.outputs.version }}-x86-fd/*.sigstore.json
+            build-files-${{ needs.prepare.outputs.version }}-arm64-fd/*.sigstore.json
             build-files-${{ needs.prepare.outputs.version }}-x64-sc/*.sigstore.json
             build-files-${{ needs.prepare.outputs.version }}-x86-sc/*.sigstore.json
+            build-files-${{ needs.prepare.outputs.version }}-arm64-sc/*.sigstore.json
 
   release:
     needs: [prepare, build, sign]
