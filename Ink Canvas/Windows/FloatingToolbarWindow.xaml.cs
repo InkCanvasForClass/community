@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -9,8 +10,10 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Windows.Win32;
 using Windows.Win32.Foundation;
+using Windows.Win32.UI.Input.Pointer;
 using Windows.Win32.UI.WindowsAndMessaging;
 using Ink_Canvas.Helpers;
 
@@ -37,23 +40,41 @@ namespace Ink_Canvas.Windows
     /// </remarks>
     public partial class FloatingToolbarWindow : Helpers.PerformanceTransparentWin
     {
+        /// <summary>
+        /// 鼠标 / 回退触摸移动的合并调度优先级：必须严格低于 <see cref="DispatcherPriority.Input"/>，
+        /// 确保同一轮已排队的输入事件先合并完再执行 <c>SetWindowPos</c>，避免在排队的 WISP 触控包之间
+        /// 插队移窗导致后续包用新窗口位置做 <c>ClientToScreen</c> 产生反馈振荡。
+        /// </summary>
+        internal const DispatcherPriority HeadPointerMoveCoalescePriority = DispatcherPriority.Background;
+
+        /// <summary>
+        /// Win8+（含 Win10/11）才具备 <c>WM_POINTER*</c> 与 <c>GetPointerInfo</c>；
+        /// Win7 上保持 false，避免调用不存在的 user32 导出，由 RawInput / 回退路径接管。
+        /// </summary>
+        internal static bool IsPointerInputSupported { get; } = ProbePointerInputSupport();
+
         private readonly MainWindow _owner;
 
         /// <summary>头部已按下、正在等 MouseUp 的拖动会话。</summary>
         private bool _dragSession;
         private bool _headDragStarted;
         private Point _headPointerDownOwner;
+        private Point? _headPointerDownScreen;
         private bool _touchDragSession;
         private bool _touchDragStarted;
         private int _activeTouchId = -1;
+        private TouchDevice _activeTouchDevice;
         private long _suppressPromotedMouseUntil;
 
         private bool _pointerMoveDispatchQueued;
         private bool _pointerMovePending;
         private Point _pendingPointerOwner;
         private Point? _pendingPointerScreen;
-        private readonly TouchDragMotionFilter _touchDragMotionFilter = new TouchDragMotionFilter();
-        private bool _touchDragMotionFilterReady;
+        private readonly FloatingBarPointerDragTracker _directDragTracker = new();
+
+        /// <summary>拖动把手是否正由本窗口直接驱动（供主窗口旧鼠标兜底事件屏蔽干扰）。</summary>
+        internal bool IsDirectHeadDragActive =>
+            _directDragTracker.IsActive || _touchDragSession || _dragSession;
 
         /// <summary>Z 序丢失日志的节流，避免巡检每 400ms 刷一条。</summary>
         private const long ZOrderWarningIntervalMs = 5000;
@@ -106,7 +127,11 @@ namespace Ink_Canvas.Windows
             PreviewStylusDown += (s, e) => _owner.DismissSubPanelsOnOutsidePress(e.OriginalSource);
             PreviewMouseDown += (s, e) => _owner.DismissSubPanelsOnOutsidePress(e.OriginalSource);
 
-            IsVisibleChanged += (s, e) => UpdateFloatingBarShadowVisibility();
+            IsVisibleChanged += (s, e) =>
+            {
+                if (!IsVisible) CancelActiveDirectDrag();
+                UpdateFloatingBarShadowVisibility();
+            };
             LocationChanged += (s, e) => SyncFloatingBarShadowBounds();
             SizeChanged += (s, e) =>
             {
@@ -122,7 +147,11 @@ namespace Ink_Canvas.Windows
             ViewboxFloatingBar.IsVisibleChanged += (s, e) => UpdateFloatingBarShadowVisibility();
             StackPanelFloatingBarRoot.IsVisibleChanged += (s, e) => UpdateFloatingBarShadowVisibility();
             StackPanelFloatingBarRoot.LayoutUpdated += OnFloatingBarShadowLayoutUpdated;
-            Closed += (s, e) => DisposeFloatingBarShadowWindow();
+            Closed += (s, e) =>
+            {
+                CancelActiveDirectDrag();
+                DisposeFloatingBarShadowWindow();
+            };
 
             SourceInitialized += OnSourceInitialized;
         }
@@ -174,10 +203,14 @@ namespace Ink_Canvas.Windows
 
         private IntPtr WindowProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
+            const int WM_CANCELMODE = 0x001F;
             const int WM_GETMINMAXINFO = 0x0024;
             const int WM_LBUTTONDOWN = 0x0201;
             const int WM_TOUCH = 0x0240;
+            const int WM_POINTERUPDATE = 0x0245;
             const int WM_POINTERDOWN = 0x0246;
+            const int WM_POINTERUP = 0x0247;
+            const int WM_POINTERCAPTURECHANGED = 0x024C;
 
             // 其它窗口（通常是主窗口的画布）遗留了 Win32 鼠标捕获时，触摸/笔虽然
             // 仍会按像素命中送到本窗口，但 WPF 提升出来的鼠标会被旧捕获劫走。
@@ -189,6 +222,25 @@ namespace Ink_Canvas.Windows
                 if (capture != IntPtr.Zero && capture != hwnd)
                 {
                     ReleaseCapture();
+                }
+            }
+
+            if (msg == WM_CANCELMODE)
+            {
+                CancelActiveDirectDrag();
+                return IntPtr.Zero;
+            }
+
+            if (IsPointerInputSupported
+                && (msg == WM_POINTERDOWN
+                    || msg == WM_POINTERUPDATE
+                    || msg == WM_POINTERUP
+                    || msg == WM_POINTERCAPTURECHANGED))
+            {
+                if (TryHandleWin32PointerMessage(msg, wParam, lParam))
+                {
+                    handled = true;
+                    return IntPtr.Zero;
                 }
             }
 
@@ -211,6 +263,343 @@ namespace Ink_Canvas.Windows
             // alpha=0 处自动穿透给下层窗口（含其它进程）。自绘 WM_NCHITTEST 会引入
             // "逻辑视树"和"已上屏像素"两份真值的偏差，正是脏区触摸错位的来源。
             return IntPtr.Zero;
+        }
+
+        private static bool ProbePointerInputSupport()
+        {
+            if (!OperatingSystem.IsWindowsVersionAtLeast(6, 2))
+                return false;
+
+            try
+            {
+                if (NativeLibrary.TryLoad("user32.dll", out IntPtr user32))
+                {
+                    try
+                    {
+                        return NativeLibrary.TryGetExport(user32, "GetPointerInfo", out _);
+                    }
+                    finally
+                    {
+                        NativeLibrary.Free(user32);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine(ex);
+            }
+
+            return false;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool TryGetWin32PointerInfo(uint pointerId, out POINTER_INFO info)
+        {
+            info = default;
+            return PInvoke.GetPointerInfo(pointerId, out info);
+        }
+
+        private bool TryHandleWin32PointerMessage(int msg, IntPtr wParam, IntPtr lParam)
+        {
+            const int WM_POINTERUPDATE = 0x0245;
+            const int WM_POINTERDOWN = 0x0246;
+            const int WM_POINTERUP = 0x0247;
+            const int WM_POINTERCAPTURECHANGED = 0x024C;
+
+            uint pointerId = (uint)(wParam.ToInt64() & 0xFFFF);
+
+            if (msg == WM_POINTERDOWN)
+            {
+                if (!TryGetWin32PointerInfo(pointerId, out var info))
+                    return false;
+
+                if (info.pointerType != POINTER_INPUT_TYPE.PT_TOUCH
+                    && info.pointerType != POINTER_INPUT_TYPE.PT_PEN)
+                {
+                    return false;
+                }
+
+                if ((info.pointerFlags & POINTER_FLAGS.POINTER_FLAG_INCONTACT) == 0)
+                    return false;
+
+                if (info.pointerType == POINTER_INPUT_TYPE.PT_PEN
+                    && (info.pointerFlags & POINTER_FLAGS.POINTER_FLAG_FIRSTBUTTON) == 0)
+                {
+                    return false;
+                }
+
+                Point screenPx = FloatingBarPointerDragTracker.ResolvePointerScreenPoint(
+                    info.ptPixelLocationRaw.X,
+                    info.ptPixelLocationRaw.Y,
+                    info.ptPixelLocation.X,
+                    info.ptPixelLocation.Y,
+                    lParam,
+                    hasPointerInfo: true);
+
+                return TryBeginDirectPointerDrag(
+                    FloatingBarDirectDragSource.Win32Pointer,
+                    pointerId,
+                    screenPx);
+            }
+
+            if (!_directDragTracker.IsActive
+                || _directDragTracker.Source != FloatingBarDirectDragSource.Win32Pointer
+                || _directDragTracker.ContactId != pointerId)
+            {
+                return false;
+            }
+
+            if (msg == WM_POINTERCAPTURECHANGED)
+            {
+                EndDirectPointerDrag(
+                    FloatingBarDirectDragSource.Win32Pointer,
+                    pointerId,
+                    screenPx: null,
+                    canceled: true);
+                return true;
+            }
+
+            bool hasInfo = TryGetWin32PointerInfo(pointerId, out var updateInfo);
+            bool canceled = hasInfo && (updateInfo.pointerFlags & POINTER_FLAGS.POINTER_FLAG_CANCELED) != 0;
+
+            if (msg == WM_POINTERUPDATE)
+            {
+                if (canceled)
+                {
+                    EndDirectPointerDrag(
+                        FloatingBarDirectDragSource.Win32Pointer,
+                        pointerId,
+                        screenPx: null,
+                        canceled: true);
+                    return true;
+                }
+
+                // 悬停帧（未接触）不驱动拖动
+                if (hasInfo && (updateInfo.pointerFlags & POINTER_FLAGS.POINTER_FLAG_INCONTACT) == 0)
+                    return true;
+
+                Point screenPx = FloatingBarPointerDragTracker.ResolvePointerScreenPoint(
+                    hasInfo ? updateInfo.ptPixelLocationRaw.X : 0,
+                    hasInfo ? updateInfo.ptPixelLocationRaw.Y : 0,
+                    hasInfo ? updateInfo.ptPixelLocation.X : 0,
+                    hasInfo ? updateInfo.ptPixelLocation.Y : 0,
+                    lParam,
+                    hasPointerInfo: hasInfo);
+
+                UpdateDirectPointerDrag(
+                    FloatingBarDirectDragSource.Win32Pointer,
+                    pointerId,
+                    screenPx);
+                return true;
+            }
+
+            if (msg == WM_POINTERUP)
+            {
+                Point screenPx = FloatingBarPointerDragTracker.ResolvePointerScreenPoint(
+                    hasInfo ? updateInfo.ptPixelLocationRaw.X : 0,
+                    hasInfo ? updateInfo.ptPixelLocationRaw.Y : 0,
+                    hasInfo ? updateInfo.ptPixelLocation.X : 0,
+                    hasInfo ? updateInfo.ptPixelLocation.Y : 0,
+                    lParam,
+                    hasPointerInfo: hasInfo);
+
+                EndDirectPointerDrag(
+                    FloatingBarDirectDragSource.Win32Pointer,
+                    pointerId,
+                    screenPx,
+                    canceled);
+                return true;
+            }
+
+            return false;
+        }
+
+        internal bool TryBeginDirectPointerDrag(
+            FloatingBarDirectDragSource source,
+            long contactId,
+            Point screenPx)
+        {
+            if (_directDragTracker.IsActive) return false;
+            if (!IsScreenPointOnDragHandle(screenPx)) return false;
+            if (!_owner.TryToOwnerPointFromScreenPixels(screenPx, out Point ownerDip)) return false;
+
+            // 若极少数情况下 WPF WISP TouchDown 抢先于 WM_POINTERDOWN / RawInput 到达，
+            // 在此接管并清理旧 WISP 会话，确保整段拖动只走绝对屏幕像素路径。
+            if (_touchDragSession)
+            {
+                AbortFallbackTouchSessionForDirectTakeover();
+            }
+
+            ReleaseForeignMouseCapture();
+            _owner.DismissSubPanelsOnOutsidePress(BorderFloatingBarMoveControls);
+
+            if (!_directDragTracker.TryBegin(source, contactId, screenPx, ownerDip, Environment.TickCount64))
+                return false;
+
+            Ink_Canvas.Controls.Toolbar.FloatingToolbar.ToolbarRegistry.MotionTrace(
+                $"把手指针按下 source={source} id={contactId} drag=false " +
+                $"speed={Ink_Canvas.Helpers.AnimationSpeed.Multiplier:0.##}x");
+            return true;
+        }
+
+        internal bool UpdateDirectPointerDrag(
+            FloatingBarDirectDragSource source,
+            long contactId,
+            Point screenPx)
+        {
+            if (!_directDragTracker.IsActive
+                || _directDragTracker.Source != source
+                || _directDragTracker.ContactId != contactId)
+            {
+                return false;
+            }
+
+            if (!_owner.TryToOwnerPointFromScreenPixels(screenPx, out Point ownerDip))
+                return true;
+
+            if (!_directDragTracker.TryUpdate(
+                    source,
+                    contactId,
+                    screenPx,
+                    ownerDip,
+                    SystemParameters.MinimumHorizontalDragDistance,
+                    SystemParameters.MinimumVerticalDragDistance,
+                    Environment.TickCount64,
+                    out bool startedNow,
+                    out Point beginOwnerDip,
+                    out Point beginScreenPx,
+                    out bool shouldMove))
+            {
+                return false;
+            }
+
+            if (startedNow)
+            {
+                _owner.HandleFloatingBarHeadMouseDown(beginOwnerDip, beginScreenPx);
+            }
+
+            if (shouldMove)
+            {
+                _owner.HandleFloatingBarHeadPointerMove(ownerDip, screenPx);
+            }
+
+            return true;
+        }
+
+        internal bool EndDirectPointerDrag(
+            FloatingBarDirectDragSource source,
+            long contactId,
+            Point? screenPx,
+            bool canceled = false)
+        {
+            Point? ownerDip = null;
+            if (screenPx.HasValue && _owner.TryToOwnerPointFromScreenPixels(screenPx.Value, out Point mapped))
+            {
+                ownerDip = mapped;
+            }
+
+            if (!_directDragTracker.TryEnd(
+                    source,
+                    contactId,
+                    screenPx,
+                    ownerDip,
+                    canceled,
+                    Environment.TickCount64,
+                    out bool wasDragStarted,
+                    out Point finalOwnerDip,
+                    out Point finalScreenPx))
+            {
+                return false;
+            }
+
+            if (canceled)
+            {
+                if (wasDragStarted)
+                    _owner.CancelFloatingBarHeadDrag();
+                return true;
+            }
+
+            if (wasDragStarted)
+            {
+                _owner.HandleFloatingBarHeadPointerMove(finalOwnerDip, finalScreenPx);
+                _owner.HandleFloatingBarHeadPointerUp(finalOwnerDip);
+            }
+            else
+            {
+                _owner.HandleFloatingBarHeadClick();
+            }
+
+            return true;
+        }
+
+        internal void CancelActiveDirectDrag()
+        {
+            if (_directDragTracker.Cancel(Environment.TickCount64, out bool wasDragStarted)
+                && wasDragStarted)
+            {
+                _owner.CancelFloatingBarHeadDrag();
+            }
+        }
+
+        private bool IsScreenPointOnDragHandle(Point screenPx)
+        {
+            if (!IsLoaded || !IsVisible || RootGrid == null
+                || BorderFloatingBarMoveControls == null || !BorderFloatingBarMoveControls.IsVisible)
+            {
+                return false;
+            }
+
+            try
+            {
+                Point localPoint = RootGrid.PointFromScreen(screenPx);
+                HitTestResult hit = VisualTreeHelper.HitTest(RootGrid, localPoint);
+                return hit?.VisualHit != null
+                    && IsDescendantOrSelf(hit.VisualHit, BorderFloatingBarMoveControls);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool IsDescendantOrSelf(DependencyObject element, DependencyObject ancestor)
+        {
+            int guard = 0;
+            while (element != null && guard++ < 256)
+            {
+                if (ReferenceEquals(element, ancestor)) return true;
+                element = VisualTreeHelper.GetParent(element);
+            }
+            return false;
+        }
+
+        private void AbortFallbackTouchSessionForDirectTakeover()
+        {
+            int previousTouchId = _activeTouchId;
+            bool wasStarted = _touchDragStarted;
+            var device = _activeTouchDevice;
+
+            _touchDragSession = false;
+            _touchDragStarted = false;
+            _activeTouchId = -1;
+            _activeTouchDevice = null;
+            ClearPendingHeadPointerMove();
+
+            if (previousTouchId >= 0)
+            {
+                _directDragTracker.MarkSuppressedWpfTouchDevice(previousTouchId);
+            }
+
+            if (device != null)
+            {
+                try { RootGrid.ReleaseTouchCapture(device); }
+                catch (Exception ex) { Debug.WriteLine(ex); }
+            }
+
+            if (wasStarted)
+            {
+                _owner.CancelFloatingBarHeadDrag();
+            }
         }
 
 
@@ -890,7 +1279,10 @@ namespace Ink_Canvas.Windows
 
         private void SymbolIconEmoji_MouseDown(object sender, MouseButtonEventArgs e)
         {
-            if (_touchDragSession || Environment.TickCount64 < _suppressPromotedMouseUntil)
+            long now = Environment.TickCount64;
+            if (_touchDragSession
+                || _directDragTracker.ShouldSuppressPromotedMouse(now)
+                || now < _suppressPromotedMouseUntil)
             {
                 e.Handled = true;
                 return;
@@ -899,6 +1291,7 @@ namespace Ink_Canvas.Windows
             _dragSession = true;
             _headDragStarted = false;
             _headPointerDownOwner = _owner.ToOwnerPoint(e);
+            _headPointerDownScreen = _owner.ToScreenPixels(e);
             Ink_Canvas.Controls.Toolbar.FloatingToolbar.ToolbarRegistry.MotionTrace(
                 $"把手按下 drag=false " +
                 $"speed={Ink_Canvas.Helpers.AnimationSpeed.Multiplier:0.##}x");
@@ -910,22 +1303,27 @@ namespace Ink_Canvas.Windows
 
         private void RootGrid_MouseMove(object sender, MouseEventArgs e)
         {
+            long now = Environment.TickCount64;
             if (!_dragSession || _touchDragSession
-                || Environment.TickCount64 < _suppressPromotedMouseUntil)
+                || _directDragTracker.ShouldSuppressPromotedMouse(now)
+                || now < _suppressPromotedMouseUntil)
             {
                 return;
             }
 
+            Point currentOwner = _owner.ToOwnerPoint(e);
+            Point? currentScreen = _owner.ToScreenPixels(e);
             if (!_headDragStarted)
             {
-                Point currentOwner = _owner.ToOwnerPoint(e);
                 if (!ExceedsHeadDragThreshold(_headPointerDownOwner, currentOwner)) return;
 
                 _headDragStarted = true;
-                _owner.HandleFloatingBarHeadMouseDown(currentOwner, _owner.ToScreenPixels(e));
+                _owner.HandleFloatingBarHeadMouseDown(
+                    _headPointerDownOwner,
+                    _headPointerDownScreen ?? currentScreen);
             }
 
-            QueueHeadPointerMove(_owner.ToOwnerPoint(e), _owner.ToScreenPixels(e));
+            QueueHeadPointerMove(currentOwner, currentScreen);
         }
 
         private void RootGrid_MouseUp(object sender, MouseButtonEventArgs e)
@@ -934,12 +1332,27 @@ namespace Ink_Canvas.Windows
 
             _dragSession = false;
             var pointer = _owner.ToOwnerPoint(e);
-            FlushQueuedHeadPointerMove();
+            var screen = _owner.ToScreenPixels(e);
             if (_headDragStarted)
+            {
+                if (screen.HasValue)
+                {
+                    ClearPendingHeadPointerMove();
+                    _owner.HandleFloatingBarHeadPointerMove(pointer, screen);
+                }
+                else
+                {
+                    FlushQueuedHeadPointerMove();
+                }
                 _owner.HandleFloatingBarHeadPointerUp(pointer);
+            }
             else
+            {
+                ClearPendingHeadPointerMove();
                 _owner.HandleFloatingBarHeadClick();
+            }
             _headDragStarted = false;
+            _headPointerDownScreen = null;
             Mouse.Capture(null);
             e.Handled = true;
         }
@@ -954,20 +1367,30 @@ namespace Ink_Canvas.Windows
             if (_headDragStarted)
                 _owner.CancelFloatingBarHeadDrag();
             _headDragStarted = false;
+            _headPointerDownScreen = null;
             ClearPendingHeadPointerMove();
         }
 
         private void SymbolIconEmoji_TouchDown(object sender, TouchEventArgs e)
         {
-            if (_touchDragSession || e.TouchDevice.Id != _activeTouchId && _activeTouchId >= 0)
+            long now = Environment.TickCount64;
+            if (_directDragTracker.ShouldSuppressWpfTouchDown(now))
+            {
+                _directDragTracker.MarkSuppressedWpfTouchDevice(e.TouchDevice.Id);
+                e.Handled = true;
+                return;
+            }
+
+            if (_touchDragSession || (e.TouchDevice.Id != _activeTouchId && _activeTouchId >= 0))
                 return;
 
             _touchDragSession = true;
             _touchDragStarted = false;
             _activeTouchId = e.TouchDevice.Id;
+            _activeTouchDevice = e.TouchDevice;
             _headPointerDownOwner = _owner.ToOwnerPoint(e);
-            ResetTouchDragMotionFilter(e);
-            _suppressPromotedMouseUntil = Environment.TickCount64 + 500;
+            _headPointerDownScreen = _owner.ToScreenPixels(e);
+            _suppressPromotedMouseUntil = now + FloatingBarPointerDragTracker.SuppressionWindowMs;
 
             Ink_Canvas.Controls.Toolbar.FloatingToolbar.ToolbarRegistry.MotionTrace(
                 $"把手触摸按下 touch={_activeTouchId} drag=false " +
@@ -979,93 +1402,88 @@ namespace Ink_Canvas.Windows
 
         private void RootGrid_TouchMove(object sender, TouchEventArgs e)
         {
+            if (_directDragTracker.ConsumeSuppressedWpfTouchMoveOrUp(e.TouchDevice.Id, isUp: false))
+            {
+                e.Handled = true;
+                return;
+            }
+
             if (!_touchDragSession || e.TouchDevice.Id != _activeTouchId) return;
             e.Handled = true;
+            _suppressPromotedMouseUntil = Environment.TickCount64 + FloatingBarPointerDragTracker.SuppressionWindowMs;
 
-            Point rawOwner = _owner.ToOwnerPoint(e);
-            Point? rawScreen = _owner.ToScreenPixels(e);
-            long now = Stopwatch.GetTimestamp();
-            Point? filteredScreen = rawScreen;
-            if (rawScreen.HasValue)
-            {
-                if (!_touchDragMotionFilterReady)
-                {
-                    _touchDragMotionFilter.Reset(rawScreen.Value, now);
-                    _touchDragMotionFilterReady = true;
-                }
-                else
-                {
-                    filteredScreen = _touchDragMotionFilter.Filter(rawScreen.Value, now);
-                }
-            }
-            Point currentOwner = rawOwner;
-            if (filteredScreen.HasValue
-                && _owner.TryToOwnerPointFromScreenPixels(filteredScreen.Value, out var mappedOwner))
-            {
-                currentOwner = mappedOwner;
-            }
+            Point currentOwner = _owner.ToOwnerPoint(e);
+            Point? currentScreen = _owner.ToScreenPixels(e);
             if (!_touchDragStarted)
             {
-                if (!ExceedsHeadDragThreshold(_headPointerDownOwner, rawOwner)) return;
+                if (!ExceedsHeadDragThreshold(_headPointerDownOwner, currentOwner)) return;
 
                 _touchDragStarted = true;
-                if (rawScreen.HasValue)
-                {
-                    _touchDragMotionFilter.Reset(rawScreen.Value, now);
-                    _touchDragMotionFilterReady = true;
-                    filteredScreen = rawScreen;
-                    currentOwner = rawOwner;
-                }
-                _owner.HandleFloatingBarHeadMouseDown(currentOwner, filteredScreen);
+                _owner.HandleFloatingBarHeadMouseDown(
+                    _headPointerDownOwner,
+                    _headPointerDownScreen ?? currentScreen);
             }
 
-            QueueHeadPointerMove(currentOwner, filteredScreen);
+            QueueHeadPointerMove(currentOwner, currentScreen);
         }
 
         private void RootGrid_TouchUp(object sender, TouchEventArgs e)
         {
+            if (_directDragTracker.ConsumeSuppressedWpfTouchMoveOrUp(e.TouchDevice.Id, isUp: true))
+            {
+                e.Handled = true;
+                return;
+            }
+
             if (!_touchDragSession || e.TouchDevice.Id != _activeTouchId) return;
 
             _touchDragSession = false;
             var pointer = _owner.ToOwnerPoint(e);
-            FlushQueuedHeadPointerMove();
+            var screen = _owner.ToScreenPixels(e);
             if (_touchDragStarted)
+            {
+                if (screen.HasValue)
+                {
+                    ClearPendingHeadPointerMove();
+                    _owner.HandleFloatingBarHeadPointerMove(pointer, screen);
+                }
+                else
+                {
+                    FlushQueuedHeadPointerMove();
+                }
                 _owner.HandleFloatingBarHeadPointerUp(pointer);
+            }
             else
+            {
+                ClearPendingHeadPointerMove();
                 _owner.HandleFloatingBarHeadClick();
+            }
 
             _touchDragStarted = false;
             _activeTouchId = -1;
-            _touchDragMotionFilterReady = false;
-            _suppressPromotedMouseUntil = Environment.TickCount64 + 500;
+            _activeTouchDevice = null;
+            _headPointerDownScreen = null;
+            _suppressPromotedMouseUntil = Environment.TickCount64 + FloatingBarPointerDragTracker.SuppressionWindowMs;
             RootGrid.ReleaseTouchCapture(e.TouchDevice);
             e.Handled = true;
         }
 
         private void RootGrid_LostTouchCapture(object sender, TouchEventArgs e)
         {
+            if (_directDragTracker.ConsumeSuppressedWpfTouchMoveOrUp(e.TouchDevice.Id, isUp: true))
+            {
+                return;
+            }
+
             if (!_touchDragSession || e.TouchDevice.Id != _activeTouchId) return;
 
             _touchDragSession = false;
             _touchDragStarted = false;
             _activeTouchId = -1;
-            _touchDragMotionFilterReady = false;
+            _activeTouchDevice = null;
+            _headPointerDownScreen = null;
             ClearPendingHeadPointerMove();
             _owner.CancelFloatingBarHeadDrag();
-        }
-
-        private void ResetTouchDragMotionFilter(TouchEventArgs e)
-        {
-            Point? screen = _owner.ToScreenPixels(e);
-            if (screen.HasValue)
-            {
-                _touchDragMotionFilter.Reset(screen.Value);
-                _touchDragMotionFilterReady = true;
-            }
-            else
-            {
-                _touchDragMotionFilterReady = false;
-            }
         }
 
         private void QueueHeadPointerMove(Point ownerPoint, Point? screenPoint)
@@ -1077,7 +1495,7 @@ namespace Ink_Canvas.Windows
 
             _pointerMoveDispatchQueued = true;
             Dispatcher.BeginInvoke(
-                System.Windows.Threading.DispatcherPriority.Render,
+                HeadPointerMoveCoalescePriority,
                 new Action(() =>
                 {
                     _pointerMoveDispatchQueued = false;
@@ -1102,8 +1520,11 @@ namespace Ink_Canvas.Windows
         }
 
         private static bool ExceedsHeadDragThreshold(Point start, Point current)
-            => Math.Abs(current.X - start.X) >= SystemParameters.MinimumHorizontalDragDistance
-               || Math.Abs(current.Y - start.Y) >= SystemParameters.MinimumVerticalDragDistance;
+            => FloatingBarPointerDragTracker.ExceedsDragThreshold(
+                start,
+                current,
+                SystemParameters.MinimumHorizontalDragDistance,
+                SystemParameters.MinimumVerticalDragDistance);
 
         /// <summary>
         /// 释放不属于本窗口的 WPF 鼠标捕获。
