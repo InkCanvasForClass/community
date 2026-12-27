@@ -1024,18 +1024,18 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
         private static void MigrateFreezeToolbarItem(ToolbarLayoutSettings layout, string configName)
         {
             if (layout?.Components == null) return;
-            int removed = RemoveLegacyFreezeEntries(layout.Components);
-            bool added = false;
-            if (removed > 0 && !ContainsComponent(layout.Components, "builtin.inkFreeze"))
-            {
-                layout.Components.Add(new ToolbarComponentEntry { Id = "builtin.inkFreeze", HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed() });
-                added = true;
-            }
-            if (!added && removed == 0) return;
-            SaveConfigFile(configName, layout);
-            LogHelper.WriteLogToFile($"ToolbarRegistry: 已迁移冻结工具栏配置 [{configName}]", LogHelper.LogType.Info);
-        }
 
+            // Remove the obsolete standalone background-freeze item only.
+            // Do not recreate builtin.inkFreeze when a user has intentionally
+            // removed the unified freeze action from their toolbar layout.
+            int removed = RemoveLegacyFreezeEntries(layout.Components);
+            if (removed == 0) return;
+
+            SaveConfigFile(configName, layout);
+            LogHelper.WriteLogToFile(
+                $"ToolbarRegistry: 已移除旧版独立冻结组件 [{configName}]",
+                LogHelper.LogType.Info);
+        }
         public static ToolbarLayoutSettings LoadActiveConfig()
         {
             var configName = SettingsManager.Settings?.ToolbarConfigName;
