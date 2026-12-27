@@ -725,7 +725,9 @@ namespace Ink_Canvas
         /// <summary>64 位包，例如 InkCanvasForClass.CE.1.7.0.0-x64.zip</summary>
         X64 = 1,
         /// <summary>跟随当前软件架构</summary>
-        Auto = 2
+        Auto = 2,
+        /// <summary>ARM64 包，例如 InkCanvasForClass.CE.1.7.0.0-arm64.zip</summary>
+        Arm64 = 3
     }
 
     /// <summary>自动更新要下载的安装包运行时形态。默认跟随当前安装包：自包含包默认带运行时，框架依赖包默认不带。</summary>

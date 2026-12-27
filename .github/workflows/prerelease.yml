@@ -722,7 +722,9 @@ jobs:
 
   post_release:
     needs: [prepare, release]
-    if: success() && github.event.inputs.draft != 'true'
+    # Exact-version bridge builds append their runtime assets to the draft release.
+    # The net6 release run finalizes the combined release and updates pointers.
+    if: success() && github.event.inputs.draft != 'true' && (github.event_name != 'workflow_dispatch' || github.event.inputs.release_version == '')
     runs-on: ubuntu-slim
     permissions:
       id-token: write
