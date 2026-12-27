@@ -6,38 +6,26 @@ on:
       - "*"
   workflow_dispatch:
     inputs:
-      version_type:
-        description: "Version bump type"
+      release_version:
+        description: "Exact net10 migration version (for example 1.8.1.7)"
         required: true
-        default: "build"
-        type: choice
-        options:
-          - patch
-          - minor
-          - major
-          - build
-      prerelease:
-        description: "Create as pre-release"
-        required: true
-        default: true
-        type: boolean
+        type: string
       draft:
         description: "Create as draft release"
         required: true
         default: false
         type: boolean
-      release_version:
-        description: "Exact version of an existing Release (append -net10 artifacts without editing body)"
-        required: false
-        default: ""
-        type: string
+
+permissions:
+  contents: read
 
 env:
   PACKAGE_RUNTIME_SUFFIX: "-net10"
+  TARGET_REPOSITORY: "${{ github.repository }}"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ github.sha }}
-  cancel-in-progress: true
+  group: icc-net10-release-${{ github.event.inputs.release_version || github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
   prepare:
@@ -45,7 +33,6 @@ jobs:
     outputs:
       tag_name: ${{ steps.get_tag.outputs.tag_name }}
       version: ${{ steps.get_tag.outputs.version }}
-      is_prerelease: ${{ steps.release_type.outputs.is_prerelease }}
       changelog: ${{ steps.read_changelog.outputs.changelog }}
 
     steps:
@@ -55,213 +42,85 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      # ========== 获取当前版本 ==========
-      - name: Get current version from Git tag
-        id: get_version
-        run: |
-          # 获取最新的tag
-          $latestTag = git describe --tags --abbrev=0 2>$null
-          if ($latestTag) {
-            $version = $latestTag
-            echo "Found latest tag: $latestTag"
-          } else {
-            # 如果没有tag，使用默认值
-            $version = "1.0.0.0"
-            echo "No tag found, using default version: $version"
-          }
-          echo "current_version=$version" >> $env:GITHUB_OUTPUT
-          echo "Current version: $version"
-
-      # ========== 处理版本号和标签名 ==========
-      - name: Get tag name and version
+      - name: Resolve release version
         id: get_tag
         env:
           RELEASE_VERSION_OVERRIDE: ${{ github.event.inputs.release_version }}
+        shell: pwsh
         run: |
           if ("${{ github.event_name }}" -eq "push") {
-            # 从 push tag 事件获取原始标签名
-            $tagName = "${{ github.ref }}".Replace("refs/tags/", "")
-            $cleanVersion = $tagName
-            
-            echo "tag_name=$tagName" >> $env:GITHUB_OUTPUT
-            echo "version=$cleanVersion" >> $env:GITHUB_OUTPUT
-            echo "Using pushed tag: $tagName, version: $cleanVersion"
+            $tagName = "${{ github.ref }}".Replace("refs/tags/", "").Trim()
           } else {
-            $overrideVersion = "$env:RELEASE_VERSION_OVERRIDE".Trim()
-            if ($overrideVersion) {
-              if ($overrideVersion -notmatch '^\d+\.\d+\.\d+\.\d+$') {
-                Write-Error "Invalid release_version '$overrideVersion'. Expected format: x.y.z.w"
-                exit 1
-              }
-              $newVersion = $overrideVersion
-              $tagName = $newVersion
-
-              echo "tag_name=$tagName" >> $env:GITHUB_OUTPUT
-              echo "version=$newVersion" >> $env:GITHUB_OUTPUT
-              echo "Using exact release version: $newVersion"
-            } else {
-              # 从 workflow_dispatch 计算新版本（4位格式）
-              $currentVersion = "${{ steps.get_version.outputs.current_version }}"
-              $versionParts = $currentVersion.Split('.')
-
-              # 确保版本号格式正确（至少4部分）
-              if ($versionParts.Length -ge 4) {
-                $major = [int]$versionParts[0]
-                $minor = [int]$versionParts[1]
-                $patch = [int]$versionParts[2]
-                $build = [int]$versionParts[3]
-              } else {
-                # 如果版本号格式不正确，补充为4位
-                if ($versionParts.Length -ge 3) {
-                  $major = [int]$versionParts[0]
-                  $minor = [int]$versionParts[1]
-                  $patch = [int]$versionParts[2]
-                  $build = 0
-                } else {
-                  # 如果版本号格式不正确，抛出错误
-                  echo "Error: Invalid version format. Expected format: x.y.z.w (e.g., 1.7.18.0)"
-                  exit 1
-                }
-              }
-
-              $versionType = "${{ github.event.inputs.version_type }}"
-              $isPrerelease = "${{ github.event.inputs.prerelease }}" -eq "true"
-
-              switch ($versionType) {
-                "major" {
-                  $major++
-                  $minor = 0
-                  $patch = 0
-                  $build = 0
-                }
-                "minor" {
-                  $minor++
-                  $patch = 0
-                  $build = 0
-                }
-                "patch" {
-                  $patch++
-                  $build = 0
-                }
-                "build" {
-                  $build++
-                }
-              }
-
-              # 生成新版本号（4位格式，如1.7.18.0）
-              $newVersion = "$major.$minor.$patch.$build"
-
-              $tagName = $newVersion
-
-              echo "tag_name=$tagName" >> $env:GITHUB_OUTPUT
-              echo "version=$newVersion" >> $env:GITHUB_OUTPUT
-              echo "New tag: $tagName, version: $newVersion"
+            $tagName = "$env:RELEASE_VERSION_OVERRIDE".Trim()
+            if ($tagName -notmatch '^\d+\.\d+\.\d+\.\d+$') {
+              throw "Invalid release_version '$tagName'. Expected x.y.z.w."
             }
           }
 
-      - name: Determine release type
-        id: release_type
+          echo "tag_name=$tagName" >> $env:GITHUB_OUTPUT
+          echo "version=$tagName" >> $env:GITHUB_OUTPUT
+          Write-Host "Resolved net10 migration release: $tagName"
+
+      - name: Validate source tag and runtime identity
+        shell: pwsh
         run: |
-          if ("${{ github.event_name }}" -eq "push") {
-            # 根据版本号最后一位确定是否为预发布版本
-            # 最后一位为0表示正式版本，非0表示预发布版本
-            $version = "${{ steps.get_tag.outputs.version }}"
-            $versionParts = $version.Split('.')
-            if ($versionParts.Length -ge 4) {
-              $build = [int]$versionParts[3]
-              if ($build -eq 0) {
-                echo "is_prerelease=false" >> $env:GITHUB_OUTPUT
-                echo "This is a release"
-              } else {
-                echo "is_prerelease=true" >> $env:GITHUB_OUTPUT
-                echo "This is a pre-release (beta)"
-              }
-            } else {
-              echo "is_prerelease=false" >> $env:GITHUB_OUTPUT
-              echo "This is a release (invalid version format)"
-            }
-          } else {
-            # workflow_dispatch 方式
-            echo "is_prerelease=${{ github.event.inputs.prerelease }}" >> $env:GITHUB_OUTPUT
-          }
-
-      # ========== 使用 git-cliff 生成变更日志 ==========
-      - name: Generate changelog with git-cliff (for pushed tag)
-        if: github.event_name == 'push'
-        id: git_cliff_tag
-        uses: orhun/git-cliff-action@v4
-        with:
-          config: build/cliff.toml # 使用项目build目录的 cliff.toml 配置
-          args: --latest --tag ${{ steps.get_tag.outputs.tag_name }} --output CHANGELOG.md
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Generate changelog with git-cliff (for workflow_dispatch)
-        if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_version == ''
-        id: git_cliff_unreleased
-        uses: orhun/git-cliff-action@v4
-        with:
-          config: build/cliff.toml
-          args: --unreleased --tag ${{ steps.get_tag.outputs.tag_name }} --output CHANGELOG.md
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ./build/validate-release-identity.ps1 `
+            -ExpectedTfm "net10.0-windows10.0.19041.0" `
+            -TagName "${{ steps.get_tag.outputs.tag_name }}" `
+            -ExpectedCommit "${{ github.sha }}"
 
       - name: Read changelog content
         id: read_changelog
+        shell: pwsh
         run: |
-          if (Test-Path -Path CHANGELOG.md) {
-            $changelogContent = Get-Content -Path CHANGELOG.md -Raw
+          $version = "${{ steps.get_tag.outputs.version }}"
+          $manualPath = "docs/release-notes/$version.md"
+          if (Test-Path -LiteralPath $manualPath) {
+            $changelogContent = (Get-Content -LiteralPath $manualPath -Raw).Trim()
           } else {
-            $changelogContent = "Runtime-specific package update."
+            $changelogContent = "Runtime migration maintenance release."
           }
+
           echo "changelog<<EOF" >> $env:GITHUB_OUTPUT
           echo $changelogContent >> $env:GITHUB_OUTPUT
           echo "EOF" >> $env:GITHUB_OUTPUT
 
   build:
     needs: prepare
-    if: success()
     runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          # 不带运行时（框架依赖）：沿用旧文件名，保证自动更新兼容
-          - architecture: x64
-            platform: x64
-            rid: ""
-            mode: fd
-            suffix: -x64
-            self_contained: "false"
-            single_file: "false"
-          - architecture: x86
-            platform: x86
-            rid: ""
-            mode: fd
-            suffix: ""
-            self_contained: "false"
-            single_file: "false"
-          # 带运行时（自包含单文件）
           - architecture: x64
             platform: x64
             rid: win-x64
-            mode: sc
-            suffix: -x64-selfcontained
-            self_contained: "true"
-            single_file: "true"
+            suffix: -x64
           - architecture: x86
             platform: x86
             rid: win-x86
-            mode: sc
-            suffix: -x86-selfcontained
-            self_contained: "true"
-            single_file: "true"
+            suffix: -x86
+          - architecture: arm64
+            platform: ARM64
+            rid: win-arm64
+            suffix: -arm64
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
         with:
           fetch-depth: 1
+          submodules: recursive
+
+      - name: Apply exact release version
+        shell: pwsh
+        run: |
+          $version = "${{ needs.prepare.outputs.version }}"
+          $path = "version.json"
+          $config = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+          $config.version = $version
+          $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $path -Encoding UTF8
+          Write-Host "Applied exact release version $version to version.json"
 
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v3
@@ -269,36 +128,37 @@ jobs:
       - name: Setup dotnet
         uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: "10.0.x"
           cache: true
           cache-dependency-path: "**/packages.lock.json"
 
       - name: Restore Package
         run: dotnet restore "Ink Canvas.sln" --locked-mode
 
+      - name: Restore application for selected architecture
+        run: dotnet restore "Ink Canvas/InkCanvasForClass.csproj" --locked-mode -p:Platform=${{ matrix.platform }} -p:Configuration=Release
+
       - name: Publish app (Release)
         env:
           DLASS_TELEMETRY_TOKEN: ${{ secrets.DLASS_TELEMETRY_TOKEN }}
+        shell: pwsh
         run: |
-          $publishDir = "artifacts/publish/${{ matrix.architecture }}-${{ matrix.mode }}"
+          $publishDir = "artifacts/publish/${{ matrix.architecture }}-fd"
           $publishArgs = @(
             "Ink Canvas/InkCanvasForClass.csproj",
             "--configuration", "Release",
             "--no-restore",
-            "--self-contained", "${{ matrix.self_contained }}",
+            "--self-contained", "false",
             "--output", $publishDir,
+            "--runtime", "${{ matrix.rid }}",
             "-p:Platform=${{ matrix.platform }}",
             "-p:GitFlow=Github Action",
-            "-p:PublishSingleFile=${{ matrix.single_file }}",
+            "-p:PublishSingleFile=false",
             "-p:PublishTrimmed=false",
-            "-p:IncludeNativeLibrariesForSelfExtract=${{ matrix.self_contained }}",
             "-p:UseMultiToolTask=true",
             "-p:EnforceProcessCountAcrossBuilds=true",
             "-p:RunAnalyzers=false"
           )
-          if ("${{ matrix.rid }}" -ne "") {
-            $publishArgs += @("--runtime", "${{ matrix.rid }}")
-          }
           dotnet publish @publishArgs
 
       - name: Install VSTO Runtime
@@ -339,277 +199,144 @@ jobs:
             /p:SignManifests=true `
             /p:ManifestCertificateThumbprint=$env:SIGN_THUMBPRINT `
             /verbosity:minimal -maxcpucount
-          $publishDir = "artifacts/publish/${{ matrix.architecture }}-${{ matrix.mode }}"
+          $publishDir = "artifacts/publish/${{ matrix.architecture }}-fd"
           $pptAgentDir = "$publishDir\ppt-agent"
           New-Item -ItemType Directory -Force -Path $pptAgentDir | Out-Null
           Copy-Item "InkCanvas.PowerPointAddIn\bin\Release\*" $pptAgentDir -Recurse -Force
           Copy-Item "InkCanvas.PPTAgent.Contracts\bin\Release\netstandard2.0\InkCanvas.PPTAgent.Contracts.dll" $pptAgentDir -Force
-          Get-ChildItem $pptAgentDir | Select-Object Name
           if (-not (Test-Path "$pptAgentDir\Microsoft.Office.Tools.Common.v4.0.Utilities.dll")) {
-            Write-Error "缺少 VSTO 依赖 DLL，artifact 不完整"
-            exit 1
+            throw "Missing VSTO dependency DLL"
           }
 
-      - name: Check VSTO DLL exists
-        run: |
-          $dllPath = "InkCanvas.PowerPointAddIn\bin\Release\InkCanvas.PowerPointAddIn.dll"
-          if (Test-Path $dllPath) {
-            Write-Host "VSTO DLL OK"
-          } else {
-            Write-Error "VSTO DLL not found"
-            exit 1
-          }
-
-      - name: Check if exe file is generated
+      - name: Verify application output
         id: check-exe
+        shell: pwsh
         run: |
-          $exePath = "artifacts/publish/${{ matrix.architecture }}-${{ matrix.mode }}/InkCanvasForClass.exe"
-
-          if (Test-Path $exePath) {
-            echo "build_success=true" >> $env:GITHUB_OUTPUT
-          } else {
-            echo "build_success=false" >> $env:GITHUB_OUTPUT
-            exit 1
+          $version = "${{ needs.prepare.outputs.version }}"
+          $publishDir = "artifacts/publish/${{ matrix.architecture }}-fd"
+          $exePath = Join-Path $publishDir "InkCanvasForClass.exe"
+          if (-not (Test-Path -LiteralPath $exePath)) {
+            throw "InkCanvasForClass.exe was not generated"
           }
+          ./build/validate-release-artifacts.ps1 `
+            -ExpectedTfm "net10.0" `
+            -ExpectedRuntimeTarget ".NETCoreApp,Version=v10.0" `
+            -ExpectedVersion $version `
+            -AppDir $publishDir
+          echo "build_success=true" >> $env:GITHUB_OUTPUT
 
       - name: Install Inno Setup Unofficial Language Files
-        if: steps.check-exe.outputs.build_success == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
         run: |
-          # 创建临时目录用于下载文件
-          New-Item -ItemType Directory -Path "temp_lang" -Force
-          # 英国英语：依然在 Unofficial 目录下
-          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Unofficial/EnglishBritish.isl" -OutFile "temp_lang/EnglishBritish.isl"
-          # 简体中文：已经转正，移除了 Unofficial 目录
-          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/ChineseSimplified.isl" -OutFile "temp_lang/ChineseSimplified.isl"
-          # 将文件移动到 Inno Setup 的语言目录
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Path "temp_lang" -Force | Out-Null
+          $headers = @{
+            Authorization = "Bearer $env:GH_TOKEN"
+            Accept = "application/vnd.github+json"
+            "X-GitHub-Api-Version" = "2022-11-28"
+            "User-Agent" = "ICC-CE-Release-Ops"
+          }
+          $files = @(
+            @{
+              ApiPath = "Files/Languages/Unofficial/EnglishBritish.isl"
+              Path = "temp_lang/EnglishBritish.isl"
+            },
+            @{
+              ApiPath = "Files/Languages/ChineseSimplified.isl"
+              Path = "temp_lang/ChineseSimplified.isl"
+            }
+          )
+          foreach ($file in $files) {
+            $uri = "https://api.github.com/repos/jrsoftware/issrc/contents/$($file.ApiPath)?ref=main"
+            $response = $null
+            for ($attempt = 1; $attempt -le 5; $attempt++) {
+              try {
+                $response = Invoke-RestMethod -Headers $headers -Uri $uri
+                break
+              } catch {
+                if ($attempt -eq 5) { throw }
+                Start-Sleep -Seconds (2 * $attempt)
+              }
+            }
+            if (-not $response -or -not $response.content) {
+              throw "GitHub Contents API returned no content for $($file.ApiPath)"
+            }
+            $bytes = [Convert]::FromBase64String(($response.content -replace '\s', ''))
+            [IO.File]::WriteAllBytes((Join-Path (Get-Location) $file.Path), $bytes)
+          }
           Move-Item -Path "temp_lang/EnglishBritish.isl" -Destination "C:/Program Files (x86)/Inno Setup 6/Languages/EnglishBritish.isl" -Force
           Move-Item -Path "temp_lang/ChineseSimplified.isl" -Destination "C:/Program Files (x86)/Inno Setup 6/Languages/ChineseSimplified.isl" -Force
-          # 清理临时目录
           Remove-Item -Path "temp_lang" -Recurse -Force
-          
+
       - name: Create Release Archive
         id: create_archive
-        if: steps.check-exe.outputs.build_success == 'true'
+        shell: pwsh
         run: |
           $version = "${{ needs.prepare.outputs.version }}"
           $suffix = "${{ matrix.suffix }}"
-
           $archiveName = "InkCanvasForClass.CE.$version$suffix$env:PACKAGE_RUNTIME_SUFFIX.zip"
 
-          # 创建发布目录
-          New-Item -ItemType Directory -Path "release" -Force
-
-          # 复制发布文件（使用架构 + 运行时模式特定的发布路径）
-          Copy-Item "artifacts\publish\${{ matrix.architecture }}-${{ matrix.mode }}\*" "release/" -Recurse -Force
-
-          # 创建压缩包
+          if (Test-Path -LiteralPath "release") {
+            Remove-Item -LiteralPath "release" -Recurse -Force
+          }
+          New-Item -ItemType Directory -Path "release" -Force | Out-Null
+          Copy-Item "artifacts\publish\${{ matrix.architecture }}-fd\*" "release/" -Recurse -Force
           Compress-Archive -Path "release/*" -DestinationPath $archiveName -Force
 
           echo "archive_name=$archiveName" >> $env:GITHUB_OUTPUT
 
       - name: Prepare Inno Setup script
-        if: steps.check-exe.outputs.build_success == 'true'
+        shell: pwsh
         run: |
           $version = "${{ needs.prepare.outputs.version }}"
-
-          # 更新 ISS 文件中的版本信息
           $issPath = "build/InkCanvasForClass CE.iss"
-          $issContent = Get-Content -Path $issPath -Raw
+          $issContent = Get-Content -LiteralPath $issPath -Raw
 
-          # 替换版本信息
           $issContent = $issContent -replace '#define MyAppVersion ".*"', "#define MyAppVersion `"$version`""
-          # 安装器内置的运行时下载任务需要与当前产物架构一致
           $issContent = $issContent -replace '#define MyAppRuntimeArch ".*"', "#define MyAppRuntimeArch `"${{ matrix.architecture }}`""
-
-          # 替换源文件路径为相对路径（考虑到ISS文件在build目录下，需要返回上级目录）
           $issContent = $issContent -replace 'Source: "release\\\*";', 'Source: "../release/*";'
           $issContent = $issContent -replace 'Source: ".*\\{#MyAppExeName}";', 'Source: "../release/{#MyAppExeName}";'
           $issContent = $issContent -replace 'Source: ".*\\InkCanvasForClass.exe.config";', 'Source: "../release/InkCanvasForClass.exe.config";'
-
-          # 更新输出目录为当前目录
           $issContent = $issContent -replace 'OutputDir=.*', 'OutputDir=.'
-
-          # 更新默认安装目录
           $issContent = $issContent -replace 'DefaultDirName=.*', 'DefaultDirName={autopf}/{#MyAppName}'
-
-          # 更新许可证文件路径为相对路径（考虑到ISS文件在build目录下，需要返回上级目录）
           $issContent = $issContent -replace 'LicenseFile=.*', 'LicenseFile=../LICENSE'
+          $issContent | Set-Content -LiteralPath $issPath -Encoding UTF8
 
-          # 保存修改后的 ISS 文件
-          $issContent | Set-Content -Path $issPath -Encoding UTF8
-
-      - name: Build MSI installer with Inno Setup
-        if: steps.check-exe.outputs.build_success == 'true'
+      - name: Build installer with Inno Setup
         uses: Minionguyjpro/Inno-Setup-Action@v1.2.8
         with:
           path: build/InkCanvasForClass CE.iss
           options: /O.
 
       - name: Rename installer file
-        if: steps.check-exe.outputs.build_success == 'true'
+        shell: pwsh
         run: |
           $version = "${{ needs.prepare.outputs.version }}"
           $suffix = "${{ matrix.suffix }}"
-
           $setupFile = "InkCanvasForClass CE Setup.exe"
           $newSetupName = "InkCanvasForClass.CE.$version$suffix$env:PACKAGE_RUNTIME_SUFFIX.Setup.exe"
-
-          if (Test-Path $setupFile) {
-            Rename-Item -Path $setupFile -NewName $newSetupName
-          } else {
-            Write-Error "Setup file not found: $setupFile"
+          if (-not (Test-Path -LiteralPath $setupFile)) {
+            throw "Setup file was not generated"
           }
-
-      - name: Calculate archive size
-        id: calculate_size
-        if: steps.check-exe.outputs.build_success == 'true'
-        run: |
-          $version = "${{ needs.prepare.outputs.version }}"
-          $suffix = "${{ matrix.suffix }}"
-
-          $archiveName = "InkCanvasForClass.CE.$version$suffix$env:PACKAGE_RUNTIME_SUFFIX.zip"
-
-          # 获取文件大小（字节）
-          $fileSize = (Get-Item $archiveName).Length
-
-          echo "zip_size=$fileSize" >> $env:GITHUB_OUTPUT
-
-      - name: Calculate installer size
-        id: calculate_installer_size
-        if: steps.check-exe.outputs.build_success == 'true'
-        run: |
-          $version = "${{ needs.prepare.outputs.version }}"
-          $suffix = "${{ matrix.suffix }}"
-
-          $installerName = "InkCanvasForClass.CE.$version$suffix$env:PACKAGE_RUNTIME_SUFFIX.Setup.exe"
-
-          if (Test-Path $installerName) {
-            # 获取文件大小（字节）
-            $fileSize = (Get-Item $installerName).Length
-            
-            echo "installer_size=$fileSize" >> $env:GITHUB_OUTPUT
-          } else {
-            Write-Error "Installer file not found: $installerName"
-          }
+          Rename-Item -LiteralPath $setupFile -NewName $newSetupName
 
       - name: Upload Build Artifacts
-        if: steps.check-exe.outputs.build_success == 'true'
-        run: |
-          $version = "${{ needs.prepare.outputs.version }}"
-          $suffix = "${{ matrix.suffix }}"
-
-          $zipFile = "InkCanvasForClass.CE.$version$suffix$env:PACKAGE_RUNTIME_SUFFIX.zip"
-          $setupFile = "InkCanvasForClass.CE.$version$suffix$env:PACKAGE_RUNTIME_SUFFIX.Setup.exe"
-
-          echo "zip_file=$zipFile" >> $env:GITHUB_OUTPUT
-          echo "setup_file=$setupFile" >> $env:GITHUB_OUTPUT
-        id: get_file_names
-
-      - name: Upload Build Artifacts
-        if: steps.check-exe.outputs.build_success == 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: build-files-${{ needs.prepare.outputs.version }}-${{ matrix.architecture }}-${{ matrix.mode }}
+          name: build-files-${{ needs.prepare.outputs.version }}-${{ matrix.architecture }}-fd
           path: |
-            ${{ steps.get_file_names.outputs.zip_file }}
-            ${{ steps.get_file_names.outputs.setup_file }}
-
-      - name: Create Build Summary
-        if: always()
-        shell: bash
-        run: |
-          {
-            echo "# Release Build Summary"
-            echo ""
-
-            if [ "${{ steps.check-exe.outputs.build_success }}" = "true" ]; then
-              echo "## ✅ Release Build Successful"
-              echo ""
-              echo "**Version:** ${{ needs.prepare.outputs.version }}"
-              echo "**Tag:** \`${{ needs.prepare.outputs.tag_name }}\`"
-              echo "**Release Type:** ${{ needs.prepare.outputs.is_prerelease == 'true' && 'Pre-release' || 'Release' }}"
-              echo "**Architecture:** ${{ matrix.architecture }} (${{ matrix.mode }})"
-              echo "**Commit:** \`${{ github.sha }}\`"
-              echo "**Run:** #${{ github.run_number }}"
-              echo ""
-              
-              if [ -n "${{ steps.calculate_size.outputs.zip_size }}" ]; then
-                echo "**Archive Size:** ${{ steps.calculate_size.outputs.zip_size }} bytes"
-              fi
-              
-              if [ -n "${{ steps.calculate_installer_size.outputs.installer_size }}" ]; then
-                echo "**Installer Size:** ${{ steps.calculate_installer_size.outputs.installer_size }} bytes"
-              fi
-              
-            else
-              echo "## ❌ Release Build Failed"
-              echo ""
-              echo "**Version:** ${{ needs.prepare.outputs.version }}"
-              echo "**Tag:** \`${{ needs.prepare.outputs.tag_name }}\`"
-              echo "**Architecture:** ${{ matrix.architecture }} (${{ matrix.mode }})"
-              echo "**Event:** ${{ github.event_name }} (${{ github.event.action || 'N/A' }})"
-              echo "**Commit:** \`${{ github.sha }}\`"
-              echo "**Run:** #${{ github.run_number }}"
-              echo ""
-              echo "Check build logs for details."
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  sign:
-    needs: [prepare, build]
-    if: success()
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      id-token: write
-    steps:
-      - name: Download Build Artifacts
-        uses: actions/download-artifact@v8
-        with:
-          pattern: build-files-${{ needs.prepare.outputs.version }}-*
-          merge-multiple: false
-
-      - name: Setup Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.14"
-
-      - name: Sign release artifacts with sigstore-python
-        uses: sigstore/gh-action-sigstore-python@v3.3.0
-        with:
-          inputs: |
-            build-files-${{ needs.prepare.outputs.version }}-x64-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x64-net10.zip
-            build-files-${{ needs.prepare.outputs.version }}-x64-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x64-net10.Setup.exe
-            build-files-${{ needs.prepare.outputs.version }}-x86-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-net10.zip
-            build-files-${{ needs.prepare.outputs.version }}-x86-fd/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-net10.Setup.exe
-            build-files-${{ needs.prepare.outputs.version }}-x64-sc/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x64-selfcontained-net10.zip
-            build-files-${{ needs.prepare.outputs.version }}-x64-sc/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x64-selfcontained-net10.Setup.exe
-            build-files-${{ needs.prepare.outputs.version }}-x86-sc/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x86-selfcontained-net10.zip
-            build-files-${{ needs.prepare.outputs.version }}-x86-sc/InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}-x86-selfcontained-net10.Setup.exe
-          release-signing-artifacts: true
-          upload-signing-artifacts: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Upload Signed Artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: signed-files-${{ needs.prepare.outputs.version }}
-          path: |
-            build-files-${{ needs.prepare.outputs.version }}-x64-fd/*.sigstore.json
-            build-files-${{ needs.prepare.outputs.version }}-x86-fd/*.sigstore.json
-            build-files-${{ needs.prepare.outputs.version }}-x64-sc/*.sigstore.json
-            build-files-${{ needs.prepare.outputs.version }}-x86-sc/*.sigstore.json
+            InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}${{ matrix.suffix }}-net10.zip
+            InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}${{ matrix.suffix }}-net10.Setup.exe
+          if-no-files-found: error
+          retention-days: 14
 
   release:
-    needs: [prepare, build, sign]
-    if: success()
+    needs: [prepare, build]
     runs-on: ubuntu-slim
     permissions:
       contents: write
-    outputs:
-      enhanced_changelog: ${{steps.enhanced_changelog.outputs.enhanced_changelog}}
-
     steps:
       - name: Download Build Artifacts
         uses: actions/download-artifact@v8
@@ -617,235 +344,177 @@ jobs:
           pattern: build-files-${{ needs.prepare.outputs.version }}-*
           merge-multiple: true
 
-      - name: Download Signed Artifacts (if exists)
-        uses: actions/download-artifact@v8
-        with:
-          name: signed-files-${{ needs.prepare.outputs.version }}
-        continue-on-error: true
-
-      - name: Create enhanced changelog with file table
-        id: enhanced_changelog
-        run: |
-          version='${{ needs.prepare.outputs.version }}'
-
-          # 读取git-cliff生成的changelog内容
-          originalChangelog='${{ needs.prepare.outputs.changelog }}'
-
-          # 检查是否为预发布版本，如果是则添加警告提示
-          if [ '${{ needs.prepare.outputs.is_prerelease }}' = "true" ]; then
-            warningText=$'\n> [!CAUTION]\n'
-            warningText+=$'> **注意：此版本为预览或测试版**\n'
-            warningText+=$'> \n'
-            warningText+=$'> 请注意，这是一个预览/测试版本，使用时可能出现BUG，常规用户建议使用预览版或正式版\n\n'
-            originalChangelog="${warningText}${originalChangelog}"
-          fi
-
-          # 在 Release 正文最上方标注构建所用的 .NET 版本
-          dotnetNote=$'> **此版本基于 .NET 10 构建**\n\n'
-          originalChangelog="${dotnetNote}${originalChangelog}"
-
-          # 安装包说明
-          packageGuide=$'\n## 安装包说明\n'
-          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x64-net10.zip` / `InkCanvasForClass.CE.'"$version"'-x64-net10.Setup.exe`：x64，**不带运行时**（需安装 .NET 10 Desktop Runtime）\n'
-          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x64-selfcontained-net10.zip` / `InkCanvasForClass.CE.'"$version"'-x64-selfcontained-net10.Setup.exe`：x64，**带运行时**，解压即用\n'
-          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-net10.zip` / `InkCanvasForClass.CE.'"$version"'-net10.Setup.exe`：x86，**不带运行时**（需安装 .NET 10 Desktop Runtime）\n'
-          packageGuide+=$'- `InkCanvasForClass.CE.'"$version"'-x86-selfcontained-net10.zip` / `InkCanvasForClass.CE.'"$version"'-x86-selfcontained-net10.Setup.exe`：x86，**带运行时**，解压即用\n'
-
-          # 构建文件信息表格
-          fileTable=$'\n## 文件信息 (File Information)\n'
-          fileTable+=$'| 文件名 | 大小 |\n'
-          fileTable+=$'|--------|------|\n'
-
-          for f in InkCanvasForClass.CE."$version"*.zip InkCanvasForClass.CE."$version"*.Setup.exe; do
-            [ -f "$f" ] || continue
-            fileSize=$(wc -c < "$f")
-            fileTable+=$'| '"$(basename "$f")"$' | '"$fileSize"$' bytes |\n'
-          done
-
-          for f in build-files-"$version"-*/*.sigstore.json; do
-            [ -f "$f" ] || continue
-            fileSize=$(wc -c < "$f")
-            fileTable+=$'| '"$(basename "$f")"$' | '"$fileSize"$' bytes |\n'
-          done
-
-          fileTable+=$'\n*文件大小信息由GitHub Actions自动生成*\n'
-
-          # 将表格附加到原始changelog
-          enhancedChangelog="${originalChangelog}${packageGuide}${fileTable}"
-
-          # 输出增强版changelog内容
-          {
-            echo "enhanced_changelog<<EOF"
-            echo "$enhancedChangelog"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
-
-          echo "Enhanced changelog created with file information table"
-
-      - name: Display Release Info
-        run: |
-          echo "=== Creating Release ==="
-          echo "Version: ${{ needs.prepare.outputs.version }}"
-          echo "Tag: ${{ needs.prepare.outputs.tag_name }}"
-          echo "Pre-release: ${{ needs.prepare.outputs.is_prerelease }}"
-
-      - name: Create GitHub Release
-        if: github.event_name != 'workflow_dispatch' || github.event.inputs.release_version == ''
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ needs.prepare.outputs.tag_name }}
-          name: ICC CE ${{ needs.prepare.outputs.version }} (.NET 10)
-          body: |
-            ${{ steps.enhanced_changelog.outputs.enhanced_changelog }}
-          draft: ${{ github.event.inputs.draft || false }}
-          prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
-          files: |
-            InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}*-net10.zip
-            InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}*-net10.Setup.exe
-            build-files-${{ needs.prepare.outputs.version }}-*/*.sigstore.json
-          fail_on_unmatched_files: false
+      - name: Create legacy net10 compatibility aliases
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          cp "InkCanvasForClass.CE.${VERSION}-x64-net10.zip" "InkCanvasForClass.CE.${VERSION}-x64.zip"
+          cp "InkCanvasForClass.CE.${VERSION}-x86-net10.zip" "InkCanvasForClass.CE.${VERSION}.zip"
 
-      - name: Upload artifacts to existing GitHub Release
-        if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_version != ''
+      - name: Prepare release body
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          CHANGELOG: ${{ needs.prepare.outputs.changelog }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "<!-- icc-update-channel: stable -->"
+            echo "<!-- icc-release-scope: net10-only -->"
+            echo "<!-- icc-source-repository: ${GITHUB_REPOSITORY} -->"
+            echo "<!-- icc-source-commit: ${GITHUB_SHA} -->"
+            echo ""
+            printf '%s\n' "$CHANGELOG"
+          } > release-body.md
+
+      - name: Publish community migration release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_REPOSITORY: ${{ env.TARGET_REPOSITORY }}
+          TAG: ${{ needs.prepare.outputs.tag_name }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          IS_DRAFT: ${{ github.event.inputs.draft || false }}
+        shell: bash
         run: |
-          TAG='${{ needs.prepare.outputs.tag_name }}'
-          gh release upload "$TAG" \
-            InkCanvasForClass.CE."${TAG}"*-net10.zip \
-            InkCanvasForClass.CE."${TAG}"*-net10.Setup.exe \
-            build-files-"${TAG}"-*/*.sigstore.json \
-            --repo InkCanvasForClass/community \
-            --clobber
+          set -euo pipefail
+          assets=(
+            "InkCanvasForClass.CE.${VERSION}-x64-net10.zip"
+            "InkCanvasForClass.CE.${VERSION}-x64-net10.Setup.exe"
+            "InkCanvasForClass.CE.${VERSION}-x86-net10.zip"
+            "InkCanvasForClass.CE.${VERSION}-x86-net10.Setup.exe"
+            "InkCanvasForClass.CE.${VERSION}-arm64-net10.zip"
+            "InkCanvasForClass.CE.${VERSION}-arm64-net10.Setup.exe"
+            "InkCanvasForClass.CE.${VERSION}-x64.zip"
+            "InkCanvasForClass.CE.${VERSION}.zip"
+          )
+          for asset in "${assets[@]}"; do
+            test -f "$asset" || { echo "::error::Missing release asset: $asset"; exit 1; }
+          done
+
+          title="ICC CE ${VERSION} (.NET 10)"
+          if gh release view "$TAG" --repo "$TARGET_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${assets[@]}" --repo "$TARGET_REPOSITORY" --clobber
+            edit_args=(
+              --repo "$TARGET_REPOSITORY"
+              --title "$title"
+              --notes-file release-body.md
+              --prerelease=false
+            )
+            if [ "$IS_DRAFT" != "true" ]; then
+              edit_args+=(--draft=false)
+            fi
+            gh release edit "$TAG" \
+              "${edit_args[@]}"
+          else
+            create_args=()
+            if [ "$IS_DRAFT" = "true" ]; then
+              create_args+=(--draft)
+            fi
+            gh release create "$TAG" "${assets[@]}" \
+              --repo "$TARGET_REPOSITORY" \
+              --title "$title" \
+              --notes-file release-body.md \
+              --prerelease=false \
+              "${create_args[@]}"
+          fi
 
   post_release:
     needs: [prepare, release]
-    # Exact-version bridge builds append their runtime assets to the draft release.
-    # The net6 release run finalizes the combined release and updates pointers.
-    if: success() && github.event.inputs.draft != 'true' && (github.event_name != 'workflow_dispatch' || github.event.inputs.release_version == '')
+    if: github.event.inputs.draft != 'true'
     runs-on: ubuntu-slim
     permissions:
       id-token: write
       contents: write
     steps:
-      - name: Download Build Artifacts
-        uses: actions/download-artifact@v8
-        with:
-          pattern: build-files-${{ needs.prepare.outputs.version }}-*
-          merge-multiple: true
-
       - name: Get beta token
         uses: octo-sts/action@main
+        continue-on-error: true
         id: octo-sts-beta
         with:
           scope: InkCanvasForClass/community-beta
           identity: repo-sync
 
-      - name: Get download token
-        uses: octo-sts/action@main
-        id: octo-sts-downloads
-        with:
-          scope: InkCanvasForClass/downloads
-          identity: repo-sync
-
-      - name: Sync downloads repos(Universal)
+      - name: Update community net10 migration pointer
         env:
-          GITHUB_TOKEN: ${{ steps.octo-sts-downloads.outputs.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NEW_VERSION: ${{ needs.prepare.outputs.version }}
+        shell: bash
         run: |
-          set -e
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
-
-          REPO_DIR=$(mktemp -d)
-          git clone --depth 1 --filter=blob:none --branch main https://x-access-token:${{ steps.octo-sts-downloads.outputs.token }}@github.com/InkCanvasForClass/downloads.git "$REPO_DIR"
-
-          cd "$REPO_DIR"
-          IS_PRERELEASE="${{ needs.prepare.outputs.is_prerelease }}"
-          VERSION="${{ needs.prepare.outputs.version }}"
-          ZIP_FILES="InkCanvasForClass.CE.$VERSION-x64-net10.zip InkCanvasForClass.CE.$VERSION-net10.zip InkCanvasForClass.CE.$VERSION-x64-selfcontained-net10.zip InkCanvasForClass.CE.$VERSION-x86-selfcontained-net10.zip"
-
-          if [ "$IS_PRERELEASE" == "true" ]; then
-            mkdir -p Beta
-            for f in $ZIP_FILES; do
-              if [ -f "$GITHUB_WORKSPACE/$f" ]; then
-                cp "$GITHUB_WORKSPACE/$f" Beta/
-                git add "Beta/$f"
-              fi
-            done
-            git commit -m "Add $VERSION PreRelease"
-          else
-            mkdir -p Release Beta
-            for f in $ZIP_FILES; do
-              if [ -f "$GITHUB_WORKSPACE/$f" ]; then
-                cp "$GITHUB_WORKSPACE/$f" Release/
-                cp "$GITHUB_WORKSPACE/$f" Beta/
-                git add "Release/$f" "Beta/$f"
-              fi
-            done
-            git commit -m "Add $VERSION Release"
+          set -euo pipefail
+          existing=$(gh api "/repos/${GITHUB_REPOSITORY}/contents/AutomaticUpdateVersionControl.txt?ref=net10" 2>/dev/null || true)
+          sha=$(jq -r '.sha // empty' <<< "$existing" 2>/dev/null || true)
+          current=$( { jq -r '.content // empty' <<< "$existing" 2>/dev/null || true; } | tr -d '\n' | base64 -d 2>/dev/null | tr -d '[:space:]' || true)
+          if [ -n "$current" ] && [ "$(printf '%s\n%s\n' "$current" "$NEW_VERSION" | sort -V | tail -n 1)" = "$current" ] && [ "$current" != "$NEW_VERSION" ]; then
+            echo "Skip downgrading community/net10 ($current -> $NEW_VERSION)"
+            exit 0
           fi
-          git push origin main
-
-      - name: Update AutomaticUpdateVersionControl in beta repo
-        env:
-          GITHUB_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
-        run: |
-          CONTENT=$(echo -n "${{ needs.prepare.outputs.version }}" | base64 -w0)
-
-          SHA=$(gh api "/repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt?ref=main" --jq '.sha' 2>/dev/null || echo "")
-
+          content=$(printf '%s' "$NEW_VERSION" | base64 -w0)
           gh api \
             --method PUT \
-            /repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt \
+            "/repos/${GITHUB_REPOSITORY}/contents/AutomaticUpdateVersionControl.txt" \
             -f message="Update AutomaticUpdateVersionControl.txt" \
-            -f content="$CONTENT" \
-            -f branch="main" \
-            ${SHA:+-f sha="$SHA"}
+            -f content="$content" \
+            -f branch="net10" \
+            ${sha:+-f sha="$sha"}
 
-      - name: Create GitHub Release on beta repo
-        if: github.event_name != 'workflow_dispatch' || github.event.inputs.release_version == ''
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ needs.prepare.outputs.tag_name }}
-          name: ICC CE ${{ needs.prepare.outputs.version }} (.NET 10)
-          body: |
-            ${{ needs.release.outputs.enhanced_changelog }}
-          draft: false
-          prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
-          files: |
-            InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}*-net10.zip
-          fail_on_unmatched_files: false
-          repository: "InkCanvasForClass/community-beta"
-          token: ${{ steps.octo-sts-beta.outputs.token }}
-        env:
-          GITHUB_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
-
-      - name: Upload artifacts to existing GitHub Release on beta repo
-        if: github.event_name == 'workflow_dispatch' && github.event.inputs.release_version != ''
+      - name: Update beta main migration pointer
+        if: steps.octo-sts-beta.outputs.token != ''
         env:
           GH_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
+          NEW_VERSION: ${{ needs.prepare.outputs.version }}
+        shell: bash
         run: |
-          TAG='${{ needs.prepare.outputs.tag_name }}'
-          gh release upload "$TAG" \
-            InkCanvasForClass.CE."${TAG}"*-net10.zip \
-            --repo InkCanvasForClass/community-beta \
-            --clobber
-
-      - name: Update community repo AutomaticUpdateVersionControl
-        if: ${{needs.prepare.outputs.is_prerelease == 'false'}}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          CONTENT=$(echo -n "${{ needs.prepare.outputs.version }}" | base64 -w0)
-
-          SHA=$(gh api "/repos/InkCanvasForClass/community/contents/AutomaticUpdateVersionControl.txt?ref=net10" --jq '.sha' 2>/dev/null || echo "")
-
+          set -euo pipefail
+          existing=$(gh api "/repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt?ref=main" 2>/dev/null || true)
+          sha=$(jq -r '.sha // empty' <<< "$existing" 2>/dev/null || true)
+          content=$(printf '%s' "$NEW_VERSION" | base64 -w0)
           gh api \
             --method PUT \
-            /repos/InkCanvasForClass/community/contents/AutomaticUpdateVersionControl.txt \
+            "/repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt" \
             -f message="Update AutomaticUpdateVersionControl.txt" \
-            -f content="$CONTENT" \
-            -f branch="net10" \
-            ${SHA:+-f sha="$SHA"}
+            -f content="$content" \
+            -f branch="main" \
+            ${sha:+-f sha="$sha"}
+
+      - name: Mirror release to community-beta
+        if: steps.octo-sts-beta.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
+          COMMUNITY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag_name }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sync_dir=$(mktemp -d)
+          GH_TOKEN="$COMMUNITY_TOKEN" gh release download "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "InkCanvasForClass.CE.${VERSION}*" \
+            --dir "$sync_dir" \
+            --clobber
+          GH_TOKEN="$COMMUNITY_TOKEN" gh release view "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --json body --jq '.body' > "$sync_dir/release-body.md"
+          if gh release view "$TAG" --repo InkCanvasForClass/community-beta >/dev/null 2>&1; then
+            existing=$(gh release view "$TAG" --repo InkCanvasForClass/community-beta --json assets --jq '.assets[] | [.id, .name] | @tsv')
+            while IFS=$'\t' read -r asset_id asset_name; do
+              [ -n "$asset_id" ] || continue
+              if [ ! -f "$sync_dir/$asset_name" ]; then
+                gh api --method DELETE "/repos/InkCanvasForClass/community-beta/releases/assets/${asset_id}" >/dev/null
+              fi
+            done <<< "$existing"
+            gh release upload "$TAG" "$sync_dir"/InkCanvasForClass.CE."${VERSION}"* \
+              --repo InkCanvasForClass/community-beta --clobber
+            gh release edit "$TAG" \
+              --repo InkCanvasForClass/community-beta \
+              --title "ICC CE ${VERSION} (.NET 10)" \
+              --notes-file "$sync_dir/release-body.md" \
+              --prerelease=false
+          else
+            gh release create "$TAG" "$sync_dir"/InkCanvasForClass.CE."${VERSION}"* \
+              --repo InkCanvasForClass/community-beta \
+              --title "ICC CE ${VERSION} (.NET 10)" \
+              --notes-file "$sync_dir/release-body.md"
+          fi

@@ -101,10 +101,10 @@ namespace Ink_Canvas.Helpers
         {
             if (TryGetUpdateRepositoryOverride(out string repository))
                 return repository;
-            if (GetUpdateBranch() == "net10")
-                return "InkCanvasForClass/community-update";
             if (channel == UpdateChannel.Release)
                 return "InkCanvasForClass/community";
+            if (GetUpdateBranch() == "net10")
+                return "InkCanvasForClass/community-update";
             return "InkCanvasForClass/community-beta";
         }
 
@@ -248,7 +248,7 @@ namespace Ink_Canvas.Helpers
 #endif
         }
 
-        private static bool IsRunningNet10Build()
+        internal static bool IsRunningNet10Build()
         {
 #if NET10_0_OR_GREATER
             return true;
@@ -276,7 +276,7 @@ namespace Ink_Canvas.Helpers
         private static string GetChannelUpdateBranch(UpdateChannel channel)
         {
             if (channel == UpdateChannel.Release)
-                return GetUpdateBranch() == "net10" ? "stable" : "net6";
+                return GetUpdateBranch();
             if (IsNet6UpdateBranchSelected())
                 return "net6";
             return channel == UpdateChannel.Beta ? "beta" : "preview";

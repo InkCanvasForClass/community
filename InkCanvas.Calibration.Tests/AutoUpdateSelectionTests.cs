@@ -14,6 +14,8 @@ namespace InkCanvas.Calibration.Tests
             var previousSettings = SettingsManager.Settings;
             try
             {
+                AssertEqual(true, AutoUpdateHelper.IsRunningNet10Build(),
+                    "net10 migration build identity must come from the compiled target");
                 Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X64, UpdatePackageRuntime.FrameworkDependent);
                 AssertEqual("InkCanvasForClass.CE.1.8.1.5-x64-net10.zip",
                     AutoUpdateHelper.GetUpdateZipFileName("v1.8.1.5"), "net10 x64 framework-dependent file name");
@@ -68,6 +70,12 @@ namespace InkCanvas.Calibration.Tests
                     AutoUpdateHelper.PickBrowserDownloadUrlFromRelease(fallback),
                     "net10 ignores legacy runtime selection in favor of marked packages");
 
+                var strictMigration = CreateRelease("1.8.1.7", "ICC CE 1.8.1.7 (.NET 10)",
+                    "1.8.1.7-x64-net10.zip");
+                AssertEqual("https://example.test/InkCanvasForClass.CE.1.8.1.7-x64-net10.zip",
+                    AutoUpdateHelper.PickBrowserDownloadUrlFromRelease(strictMigration),
+                    "1.8.1.7 migration release selects its strict net10 package");
+
                 AssertEqual(false, AutoUpdateHelper.IsUpdatePayloadCompatibleWithSelectedBranch(
                     "https://example.test/InkCanvasForClass.CE.1.8.1.4-x64.zip",
                     "ICC CE 1.8.1.4 (.NET 6)", "This build targets .NET 6"),
@@ -96,6 +104,9 @@ namespace InkCanvas.Calibration.Tests
 
         private static void ReleaseChannelMigrationTests()
         {
+            AssertEqual(0,
+                AutoUpdateHelper.CompareReleaseVersions(AutoUpdateHelper.GetCurrentReleaseVersion(), "1.8.1.7"),
+                "1.8.1.7 must identify itself as the current migration release");
             Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X64, UpdatePackageRuntime.FrameworkDependent);
 
             AssertEqual(true,
@@ -135,6 +146,27 @@ namespace InkCanvas.Calibration.Tests
                 AutoUpdateHelper.PickBrowserDownloadUrlFromRelease(previewRelease),
                 "preview release should select the net10 package");
 
+            var futurePreview = CreateRelease(
+                "1.8.1.8-preview1",
+                "ICC CE 1.8.1.8-preview1 (Preview / .NET 10)",
+                "1.8.1.8-preview1-x64-net10.zip");
+            futurePreview["draft"] = false;
+            futurePreview["prerelease"] = true;
+            futurePreview["body"] = "<!-- icc-update-channel: preview -->\nFuture preview notes";
+            AssertEqual(true,
+                AutoUpdateHelper.IsGithubReleaseEligibleForCurrentChannel(futurePreview, UpdateChannel.Preview),
+                "1.8.1.7 Preview must accept the marked 1.8.1.8-preview1 release");
+            AssertEqual(false,
+                AutoUpdateHelper.IsGithubReleaseEligibleForCurrentChannel(futurePreview, UpdateChannel.Release),
+                "1.8.1.8-preview1 must not enter stable");
+            AssertEqual(true,
+                AutoUpdateHelper.CompareReleaseVersions("1.8.1.8-preview1", "1.8.1.7") > 0,
+                "1.8.1.8-preview1 must rank above 1.8.1.7");
+            AssertEqual(
+                "https://example.test/InkCanvasForClass.CE.1.8.1.8-preview1-x64-net10.zip",
+                AutoUpdateHelper.PickBrowserDownloadUrlFromRelease(futurePreview),
+                "1.8.1.7 Preview must select the strict net10 package for 1.8.1.8-preview1");
+
             var hiddenStableRelease = CreateRelease(
                 "1.8.1.8",
                 "ICC CE 1.8.1.8 (.NET 10)",
@@ -163,9 +195,9 @@ namespace InkCanvas.Calibration.Tests
                 AutoUpdateHelper.IsGithubReleaseEligibleForCurrentChannel(betaRelease, UpdateChannel.Preview),
                 "preview channel must reject a beta release");
 
-            AssertEqual("InkCanvasForClass/community-update",
+            AssertEqual("InkCanvasForClass/community",
                 AutoUpdateHelper.GetGithubReleaseRepository(UpdateChannel.Release),
-                "net10 stable uses community-update");
+                "net10 stable migration reads community");
             AssertEqual("InkCanvasForClass/community-update",
                 AutoUpdateHelper.GetGithubReleaseRepository(UpdateChannel.Beta),
                 "net10 beta uses community-update");
@@ -177,7 +209,7 @@ namespace InkCanvas.Calibration.Tests
             Check(AutoUpdateHelper.GetChannelLineGroupsForCurrentBranch(UpdateChannel.Beta)[0].VersionUrl.Contains(
                 "/community-update/raw/refs/heads/beta/"), "net10 beta pointer branch");
             Check(AutoUpdateHelper.GetChannelLineGroupsForCurrentBranch(UpdateChannel.Release)[0].VersionUrl.Contains(
-                "/community-update/raw/refs/heads/stable/"), "net10 stable pointer branch");
+                "/community/raw/refs/heads/net10/"), "net10 stable pointer branch");
 
             Select(UpdatePackageDotNetVersion.Net6, UpdatePackageArchitecture.X64, UpdatePackageRuntime.FrameworkDependent);
             AssertEqual("InkCanvasForClass/community-beta",

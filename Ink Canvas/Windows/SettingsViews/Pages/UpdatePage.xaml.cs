@@ -62,7 +62,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             string arch = Environment.Is64BitProcess
                 ? UpdateStrings.Update_PackageArch_X64
                 : UpdateStrings.Update_PackageArch_X86;
-            string dotnet = Environment.Version.Major >= 10
+            string dotnet = AutoUpdateHelper.IsRunningNet10Build()
                 ? UpdateStrings.Update_PackageDotNet_Net10
                 : UpdateStrings.Update_PackageDotNet_Net6;
 #if SELF_CONTAINED_BUILD
@@ -592,7 +592,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     {
                         var releases = await apiTask;
                         var latest = releases?
-                            .OrderByDescending(r => ParseVersionForSort(r.version))
+                            .OrderByDescending(
+                                r => r.version,
+                                Comparer<string>.Create(AutoUpdateHelper.CompareReleaseVersions))
                             .Select(r => Tuple.Create(r.version, r.downloadUrl, r.releaseNotes))
                             .FirstOrDefault();
                         if (latest != null && !string.IsNullOrWhiteSpace(latest.Item3))
@@ -652,14 +654,14 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     {
                         var releases = await AutoUpdateHelper.GetAllGithubReleases(SettingsManager.Settings.Startup.UpdateChannel);
                         var latest = releases?
-                            .OrderByDescending(r => ParseVersionForSort(r.version))
+                            .OrderByDescending(
+                                r => r.version,
+                                Comparer<string>.Create(AutoUpdateHelper.CompareReleaseVersions))
                             .Select(r => Tuple.Create(r.version, r.downloadUrl, r.releaseNotes))
                             .FirstOrDefault();
                         if (latest != null && !string.IsNullOrEmpty(latest.Item1))
                         {
-                            var localVersion = new Version(GetCurrentVersion());
-                            var remote = ParseVersionForSort(latest.Item1);
-                            if (remote > localVersion)
+                            if (AutoUpdateHelper.CompareReleaseVersions(latest.Item1, GetCurrentVersion()) > 0)
                             {
                                 remoteVersion = latest.Item1.TrimStart('v', 'V');
                                 apiReleaseNotes = latest.Item3;
@@ -890,7 +892,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 var releases = await AutoUpdateHelper.GetAllGithubReleases(SettingsManager.Settings.Startup.UpdateChannel);
                 _versionList = releases
                     .Select(r => new VersionItem { Version = r.version, DownloadUrl = r.downloadUrl, ReleaseNotes = r.releaseNotes })
-                    .OrderByDescending(v => ParseVersionForSort(v.Version))
+                    .OrderByDescending(
+                        v => v.Version,
+                        Comparer<string>.Create(AutoUpdateHelper.CompareReleaseVersions))
                     .ToList();
                 VersionComboBox.ItemsSource = _versionList;
 
@@ -908,12 +912,6 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             {
                 ReleaseNotesViewer.Markdown = string.Format(UpdateStrings.History_LoadFailed, ex.Message);
             }
-        }
-
-        private static Version ParseVersionForSort(string version)
-        {
-            var v = (version ?? "").TrimStart('v', 'V');
-            return Version.TryParse(v, out var result) ? result : new Version(0, 0, 0, 0);
         }
 
         private void VersionComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
