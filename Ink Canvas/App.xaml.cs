@@ -2001,11 +2001,14 @@ namespace Ink_Canvas
 
                     // 主窗口在 Window_Loaded 阶段已先构建浮动栏；插件随后才在延迟任务中注册组件。
                     // 插件加载完成后必须重建一次，确保启动时立即显示插件工具栏项。
+                    // Let input, layout, and the first visible frame settle before rebuilding
+                    // the toolbar. Plugin registrations are already complete, so the rebuild can
+                    // run at Background priority without delaying the initial window interaction.
                     await Dispatcher.InvokeAsync(() =>
                     {
-                        if (Current.MainWindow is MainWindow window)
+                        if (Current.MainWindow is MainWindow window && window.IsLoaded)
                             window.RebuildToolbar();
-                    }, DispatcherPriority.Loaded);
+                    }, DispatcherPriority.Background);
 
                     try
                     {
@@ -2023,14 +2026,23 @@ namespace Ink_Canvas
                     LogHelper.WriteLogToFile(string.Format("加载插件时出错: {0}", ex.Message), LogHelper.LogType.Error);
                 }
 
+                // Device fingerprinting performs WMI/registry/disk reads and usage-stat
+                // persistence. None of this touches WPF state, so keep it off the UI thread.
                 try
                 {
-                    DeviceIdentifier.RecordAppLaunch();
-                    var systemVersion = DeviceIdentifier.GetSystemVersion();
-                    LogHelper.WriteLogToFile($"App | 系统版本: {systemVersion}");
-                    LogHelper.WriteLogToFile($"App | 设备ID: {DeviceIdentifier.GetDeviceId()}");
-                    LogHelper.WriteLogToFile($"App | 使用频率: {DeviceIdentifier.GetUsageFrequency()}");
-                    LogHelper.WriteLogToFile($"App | 更新优先级: {DeviceIdentifier.GetUpdatePriority()}");
+                    await Task.Run(() =>
+                    {
+                        DeviceIdentifier.RecordAppLaunch();
+                        var systemVersion = DeviceIdentifier.GetSystemVersion();
+                        var deviceId = DeviceIdentifier.GetDeviceId();
+                        var usageFrequency = DeviceIdentifier.GetUsageFrequency();
+                        var updatePriority = DeviceIdentifier.GetUpdatePriority();
+
+                        LogHelper.WriteLogToFile($"App | 系统版本: {systemVersion}");
+                        LogHelper.WriteLogToFile($"App | 设备ID: {deviceId}");
+                        LogHelper.WriteLogToFile($"App | 使用频率: {usageFrequency}");
+                        LogHelper.WriteLogToFile($"App | 更新优先级: {updatePriority}");
+                    }).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
