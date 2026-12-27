@@ -1385,14 +1385,14 @@ namespace Ink_Canvas.Windows.SettingsViews
             {
                 // 高频页面：设置窗口打开后最常被访问，优先预热。
                 case "HotkeyPage":
-                case "ToolbarPage":
                 case "AppearancePage":
-                case "CanvasPage":
                 case "StartupPage":
                 case "WindowPage":
                     return 0;
 
-                // 常用功能页：完成高频页面后再预热。
+                // 中频页面：首屏和最常用页面进入缓存后再预热。
+                // Canvas 的构造中位数约 25 ms，避免与 Hotkey / Appearance 同批竞争首屏。
+                case "CanvasPage":
                 case "PrivacyPage":
                 case "SecurityPage":
                 case "SidebarPage":
@@ -1407,8 +1407,10 @@ namespace Ink_Canvas.Windows.SettingsViews
                     return 1;
 
                 // 低频或后续 XAML/Binding 初始化较重的页面放到最后一层。
-                // InkRecognition / PowerPoint 的构造成本较高，WhiteboardTips 的构造较轻，
-                // 但其后续 DataBind/模板 work 会占用 Dispatcher，因此不在常用页阶段集中预热。
+                // ToolbarPage 构造中位数约 28 ms，且其 XAML 样式/DataBindEngine 队列在多轮
+                // 测量中出现约 47–51 ms 的执行长尾；因此延后到低频层，避免集中在首批预热。
+                // InkRecognition / PowerPoint 构造成本较高，WhiteboardTips 的 DataBind/模板
+                // work 也会占用 Dispatcher，同样不在常用页阶段集中预热。
                 default:
                     return 2;
             }
