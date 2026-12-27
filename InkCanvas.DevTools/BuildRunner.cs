@@ -111,7 +111,12 @@ namespace InkCanvas.DevTools
 
         public string GetWorkingDirectory(ProjectDefinition project)
         {
-            return Path.Combine(RepositoryRoot, project.ProjectDirectory);
+            return GetWorkingDirectory(project.ProjectDirectory);
+        }
+
+        private string GetWorkingDirectory(string projectDirectory)
+        {
+            return Path.Combine(RepositoryRoot, projectDirectory);
         }
 
         public string GetTargetFrameworkDirectory(ProjectDefinition project)
@@ -221,20 +226,24 @@ namespace InkCanvas.DevTools
             bool skipProjectReferences)
         {
             var args = new List<string>();
+            string projectFile = GetProjectFilePath(project);
             switch (mode)
             {
                 case BuildMode.Debug:
                     args.Add("build");
+                    args.Add(projectFile);
                     args.Add("--configuration");
                     args.Add("Debug");
                     break;
                 case BuildMode.Release:
                     args.Add("build");
+                    args.Add(projectFile);
                     args.Add("--configuration");
                     args.Add("Release");
                     break;
                 case BuildMode.Publish:
                     args.Add("publish");
+                    args.Add(projectFile);
                     args.Add("--configuration");
                     args.Add("Release");
                     break;
@@ -277,6 +286,9 @@ namespace InkCanvas.DevTools
 
             try
             {
+                string appProjectFile = GetProjectFilePath(project);
+                string launcherProjectFile = GetProjectFilePath(LauncherProjectDirectory);
+
                 // 仅清理即将重建的版本目录；data、runtime 与其他 app-* 版本均由用户保留。
                 PrepareDirectory(appDirectory, GetWorkingDirectory(project));
                 Directory.CreateDirectory(layoutRoot);
@@ -284,6 +296,7 @@ namespace InkCanvas.DevTools
                 var appArgs = new List<string>
                 {
                     "publish",
+                    appProjectFile,
                     "--configuration", configuration,
                     "-p:Platform=" + platform,
                     "--self-contained", "false",
@@ -305,6 +318,7 @@ namespace InkCanvas.DevTools
                     var launcherArgs = new List<string>
                     {
                         "publish",
+                        launcherProjectFile,
                         "--configuration", "Release",
                         "-p:Platform=" + platform,
                         "--self-contained", "true",
@@ -466,14 +480,7 @@ namespace InkCanvas.DevTools
 
         public string ReadProjectProperty(ProjectDefinition project, string propertyName)
         {
-            string dir = GetWorkingDirectory(project);
-            if (!Directory.Exists(dir)) return null;
-
-            string csproj = Directory
-                .EnumerateFiles(dir, "*.csproj", SearchOption.TopDirectoryOnly)
-                .Where(path => !path.EndsWith("_wpftmp.csproj", StringComparison.OrdinalIgnoreCase))
-                .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
-                .FirstOrDefault();
+            string csproj = FindProjectFile(project.ProjectDirectory);
             if (csproj == null) return null;
 
             try
@@ -487,6 +494,31 @@ namespace InkCanvas.DevTools
             {
                 return null;
             }
+        }
+
+        private string GetProjectFilePath(ProjectDefinition project)
+        {
+            return GetProjectFilePath(project.ProjectDirectory);
+        }
+
+        private string GetProjectFilePath(string projectDirectory)
+        {
+            string projectFile = FindProjectFile(projectDirectory);
+            if (projectFile == null)
+                throw new FileNotFoundException($"未找到项目文件：{GetWorkingDirectory(projectDirectory)}");
+            return projectFile;
+        }
+
+        private string FindProjectFile(string projectDirectory)
+        {
+            string dir = GetWorkingDirectory(projectDirectory);
+            if (!Directory.Exists(dir)) return null;
+
+            return Directory
+                .EnumerateFiles(dir, "*.csproj", SearchOption.TopDirectoryOnly)
+                .Where(path => !path.EndsWith("_wpftmp.csproj", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault();
         }
 
         public int KillProjectProcesses(ProjectDefinition project)
