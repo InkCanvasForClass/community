@@ -14,6 +14,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -26,6 +27,9 @@ namespace Ink_Canvas.Helpers
     {
         // 定义超时时间为10秒
         private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
+        private static readonly Regex ReleaseVersionPattern = new Regex(
+            @"^[vV]?(?<base>\d+\.\d+\.\d+(?:\.\d+)?)(?:-(?<channel>beta|preview)(?<sequence>[1-9]\d*))?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
         internal const string UpdateRepositoryOverrideEnvironmentVariable = "ICC_UPDATE_REPOSITORY";
         private static readonly string updatesFolderPath = Path.Combine(AppContext.BaseDirectory, "AutoUpdate");
         private static string statusFilePath;
@@ -98,12 +102,12 @@ namespace Ink_Canvas.Helpers
         {
             if (TryGetUpdateRepositoryOverride(out string repository))
                 return repository;
-            // The net6 1.8.1.6 bridge reads future net6 releases from the new
-            // update repository. When it is repairing a net10 target it still
-            // needs the legacy community 1.8.1.6 package.
-            return GetUpdateBranch() == "net6"
-                ? "InkCanvasForClass/community-update"
-                : "InkCanvasForClass/community";
+            // Stable migration releases (.6 net6 / .7 net10) stay in the
+            // original community repository. Preview/beta successors are
+            // served by community-update.
+            return channel == UpdateChannel.Release
+                ? "InkCanvasForClass/community"
+                : "InkCanvasForClass/community-update";
         }
 
         internal static string GetGithubReleasesApiUrl(UpdateChannel channel)
@@ -197,9 +201,9 @@ namespace Ink_Canvas.Helpers
 
         public static bool IsSelfContainedUpdatePackageSelected()
         {
-            // 1.8.1.7+ net6 releases only ship framework-dependent packages.
-            // The 1.8.1.6 bridge therefore always selects that package family.
-            if (GetUpdateBranch() == "net6") return false;
+            // 1.8.1.7+ only ships framework-dependent packages. The 1.8.1.6
+            // bridge also forces this family while handing off to net10.
+            if (GetUpdateBranch() == "net6" || IsRuntimeRepairRequired()) return false;
 
             try
             {
@@ -235,11 +239,13 @@ namespace Ink_Canvas.Helpers
 #if NET10_0_OR_GREATER
             return "net10";
 #else
-            return "net6";
+            // In the 1.8.1.6 net6 migration bridge, Auto means "continue to
+            // the net10 successor". Users can still explicitly pin net6.
+            return "net10";
 #endif
         }
 
-        private static bool IsRunningNet10Build()
+        internal static bool IsRunningNet10Build()
         {
 #if NET10_0_OR_GREATER
             return true;
@@ -261,9 +267,10 @@ namespace Ink_Canvas.Helpers
 
         internal static UpdateChannel GetEffectiveUpdateChannel(UpdateChannel channel)
         {
-            // net6 only publishes stable updates. A net6 process targeting net10
-            // is only installing the 1.8.1.6 runtime repair bridge from community.
-            if (GetUpdateBranch() == "net6" || IsRuntimeRepairRequired())
+            // Explicit net6 clients stay on the stable-only net6 feed. The
+            // net10 handoff keeps the selected channel so the bridge can see
+            // future community-update preview/beta migration releases.
+            if (GetUpdateBranch() == "net6")
                 return UpdateChannel.Release;
             return channel;
         }
@@ -288,16 +295,6 @@ namespace Ink_Canvas.Helpers
             bool isSelfContained,
             bool includeRuntimeSuffix = true)
         {
-            // The legacy 1.8.1.6 net10 x86 framework-dependent package was
-            // published as InkCanvasForClass.CE.<version>-net10.zip.
-            if (GetUpdateBranch() == "net10" &&
-                IsRuntimeRepairRequired() &&
-                architecture == UpdatePackageArchitecture.X86 &&
-                !isSelfContained)
-            {
-                return includeRuntimeSuffix ? "-net10" : "-x86";
-            }
-
             string suffix = isSelfContained
                 ? (architecture == UpdatePackageArchitecture.X86
                     ? "-x86-selfcontained"
@@ -335,6 +332,78 @@ namespace Ink_Canvas.Helpers
         {
             if (string.IsNullOrWhiteSpace(version)) return version;
             return version.Trim().TrimStart('v', 'V');
+        }
+
+        internal static bool TryParseReleaseVersion(
+            string value,
+            out Version baseVersion,
+            out string preReleaseChannel,
+            out int preReleaseSequence)
+        {
+            baseVersion = null;
+            preReleaseChannel = null;
+            preReleaseSequence = 0;
+            Match match = ReleaseVersionPattern.Match((value ?? string.Empty).Trim());
+            if (!match.Success || !Version.TryParse(match.Groups["base"].Value, out baseVersion))
+                return false;
+            if (match.Groups["channel"].Success)
+            {
+                preReleaseChannel = match.Groups["channel"].Value.ToLowerInvariant();
+                if (!int.TryParse(match.Groups["sequence"].Value, out preReleaseSequence) ||
+                    preReleaseSequence <= 0)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        internal static int CompareReleaseVersions(string left, string right)
+        {
+            bool leftParsed = TryParseReleaseVersion(left, out Version leftBase, out string leftChannel, out int leftSequence);
+            bool rightParsed = TryParseReleaseVersion(right, out Version rightBase, out string rightChannel, out int rightSequence);
+            if (!leftParsed || !rightParsed)
+                return StringComparer.OrdinalIgnoreCase.Compare(
+                    NormalizeVersionForUpdate(left),
+                    NormalizeVersionForUpdate(right));
+
+            int baseComparison = leftBase.CompareTo(rightBase);
+            if (baseComparison != 0) return baseComparison;
+
+            bool leftStable = string.IsNullOrEmpty(leftChannel);
+            bool rightStable = string.IsNullOrEmpty(rightChannel);
+            if (leftStable != rightStable)
+                return leftStable ? 1 : -1;
+            if (leftStable)
+                return 0;
+
+            int sequenceComparison = leftSequence.CompareTo(rightSequence);
+            if (sequenceComparison != 0) return sequenceComparison;
+            return StringComparer.OrdinalIgnoreCase.Compare(leftChannel, rightChannel);
+        }
+
+        private static string GetCurrentReleaseVersion()
+        {
+            try
+            {
+                string informationalVersion = Assembly.GetExecutingAssembly()
+                    .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
+                    .InformationalVersion;
+                if (!string.IsNullOrWhiteSpace(informationalVersion))
+                {
+                    int metadataIndex = informationalVersion.IndexOf('+');
+                    string candidate = metadataIndex > 0
+                        ? informationalVersion.Substring(0, metadataIndex)
+                        : informationalVersion;
+                    if (TryParseReleaseVersion(candidate, out _, out _, out _))
+                        return NormalizeVersionForUpdate(candidate);
+                }
+            }
+            catch
+            {
+            }
+
+            return Assembly.GetExecutingAssembly().GetName().Version.ToString();
         }
 
         public static string AppendUpdatePackageSuffixBeforeZipExtension(string url)
@@ -920,37 +989,39 @@ namespace Ink_Canvas.Helpers
         {
             if (TryGetUpdateRepositoryOverride(out string repository))
             {
-                string branch = GetUpdateBranch();
+                string overrideBranch = GetUpdateBranch();
                 string repositoryUrl = $"https://github.com/{repository}";
                 return new List<UpdateLineGroup>
                 {
                     new UpdateLineGroup
                     {
                         GroupName = "GitHub主线（测试仓库）",
-                        VersionUrl = $"{repositoryUrl}/raw/refs/heads/{branch}/AutomaticUpdateVersionControl.txt",
+                        VersionUrl = $"{repositoryUrl}/raw/refs/heads/{overrideBranch}/AutomaticUpdateVersionControl.txt",
                         DownloadUrlFormat = $"{repositoryUrl}/releases/download/{{0}}/InkCanvasForClass.CE.{{0}}.zip",
-                        LogUrl = $"{repositoryUrl}/raw/refs/heads/{branch}/UpdateLog.md"
+                        LogUrl = $"{repositoryUrl}/raw/refs/heads/{overrideBranch}/UpdateLog.md"
                     }
                 };
             }
 
             channel = GetEffectiveUpdateChannel(channel);
-            if (GetUpdateBranch() == "net6")
-                return BuildCommunityUpdateLineGroups("net6");
-
-            return ChannelLineGroups[channel].Select(g => new UpdateLineGroup
+            if (channel == UpdateChannel.Release)
             {
-                GroupName = g.GroupName,
-                VersionUrl = ApplyUpdateBranch(g.VersionUrl),
-                DownloadUrlFormat = ApplyUpdateBranch(g.DownloadUrlFormat),
-                LogUrl = ApplyUpdateBranch(g.LogUrl),
-                IsDirectDownloadUrl = g.IsDirectDownloadUrl
-            }).ToList();
+                string migrationBranch = GetUpdateBranch() == "net6"
+                    ? "net6"
+                    : "net10";
+                return BuildCommunityUpdateLineGroups(
+                    "InkCanvasForClass/community",
+                    migrationBranch);
+            }
+            return BuildCommunityUpdateLineGroups(
+                "InkCanvasForClass/community-update",
+                channel == UpdateChannel.Beta ? "beta" : "preview");
         }
 
-        private static List<UpdateLineGroup> BuildCommunityUpdateLineGroups(string branch)
+        private static List<UpdateLineGroup> BuildCommunityUpdateLineGroups(
+            string repository,
+            string branch)
         {
-            const string repository = "InkCanvasForClass/community-update";
             string github = $"https://github.com/{repository}";
             string raw = $"https://raw.githubusercontent.com/{repository}";
             string downloadPath = "releases/download/{0}/InkCanvasForClass.CE.{0}.zip";
@@ -1305,8 +1376,6 @@ namespace Ink_Canvas.Helpers
                     string bestDownloadUrl = null;
                     string bestReleaseNotes = null;
                     DateTime? bestReleaseTime = null;
-                    Version bestParsedVersion = null;
-
                     foreach (JToken release in releases)
                     {
                         if (!IsGithubReleaseEligibleForCurrentChannel(release, channel)) continue;
@@ -1315,8 +1384,7 @@ namespace Ink_Canvas.Helpers
                         string downloadUrl = PickBrowserDownloadUrlFromRelease(release);
                         if (string.IsNullOrWhiteSpace(version) || string.IsNullOrWhiteSpace(downloadUrl)) continue;
 
-                        Version parsedVersion;
-                        if (!Version.TryParse(version.TrimStart('v', 'V'), out parsedVersion)) continue;
+                        if (!TryParseReleaseVersion(version, out _, out _, out _)) continue;
 
                         DateTime? releaseTime = null;
                         if (release["published_at"] != null &&
@@ -1325,9 +1393,8 @@ namespace Ink_Canvas.Helpers
                             releaseTime = parsedTime;
                         }
 
-                        if (bestParsedVersion == null || parsedVersion > bestParsedVersion)
+                        if (bestVersion == null || CompareReleaseVersions(version, bestVersion) > 0)
                         {
-                            bestParsedVersion = parsedVersion;
                             bestVersion = version;
                             bestDownloadUrl = downloadUrl;
                             bestReleaseNotes = release["body"]?.ToString();
@@ -1493,7 +1560,7 @@ namespace Ink_Canvas.Helpers
                 return (false, null, null, null, null);
             }
 
-            string localVersion = Assembly.GetExecutingAssembly().GetName().Version.ToString();
+            string localVersion = GetCurrentReleaseVersion();
             string arch = GetUpdateArchitectureToken();
             string checkUrl = "https://dev-api.dy.ci/api/distribute/check/ICC-CE/" +
                               $"?token={Uri.EscapeDataString(NotificationSettings.BuiltInSoftwareToken)}" +
@@ -1537,9 +1604,7 @@ namespace Ink_Canvas.Helpers
                     return (false, null, null, null, null);
                 }
 
-                Version local = new Version(localVersion);
-                Version remote = new Version(result.Version);
-                if (remote <= local && !alwaysGetRemote)
+                if (CompareReleaseVersions(result.Version, localVersion) <= 0 && !alwaysGetRemote)
                 {
                     LogHelper.WriteLogToFile("AutoUpdate | 当前版本已是最新 (智慧更新 API)");
                     return (true, null, group, result.ReleaseNotes, result.ReleaseTime);
@@ -1585,7 +1650,7 @@ namespace Ink_Canvas.Helpers
                 // 记录更新检查时间
                 DeviceIdentifier.RecordUpdateCheck();
 
-                string localVersion = Assembly.GetExecutingAssembly().GetName().Version.ToString();
+                string localVersion = GetCurrentReleaseVersion();
                 LogHelper.WriteLogToFile($"AutoUpdate | 本地版本: {localVersion}");
                 LogHelper.WriteLogToFile($"AutoUpdate | 设备ID: {DeviceIdentifier.GetDeviceId()}");
                 LogHelper.WriteLogToFile($"AutoUpdate | 更新优先级: {DeviceIdentifier.GetUpdatePriority()}");
@@ -1603,17 +1668,16 @@ namespace Ink_Canvas.Helpers
                 var (apiVersion, apiDownloadUrl, apiReleaseNotes, apiReleaseTime) = await GetLatestGithubRelease(channel);
                 if (!string.IsNullOrEmpty(apiVersion))
                 {
-                    Version local = new Version(localVersion);
-                    Version remote = new Version(apiVersion.TrimStart('v', 'V'));
-                    bool repairCurrentVersion = runtimeRepairRequired && remote == local;
-                    if (remote > local || alwaysGetRemote || repairCurrentVersion)
+                    int versionComparison = CompareReleaseVersions(apiVersion, localVersion);
+                    bool repairCurrentVersion = runtimeRepairRequired && versionComparison == 0;
+                    if (versionComparison > 0 || alwaysGetRemote || repairCurrentVersion)
                     {
                         LogHelper.WriteLogToFile(repairCurrentVersion
                             ? $"AutoUpdate | GitHub Releases API 找到同版本 net10 修复包: {apiVersion}"
                             : $"AutoUpdate | 通过GitHub Releases API发现新版本: {apiVersion}");
 
                         // 检查是否应该根据用户优先级推送更新（版本修复功能不受限制）
-                        if (!isVersionFix && !repairCurrentVersion)
+                        if (!isVersionFix && !repairCurrentVersion && !runtimeRepairRequired)
                         {
                             DateTime releaseTime = apiReleaseTime ?? DateTime.Now;
 
@@ -1634,7 +1698,7 @@ namespace Ink_Canvas.Helpers
                         }
                         else
                         {
-                            LogHelper.WriteLogToFile(repairCurrentVersion
+                            LogHelper.WriteLogToFile(runtimeRepairRequired
                                 ? "AutoUpdate | 运行时修复模式，跳过分级策略检查"
                                 : "AutoUpdate | 版本修复模式，跳过分级策略检查");
                         }
@@ -1673,17 +1737,21 @@ namespace Ink_Canvas.Helpers
                     if (remoteVersion != null)
                     {
                         LogHelper.WriteLogToFile($"AutoUpdate | 成功从线路组 {group.GroupName} 获取远程版本: {remoteVersion}");
-                        Version local = new Version(localVersion);
-                        Version remote = new Version(remoteVersion);
-                        bool repairCurrentVersion = runtimeRepairRequired && remote == local;
-                        if (remote > local || alwaysGetRemote || repairCurrentVersion)
+                        if (!TryParseReleaseVersion(remoteVersion, out _, out _, out _))
+                        {
+                            LogHelper.WriteLogToFile($"AutoUpdate | 线路组 {group.GroupName} 返回无效版本号: {remoteVersion}", LogHelper.LogType.Warning);
+                            continue;
+                        }
+                        int versionComparison = CompareReleaseVersions(remoteVersion, localVersion);
+                        bool repairCurrentVersion = runtimeRepairRequired && versionComparison == 0;
+                        if (versionComparison > 0 || alwaysGetRemote || repairCurrentVersion)
                         {
                             LogHelper.WriteLogToFile(repairCurrentVersion
                                 ? $"AutoUpdate | 线路组返回同版本 net10 修复包: {remoteVersion}"
                                 : $"AutoUpdate | 发现新版本或强制获取: {remoteVersion}");
 
                             // 检查是否应该根据用户优先级推送更新（版本修复功能不受限制）
-                            if (!isVersionFix && !repairCurrentVersion)
+                            if (!isVersionFix && !repairCurrentVersion && !runtimeRepairRequired)
                             {
                                 // 尝试获取当前版本的发布时间
                                 DateTime? currentVersionReleaseTime = await GetVersionReleaseTime(localVersion, channel);
@@ -1698,7 +1766,7 @@ namespace Ink_Canvas.Helpers
                             }
                             else
                             {
-                                LogHelper.WriteLogToFile(repairCurrentVersion
+                                LogHelper.WriteLogToFile(runtimeRepairRequired
                                     ? "AutoUpdate | 运行时修复模式，跳过分级策略检查"
                                     : "AutoUpdate | 版本修复模式，跳过分级策略检查");
                             }
@@ -2903,6 +2971,22 @@ namespace Ink_Canvas.Helpers
                 {
                     // 使用递归复制方法，支持重试机制
                     bool copySuccess = await CopyDirectoryWithRetryAsync(extractPath, targetPath);
+                    if (copySuccess && !VerifyInstalledBridgePayload(extractPath, targetPath))
+                    {
+                        LogHelper.WriteLogToFile(
+                            "AutoUpdate | 安装后文件校验失败，重新覆盖核心文件",
+                            LogHelper.LogType.Warning);
+                        copySuccess = await CopyDirectoryWithRetryAsync(extractPath, targetPath);
+                    }
+
+                    if (copySuccess && !VerifyInstalledBridgePayload(extractPath, targetPath))
+                    {
+                        LogHelper.WriteLogToFile(
+                            "AutoUpdate | 安装后核心文件仍不一致，取消启动新版本以避免混合运行时",
+                            LogHelper.LogType.Error);
+                        copySuccess = false;
+                    }
+
                     if (copySuccess)
                     {
                         LogHelper.WriteLogToFile("AutoUpdate | 文件复制完成");
@@ -3164,6 +3248,57 @@ namespace Ink_Canvas.Helpers
             }
 
             return allFilesCopied;
+        }
+
+        private static bool VerifyInstalledBridgePayload(string sourceDir, string destinationDir)
+        {
+            foreach (string fileName in UpdateFilesToOverwrite)
+            {
+                string sourcePath = Path.Combine(sourceDir, fileName);
+                if (!File.Exists(sourcePath)) continue;
+
+                string destinationPath = Path.Combine(destinationDir, fileName);
+                if (!File.Exists(destinationPath))
+                {
+                    LogHelper.WriteLogToFile(
+                        $"AutoUpdate | 安装校验缺少文件: {fileName}",
+                        LogHelper.LogType.Error);
+                    return false;
+                }
+
+                try
+                {
+                    var sourceInfo = new FileInfo(sourcePath);
+                    var destinationInfo = new FileInfo(destinationPath);
+                    if (sourceInfo.Length != destinationInfo.Length ||
+                        !string.Equals(
+                            ComputeFileSha256(sourcePath),
+                            ComputeFileSha256(destinationPath),
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        LogHelper.WriteLogToFile(
+                            $"AutoUpdate | 安装校验不一致: {fileName}",
+                            LogHelper.LogType.Error);
+                        return false;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    LogHelper.WriteLogToFile(
+                        $"AutoUpdate | 安装校验读取 {fileName} 失败: {ex.Message}",
+                        LogHelper.LogType.Error);
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static string ComputeFileSha256(string path)
+        {
+            using var sha256 = SHA256.Create();
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            return Convert.ToHexString(sha256.ComputeHash(stream));
         }
 
         // 异步复制目录的辅助方法（原版本，保留兼容性）
