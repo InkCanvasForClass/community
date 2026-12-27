@@ -1,5 +1,6 @@
-using iNKORE.UI.WPF.Modern.Common.IconKeys;
+using System;
 using System.ComponentModel;
+using iNKORE.UI.WPF.Modern.Common.IconKeys;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
