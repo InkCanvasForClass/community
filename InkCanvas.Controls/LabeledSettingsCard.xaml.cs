@@ -1,4 +1,12 @@
+<<<<<<< net10 (ours)
 using System;
+||||||| net6 (base)
+using iNKORE.UI.WPF.Modern.Common.IconKeys;
+=======
+using System;
+using System.ComponentModel;
+using iNKORE.UI.WPF.Modern.Common.IconKeys;
+>>>>>>> net6 (incoming)
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -10,16 +18,33 @@ namespace Ink_Canvas.Controls
     /// </summary>
     public partial class LabeledSettingsCard : UserControl
     {
+<<<<<<< net10 (ours)
         /// <summary>内部开关。</summary>
         public SettingsSwitch ToggleSwitchControl => ToggleSwitch;
+||||||| net6 (base)
+        public iNKORE.UI.WPF.Modern.Controls.ToggleSwitch ToggleSwitchControl => ToggleSwitch;
+=======
+        private static readonly DependencyPropertyDescriptor ToggleSwitchIsOnDescriptor =
+            DependencyPropertyDescriptor.FromProperty(
+                iNKORE.UI.WPF.Modern.Controls.ToggleSwitch.IsOnProperty,
+                typeof(iNKORE.UI.WPF.Modern.Controls.ToggleSwitch));
+
+        public iNKORE.UI.WPF.Modern.Controls.ToggleSwitch ToggleSwitchControl => ToggleSwitch;
+>>>>>>> net6 (incoming)
 
         public static readonly DependencyProperty HeaderProperty = DependencyProperty.Register(
-            nameof(Header), typeof(string), typeof(LabeledSettingsCard), new PropertyMetadata(string.Empty));
+            nameof(Header), typeof(string), typeof(LabeledSettingsCard), new PropertyMetadata(string.Empty, OnHeaderChanged));
 
         public string Header
         {
             get => (string)GetValue(HeaderProperty);
             set => SetValue(HeaderProperty, value);
+        }
+
+        private static void OnHeaderChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (d is LabeledSettingsCard control && control.SettingsCard != null)
+                control.SettingsCard.Header = e.NewValue;
         }
 
         public static readonly DependencyProperty DescriptionProperty = DependencyProperty.Register(
@@ -31,6 +56,7 @@ namespace Ink_Canvas.Controls
             set => SetValue(DescriptionProperty, value);
         }
 
+<<<<<<< net10 (ours)
         private static void OnDescriptionChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         {
             if (d is LabeledSettingsCard control && control.DescriptionText != null)
@@ -42,6 +68,15 @@ namespace Ink_Canvas.Controls
         }
 
         /// <summary>字形字符串或 UIElement 图标内容。</summary>
+||||||| net6 (base)
+=======
+        private static void OnDescriptionChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (d is LabeledSettingsCard control && control.SettingsCard != null)
+                control.SettingsCard.Description = e.NewValue;
+        }
+
+>>>>>>> net6 (incoming)
         public static readonly DependencyProperty IconProperty = DependencyProperty.Register(
             nameof(Icon), typeof(object), typeof(LabeledSettingsCard), new PropertyMetadata(null, OnIconChanged));
 
@@ -131,8 +166,14 @@ namespace Ink_Canvas.Controls
         }
 
         public static readonly DependencyProperty IsOnProperty = DependencyProperty.Register(
+<<<<<<< net10 (ours)
             nameof(IsOn), typeof(bool), typeof(LabeledSettingsCard),
             new PropertyMetadata(false, OnSwitchDisplayChanged));
+||||||| net6 (base)
+            nameof(IsOn), typeof(bool), typeof(LabeledSettingsCard), new PropertyMetadata(false));
+=======
+            nameof(IsOn), typeof(bool), typeof(LabeledSettingsCard), new PropertyMetadata(false, OnIsOnChanged));
+>>>>>>> net6 (incoming)
 
         public bool IsOn
         {
@@ -140,6 +181,7 @@ namespace Ink_Canvas.Controls
             set => SetValue(IsOnProperty, value);
         }
 
+<<<<<<< net10 (ours)
         /// <summary>在开关左侧显示明确的“已开启/已关闭”状态文字。</summary>
         public static readonly DependencyProperty ShowSwitchStateProperty = DependencyProperty.Register(
             nameof(ShowSwitchState), typeof(bool), typeof(LabeledSettingsCard),
@@ -171,6 +213,19 @@ namespace Ink_Canvas.Controls
             set => SetValue(StateOffTextProperty, value);
         }
 
+||||||| net6 (base)
+=======
+        private static void OnIsOnChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (d is not LabeledSettingsCard control || control.ToggleSwitch == null)
+                return;
+
+            var value = (bool)e.NewValue;
+            if (control.ToggleSwitch.IsOn != value)
+                control.ToggleSwitch.IsOn = value;
+        }
+
+>>>>>>> net6 (incoming)
         public static readonly DependencyProperty ShowWhenProperty = DependencyProperty.Register(
             nameof(ShowWhen), typeof(bool), typeof(LabeledSettingsCard), new PropertyMetadata(true, OnShowWhenChanged));
 
@@ -206,6 +261,15 @@ namespace Ink_Canvas.Controls
         public LabeledSettingsCard()
         {
             InitializeComponent();
+
+            // Mirror the initial dependency-property values directly into the child controls.
+            // Subsequent updates are synchronized by dependency-property callbacks instead of
+            // three per-instance RelativeSource bindings.
+            SettingsCard.Header = Header;
+            SettingsCard.Description = Description;
+            ToggleSwitchIsOnDescriptor?.AddValueChanged(ToggleSwitch, ToggleSwitch_IsOnChanged);
+            ToggleSwitch.IsOn = IsOn;
+
             Loaded += LabeledSettingsCard_Loaded;
             DescriptionText.Visibility = Visibility.Collapsed;
             UpdateSwitchStateDisplay();
@@ -234,8 +298,18 @@ namespace Ink_Canvas.Controls
                 SwitchStateText.Text = IsOn ? StateOnText : StateOffText;
         }
 
+        private void ToggleSwitch_IsOnChanged(object sender, EventArgs e)
+        {
+            // Also mirror programmatic changes made through the public ToggleSwitchControl
+            // property; the Routed Toggled event alone is not the dependency-property contract.
+            if (IsOn != ToggleSwitch.IsOn)
+                SetCurrentValue(IsOnProperty, ToggleSwitch.IsOn);
+        }
+
         private void ToggleSwitch_Toggled(object sender, RoutedEventArgs e)
         {
+            // Preserve the public Toggled event contract. IsOn synchronization is handled by
+            // the dependency-property descriptor above for both user and programmatic changes.
             Toggled?.Invoke(this, e);
         }
     }

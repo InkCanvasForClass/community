@@ -1,6 +1,7 @@
 <UserControl x:Class="Ink_Canvas.Controls.LabeledSettingsCard"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+<<<<<<< net10 (ours)
              xmlns:local="clr-namespace:Ink_Canvas.Controls">
     <UserControl.Resources>
         <ResourceDictionary>
@@ -70,4 +71,22 @@
             </StackPanel>
         </DockPanel>
     </Border>
+||||||| net6 (base)
+             xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+             xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf">
+    <ui:SettingsCard x:Name="SettingsCard"
+                     Description="{Binding Description, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                     Header="{Binding Header, RelativeSource={RelativeSource AncestorType=UserControl}}">
+        <ui:ToggleSwitch x:Name="ToggleSwitch"
+                         IsOn="{Binding IsOn, RelativeSource={RelativeSource AncestorType=UserControl}, Mode=TwoWay}"
+                         Toggled="ToggleSwitch_Toggled"/>
+    </ui:SettingsCard>
+=======
+             xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+             xmlns:ikw="http://schemas.inkore.net/lib/ui/wpf">
+    <ui:SettingsCard x:Name="SettingsCard">
+        <ui:ToggleSwitch x:Name="ToggleSwitch"
+                         Toggled="ToggleSwitch_Toggled"/>
+    </ui:SettingsCard>
+>>>>>>> net6 (incoming)
 </UserControl>
