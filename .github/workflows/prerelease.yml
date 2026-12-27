@@ -760,6 +760,7 @@ jobs:
               -F prerelease=false \
               --jq '.id')
             rm -f "$staging_body"
+            gh api "/repos/${GITHUB_REPOSITORY}/releases/${release_id}" > "$release_info"
           fi
 
           shopt -s nullglob
@@ -771,9 +772,30 @@ jobs:
             echo "::error::No .NET 6 release assets were downloaded."
             exit 1
           fi
-          gh release upload "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          # Upload by numeric release ID. Draft releases expose an untagged-...
+          # provisional tag, so tag-based gh release upload/view cannot address
+          # the draft reliably.
+          for asset in "${assets[@]}"; do
+            asset_name=$(basename "$asset")
+            asset_id=$(jq -r --arg name "$asset_name" \
+              '.assets[]? | select(.name == $name) | .id' "$release_info" | head -n 1)
+            if [ -n "$asset_id" ] && [ "$asset_id" != "null" ]; then
+              gh api --method DELETE \
+                "/repos/${GITHUB_REPOSITORY}/releases/assets/${asset_id}" >/dev/null
+            fi
+            curl --fail --silent --show-error --retry 5 --retry-delay 3 \
+              --request POST \
+              --header "Authorization: Bearer ${GH_TOKEN}" \
+              --header "Accept: application/vnd.github+json" \
+              --header "X-GitHub-Api-Version: 2022-11-28" \
+              --header "Content-Type: application/octet-stream" \
+              --data-binary "@${asset}" \
+              "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${release_id}/assets?name=${asset_name}" >/dev/null
+            echo "Uploaded ${asset_name}"
+          done
 
-          actual_assets=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          gh api "/repos/${GITHUB_REPOSITORY}/releases/${release_id}" > "$release_info"
+          actual_assets=$(jq -r '.assets[].name' "$release_info")
           required_net6=(
             "InkCanvasForClass.CE.${VERSION}-x64.zip"
             "InkCanvasForClass.CE.${VERSION}-x64.Setup.exe"
