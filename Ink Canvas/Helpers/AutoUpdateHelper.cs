@@ -281,6 +281,8 @@ namespace Ink_Canvas.Helpers
             bool isSelfContained,
             bool includeRuntimeSuffix = true)
         {
+            string runtimeSuffix = includeRuntimeSuffix ? GetUpdatePackageRuntimeSuffix() : "";
+            bool isNet6 = GetUpdateBranch() == "net6";
             string suffix = isSelfContained
                 ? (architecture == UpdatePackageArchitecture.X86
                     ? "-x86-selfcontained"
@@ -292,9 +294,9 @@ namespace Ink_Canvas.Helpers
                     : architecture == UpdatePackageArchitecture.Arm64
                         ? "-arm64"
                         : architecture == UpdatePackageArchitecture.X86
-                            ? "-x86"
+                            ? (isNet6 ? "" : "-x86")
                             : "-x64");
-            return includeRuntimeSuffix ? suffix + GetUpdatePackageRuntimeSuffix() : suffix;
+            return suffix + runtimeSuffix;
         }
 
         private static string BuildUpdateZipFileName(
@@ -941,17 +943,39 @@ namespace Ink_Canvas.Helpers
 
         internal static string ExtractHighestVersionFromCnbPageHtml(string html)
         {
+            return ExtractHighestVersionFromCnbPageHtml(html, UpdateChannel.Beta, GetUpdateBranch());
+        }
+
+        internal static string ExtractHighestVersionFromCnbPageHtml(
+            string html,
+            UpdateChannel channel,
+            string branch)
+        {
             if (string.IsNullOrEmpty(html)) return null;
+
+            bool isNet10 = string.Equals(branch, "net10", StringComparison.OrdinalIgnoreCase);
+            bool releaseOnly = channel == UpdateChannel.Release;
 
             Version highest = null;
             string highestText = null;
             foreach (Match match in Regex.Matches(
                          html,
-                         @"InkCanvasForClass\.CE\.(\d+\.\d+\.\d+(?:\.\d+)?)",
+                         @"InkCanvasForClass\.CE\.(\d+\.\d+\.\d+(?:\.\d+)?)([^""'<>\s]*?)(?:\.zip|\.manifest\.json)",
                          RegexOptions.IgnoreCase))
             {
                 string candidate = match.Groups[1].Value;
+                string qualifier = match.Groups[2].Value ?? string.Empty;
+                bool isManifest = match.Value.EndsWith(".manifest.json", StringComparison.OrdinalIgnoreCase);
+                bool hasNet10Marker = isManifest ||
+                    qualifier.IndexOf("-net10", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                if (isNet10 && !hasNet10Marker) continue;
+                if (!isNet10 && hasNet10Marker) continue;
                 if (!Version.TryParse(candidate, out Version parsed)) continue;
+                // 仓库版本约定：第 4 段为 0 表示正式版，非 0 表示预发布版；
+                // 正式版通道解析 CNB Releases 页面时过滤预发布资产，避免串推测试版。
+                if (releaseOnly && parsed.Revision > 0) continue;
+
                 if (highest == null || parsed > highest)
                 {
                     highest = parsed;
@@ -961,12 +985,12 @@ namespace Ink_Canvas.Helpers
             return highestText;
         }
 
-        private static string ExtractVersionFromHtml(string content, string fileUrl)
+        private static string ExtractVersionFromHtml(string content, string fileUrl, UpdateChannel channel)
         {
             if (Uri.TryCreate(fileUrl, UriKind.Absolute, out Uri uri) &&
                 string.Equals(uri.Host, "cnb.cool", StringComparison.OrdinalIgnoreCase))
             {
-                return ExtractHighestVersionFromCnbPageHtml(content);
+                return ExtractHighestVersionFromCnbPageHtml(content, channel, GetUpdateBranch());
             }
 
             int startPos = content.IndexOf("<table");
@@ -984,7 +1008,7 @@ namespace Ink_Canvas.Helpers
         }
 
         // 获取远程版本号
-        private static async Task<string> GetRemoteVersion(string fileUrl)
+        private static async Task<string> GetRemoteVersion(string fileUrl, UpdateChannel channel = UpdateChannel.Release)
         {
             if (string.IsNullOrWhiteSpace(fileUrl)) return null;
 
@@ -1033,7 +1057,7 @@ namespace Ink_Canvas.Helpers
                             if (content.Contains("<html") || content.Contains("<!DOCTYPE"))
                             {
                                 LogHelper.WriteLogToFile("AutoUpdate | 收到HTML内容而不是原始版本号 - 尝试提取版本");
-                                string extractedVersion = ExtractVersionFromHtml(content, fileUrl);
+                                string extractedVersion = ExtractVersionFromHtml(content, fileUrl, channel);
                                 if (!string.IsNullOrEmpty(extractedVersion))
                                 {
                                     content = extractedVersion;
@@ -1096,7 +1120,7 @@ namespace Ink_Canvas.Helpers
                     if (content.Contains("<html") || content.Contains("<!DOCTYPE"))
                     {
                         LogHelper.WriteLogToFile("AutoUpdate | 收到HTML内容而不是原始版本号 - 尝试提取版本");
-                        string extractedVersion = ExtractVersionFromHtml(content, fileUrl);
+                        string extractedVersion = ExtractVersionFromHtml(content, fileUrl, channel);
                         if (!string.IsNullOrEmpty(extractedVersion))
                         {
                             content = extractedVersion;
@@ -1170,6 +1194,21 @@ namespace Ink_Canvas.Helpers
             return (null, null, null, null);
         }
 
+        internal static bool IsGithubReleaseEligibleForCurrentChannel(JToken release, UpdateChannel channel)
+        {
+            if (release == null) return false;
+            if (release["draft"]?.Value<bool>() == true) return false;
+            if (channel == UpdateChannel.Release && release["prerelease"]?.Value<bool>() == true)
+                return false;
+
+            string version = release["tag_name"]?.ToString();
+            if (string.IsNullOrWhiteSpace(version)) return false;
+
+            string downloadUrl = PickBrowserDownloadUrlFromRelease(release);
+            bool allowManifestMatch = GetUpdateBranch() == "net10" && HasUnifiedManifestAsset(release["assets"]);
+            return !string.IsNullOrWhiteSpace(downloadUrl) || allowManifestMatch;
+        }
+
         // 通过GitHub API获取最新Release信息
         private static async Task<(string version, string downloadUrl, string releaseNotes, DateTime? releaseTime)> GetLatestGithubRelease(UpdateChannel channel)
         {
@@ -1192,16 +1231,11 @@ namespace Ink_Canvas.Helpers
 
                     foreach (JToken release in releases)
                     {
-                        if (release["draft"]?.Value<bool>() == true) continue;
-                        if (channel != UpdateChannel.Beta && release["prerelease"]?.Value<bool>() == true) continue;
+                        if (!IsGithubReleaseEligibleForCurrentChannel(release, channel))
+                            continue;
 
                         string version = release["tag_name"]?.ToString();
                         string downloadUrl = PickBrowserDownloadUrlFromRelease(release);
-                        if (string.IsNullOrWhiteSpace(version) ||
-                            (string.IsNullOrWhiteSpace(downloadUrl) && !HasUnifiedManifestAsset(release["assets"])))
-                        {
-                            continue;
-                        }
 
                         Version parsedVersion;
                         if (!Version.TryParse(version.TrimStart('v', 'V'), out parsedVersion)) continue;
@@ -1371,7 +1405,7 @@ namespace Ink_Canvas.Helpers
             }
         }
 
-        private static async Task<(bool handled, string remoteVersion, UpdateLineGroup lineGroup, string releaseNotes, DateTime? releaseTime)> CheckSmartUpdate(UpdateChannel channel, bool alwaysGetRemote, bool isVersionFix)
+        private static async Task<(bool handled, string remoteVersion, UpdateLineGroup lineGroup, string releaseNotes, DateTime? releaseTime)> CheckSmartUpdate(UpdateChannel channel, bool alwaysGetRemote, bool isVersionFix, bool isManualCheck)
         {
             string localVersion = Assembly.GetExecutingAssembly().GetName().Version.ToString();
             if (TryGetUpdateRepositoryOverride(out _))
@@ -1434,7 +1468,7 @@ namespace Ink_Canvas.Helpers
                     return (true, null, group, result.ReleaseNotes, result.ReleaseTime);
                 }
 
-                if (!isVersionFix)
+                if (!isVersionFix && !isManualCheck)
                 {
                     DateTime releaseTime = result.ReleaseTime ?? DateTime.Now;
                     DateTime? currentVersionReleaseTime = await GetVersionReleaseTime(localVersion, channel);
@@ -1467,7 +1501,7 @@ namespace Ink_Canvas.Helpers
 
         // 主要的更新检测方法（优先检测延迟，失败时自动切换线路组）
         // 仅检测新版本时用GitHub API，实际下载时只用线路组
-        public static async Task<(string remoteVersion, UpdateLineGroup lineGroup, string releaseNotes)> CheckForUpdates(UpdateChannel channel = UpdateChannel.Release, bool alwaysGetRemote = false, bool isVersionFix = false)
+        public static async Task<(string remoteVersion, UpdateLineGroup lineGroup, string releaseNotes)> CheckForUpdates(UpdateChannel channel = UpdateChannel.Release, bool alwaysGetRemote = false, bool isVersionFix = false, bool isManualCheck = false)
         {
             try
             {
@@ -1501,8 +1535,8 @@ namespace Ink_Canvas.Helpers
                             ? $"AutoUpdate | GitHub Releases API 找到同版本 net10 修复包: {apiVersion}"
                             : $"AutoUpdate | 通过GitHub Releases API发现新版本: {apiVersion}");
 
-                        // 检查是否应该根据用户优先级推送更新（版本修复功能不受限制）
-                        if (!isVersionFix && !repairCurrentVersion)
+                        // 检查是否应该根据用户优先级推送更新（手动检查、版本修复和运行时修复不受灰度拦截）
+                        if (!isVersionFix && !repairCurrentVersion && !isManualCheck)
                         {
                             DateTime releaseTime = apiReleaseTime ?? DateTime.Now;
 
@@ -1525,7 +1559,9 @@ namespace Ink_Canvas.Helpers
                         {
                             LogHelper.WriteLogToFile(repairCurrentVersion
                                 ? "AutoUpdate | 运行时修复模式，跳过分级策略检查"
-                                : "AutoUpdate | 版本修复模式，跳过分级策略检查");
+                                : isManualCheck
+                                    ? "AutoUpdate | 手动检查更新模式，跳过分级策略检查"
+                                    : "AutoUpdate | 版本修复模式，跳过分级策略检查");
                         }
 
                         LogHelper.WriteLogToFile($"AutoUpdate | 准备安装更新 {apiVersion}");
@@ -1554,7 +1590,7 @@ namespace Ink_Canvas.Helpers
                 {
                     try
                     {
-                        var smart = await CheckSmartUpdate(channel, alwaysGetRemote, isVersionFix);
+                        var smart = await CheckSmartUpdate(channel, alwaysGetRemote, isVersionFix, isManualCheck);
                         if (smart.handled)
                         {
                             LogHelper.WriteLogToFile("AutoUpdate | GitHub 不可用，已回退到智慧更新 API");
@@ -1578,12 +1614,16 @@ namespace Ink_Canvas.Helpers
                 foreach (var group in availableGroups)
                 {
                     LogHelper.WriteLogToFile($"AutoUpdate | 尝试使用线路组获取版本信息: {group.GroupName}");
-                    string remoteVersion = await GetRemoteVersion(group.VersionUrl);
+                    string remoteVersion = await GetRemoteVersion(group.VersionUrl, channel);
                     if (remoteVersion != null)
                     {
                         LogHelper.WriteLogToFile($"AutoUpdate | 成功从线路组 {group.GroupName} 获取远程版本: {remoteVersion}");
                         Version local = new Version(localVersion);
-                        Version remote = new Version(remoteVersion);
+                        if (!Version.TryParse(remoteVersion.TrimStart('v', 'V'), out Version remote))
+                        {
+                            LogHelper.WriteLogToFile($"AutoUpdate | 线路组 {group.GroupName} 返回无效版本号: {remoteVersion}", LogHelper.LogType.Warning);
+                            continue;
+                        }
                         bool repairCurrentVersion = runtimeRepairRequired && remote == local;
                         if (remote > local || alwaysGetRemote || repairCurrentVersion)
                         {
@@ -1591,8 +1631,8 @@ namespace Ink_Canvas.Helpers
                                 ? $"AutoUpdate | 线路组返回同版本 net10 修复包: {remoteVersion}"
                                 : $"AutoUpdate | 发现新版本或强制获取: {remoteVersion}");
 
-                            // 检查是否应该根据用户优先级推送更新（版本修复功能不受限制）
-                            if (!isVersionFix && !repairCurrentVersion)
+                            // 检查是否应该根据用户优先级推送更新（手动检查、版本修复和运行时修复不受灰度拦截）
+                            if (!isVersionFix && !repairCurrentVersion && !isManualCheck)
                             {
                                 // 尝试获取当前版本的发布时间
                                 DateTime? currentVersionReleaseTime = await GetVersionReleaseTime(localVersion, channel);
@@ -1609,7 +1649,9 @@ namespace Ink_Canvas.Helpers
                             {
                                 LogHelper.WriteLogToFile(repairCurrentVersion
                                     ? "AutoUpdate | 运行时修复模式，跳过分级策略检查"
-                                    : "AutoUpdate | 版本修复模式，跳过分级策略检查");
+                                    : isManualCheck
+                                        ? "AutoUpdate | 手动检查更新模式，跳过分级策略检查"
+                                        : "AutoUpdate | 版本修复模式，跳过分级策略检查");
                             }
 
                             LogHelper.WriteLogToFile($"AutoUpdate | 准备安装更新 {remoteVersion}");
@@ -1805,13 +1847,10 @@ namespace Ink_Canvas.Helpers
                 string[] manifestFallbacks =
                 {
                     releasePath,
-                    legacyReleasePath,
                     "https://edgeone.gh-proxy.org/" + releasePath,
-                    "https://edgeone.gh-proxy.org/" + legacyReleasePath,
                     "https://hk.gh-proxy.org/" + releasePath,
-                    "https://hk.gh-proxy.org/" + legacyReleasePath,
                     "https://gh-proxy.org/" + releasePath,
-                    "https://gh-proxy.org/" + legacyReleasePath
+                    legacyReleasePath
                 };
                 foreach (string fallbackManifest in manifestFallbacks)
                 {
@@ -2453,9 +2492,13 @@ namespace Ink_Canvas.Helpers
                     client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
                     client.Timeout = TimeSpan.FromMinutes(10); // 单线程下载设置更长的超时时间
 
+                    long expectedLength = totalSize > 0 ? totalSize : -1;
                     using (var resp = await client.GetAsync(fileUrl, HttpCompletionOption.ResponseHeadersRead, token))
                     {
                         resp.EnsureSuccessStatusCode();
+                        if (resp.Content.Headers.ContentLength.HasValue && resp.Content.Headers.ContentLength.Value > 0)
+                            expectedLength = resp.Content.Headers.ContentLength.Value;
+
                         using (var fs = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None))
                         {
                             var stream = await resp.Content.ReadAsStreamAsync();
@@ -2472,14 +2515,46 @@ namespace Ink_Canvas.Helpers
                                 // 限制进度更新频率，避免UI卡顿
                                 if (DateTime.UtcNow - lastProgressUpdate > TimeSpan.FromMilliseconds(500))
                                 {
-                                    if (totalSize > 0)
+                                    if (expectedLength > 0)
                                     {
-                                        double percent = (double)downloaded / totalSize * 100;
+                                        double percent = (double)downloaded / expectedLength * 100;
                                         progressCallback?.Invoke(percent, $"单线程下载中: {percent:F1}%");
                                     }
                                     lastProgressUpdate = DateTime.UtcNow;
                                 }
                             }
+                        }
+                    }
+
+                    // 校验文件大小与 ZIP 完整性（防止代理返回截断流或 HTML 错误页被当作合法更新包）
+                    var fileInfo = new FileInfo(destinationPath);
+                    if (!fileInfo.Exists || fileInfo.Length <= 0 ||
+                        (expectedLength > 0 && fileInfo.Length != expectedLength))
+                    {
+                        LogHelper.WriteLogToFile(
+                            $"AutoUpdate | 单线程下载文件大小校验失败，本地：{fileInfo.Length}，服务器：{expectedLength}",
+                            LogHelper.LogType.Error);
+                        TryDeleteFileWithRetry(destinationPath);
+                        progressCallback?.Invoke(0, UpdateStrings.Msg_UpdateIntegrityFailed);
+                        SetDownloadFailure(DownloadFailureReason.IntegrityCheckFailed);
+                        return false;
+                    }
+
+                    if (destinationPath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                    {
+                        try
+                        {
+                            using (ZipFile.OpenRead(destinationPath)) { }
+                        }
+                        catch (Exception zipEx)
+                        {
+                            LogHelper.WriteLogToFile(
+                                $"AutoUpdate | 单线程下载 ZIP 完整性校验失败: {zipEx.Message}",
+                                LogHelper.LogType.Error);
+                            TryDeleteFileWithRetry(destinationPath);
+                            progressCallback?.Invoke(0, UpdateStrings.Msg_UpdateIntegrityFailed);
+                            SetDownloadFailure(DownloadFailureReason.IntegrityCheckFailed);
+                            return false;
                         }
                     }
                 }
@@ -2566,9 +2641,10 @@ namespace Ink_Canvas.Helpers
         /// 该方法会临时将 App.IsUpdateInstalling 置为 true、尝试关闭进程保护（并在结束时还原）、在必要时备份当前设置、解压更新 ZIP、启动解压后的新可执行文件（以更新模式传递旧进程 ID、解压路径和目标路径等参数），并在新进程启动后关闭当前进程。方法会记录日志并在遇到错误时安全退出相应步骤，但不会抛出异常给调用方以外的上下文。</remarks>
         /// <param name="version">要安装的版本号，用于定位更新包文件名（与 <see cref="GetLocalUpdateZipFilePath"/> 一致；选择 x64 包时为 InkCanvasForClass.CE.{version}-x64.zip）。</param>
         /// <param name="isInSilence">指示是否以静默模式启动新版本（影响传递给新进程的参数和可能的用户提示）。</param>
-        public static void InstallNewVersionApp(string version, bool isInSilence)
+        public static bool InstallNewVersionApp(string version, bool isInSilence)
         {
             bool wasProcessProtectionEnabled = false;
+            bool handoffStarted = false;
             try
             {
                 wasProcessProtectionEnabled = ProcessProtectionManager.Enabled;
@@ -2583,7 +2659,7 @@ namespace Ink_Canvas.Helpers
                 App.IsUpdateInstalling = true;
                 if (wasProcessProtectionEnabled)
                 {
-                    try { ProcessProtectionManager.SetEnabled(false); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                    try { ProcessProtectionManager.DisableSynchronously(); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
                 }
 
                 // 在更新前备份设置文件
@@ -2622,12 +2698,13 @@ namespace Ink_Canvas.Helpers
                     {
                         LogHelper.WriteLogToFile(
                             $"AutoUpdate | 已启动版本 {version} 的版本化更新事务");
+                        handoffStarted = true;
                         App.IsAppExitByUser = true;
                         Application.Current.Dispatcher.Invoke(() =>
                         {
                             Application.Current.Shutdown();
                         });
-                        return;
+                        return true;
                     }
 
                     LogHelper.WriteLogToFile(
@@ -2641,14 +2718,14 @@ namespace Ink_Canvas.Helpers
                 if (!File.Exists(zipFilePath))
                 {
                     LogHelper.WriteLogToFile($"AutoUpdate | ZIP文件未找到: {zipFilePath}", LogHelper.LogType.Error);
-                    return;
+                    return false;
                 }
 
                 FileInfo fileInfo = new FileInfo(zipFilePath);
                 if (fileInfo.Length == 0)
                 {
                     LogHelper.WriteLogToFile("AutoUpdate | ZIP文件为空，无法继续", LogHelper.LogType.Error);
-                    return;
+                    return false;
                 }
                 LogHelper.WriteLogToFile($"AutoUpdate | ZIP文件大小: {fileInfo.Length} 字节");
 
@@ -2688,7 +2765,7 @@ namespace Ink_Canvas.Helpers
                 catch (Exception ex)
                 {
                     LogHelper.WriteLogToFile($"AutoUpdate | 创建解压目录失败: {ex.Message}", LogHelper.LogType.Error);
-                    return;
+                    return false;
                 }
 
                 // 解压ZIP文件
@@ -2701,7 +2778,7 @@ namespace Ink_Canvas.Helpers
                 catch (Exception ex)
                 {
                     LogHelper.WriteLogToFile($"AutoUpdate | 解压ZIP文件失败: {ex.Message}", LogHelper.LogType.Error);
-                    return;
+                    return false;
                 }
 
                 // 查找解压后的主程序文件
@@ -2722,8 +2799,13 @@ namespace Ink_Canvas.Helpers
                 if (string.IsNullOrEmpty(newAppPath))
                 {
                     LogHelper.WriteLogToFile("AutoUpdate | 在解压目录中未找到主程序文件", LogHelper.LogType.Error);
-                    return;
+                    return false;
                 }
+
+                // 若当前为 .NET 10 版本化布局而目标包是 .NET 6 扁平包（不含 _icc_bootstrap），
+                // .NET 6 的 PerformUpdate 只覆盖核心白名单文件，不会把百余个依赖 DLL 复制到根目录；
+                // 这里预先把非核心依赖文件复制到根目录（不触碰用户数据目录），确保切回 .NET 6 后可正常启动。
+                TryStageFlatPackageDependenciesForDowngrade(extractPath, currentAppDir);
 
                 // 启动新版本进程
                 try
@@ -2747,37 +2829,54 @@ namespace Ink_Canvas.Helpers
                     };
 
                     Process updateProcess = Process.Start(startInfo);
+                    if (updateProcess == null)
+                    {
+                        LogHelper.WriteLogToFile("AutoUpdate | 启动新版本进程返回 null，取消关闭当前实例", LogHelper.LogType.Error);
+                        return false;
+                    }
                     LogHelper.WriteLogToFile("AutoUpdate | 新版本进程启动命令已执行");
 
-                    // 只做短确认（~500ms）取代原来的固定 2 秒等待：
-                    // 更新进程无窗口、启动后立即进入 PerformUpdate 等待旧进程退出，
-                    // 旧进程无需为它留"就绪时间"。本方法运行在旧进程 UI 线程上，
-                    // 固定睡眠会直接表现为"点退出/安装更新后界面卡住"。
-                    if (updateProcess != null)
+                    bool failedEarly = false;
+                    for (int i = 0; i < 5; i++)
                     {
-                        for (int i = 0; i < 5; i++)
+                        if (updateProcess.HasExited)
                         {
-                            if (updateProcess.HasExited)
+                            int exitCode = -1;
+                            try { exitCode = updateProcess.ExitCode; } catch { }
+                            // NativeAOT 根启动器在拉起 _icc_bootstrap 子进程后会立即以 0 退出，属于正常交接；
+                            // 非 0 退出码说明更新进程本身启动失败，不能关闭当前主程序。
+                            if (exitCode != 0)
                             {
-                                LogHelper.WriteLogToFile($"AutoUpdate | 更新进程提前退出 (ExitCode={SafeGetExitCode(updateProcess)})，旧进程将直接退出", LogHelper.LogType.Warning);
-                                break;
+                                LogHelper.WriteLogToFile($"AutoUpdate | 更新进程异常提前退出 (ExitCode={exitCode})，保留当前实例", LogHelper.LogType.Error);
+                                failedEarly = true;
                             }
-                            Thread.Sleep(100);
+                            else
+                            {
+                                LogHelper.WriteLogToFile("AutoUpdate | 根启动器已完成更新进程交接 (ExitCode=0)");
+                            }
+                            break;
                         }
-                        updateProcess.Dispose();
+                        Thread.Sleep(100);
                     }
+                    updateProcess.Dispose();
+
+                    if (failedEarly)
+                        return false;
 
                     // 关闭当前旧软件进程
                     LogHelper.WriteLogToFile("AutoUpdate | 关闭当前旧软件进程");
+                    handoffStarted = true;
                     App.IsAppExitByUser = true;
                     Application.Current.Dispatcher.Invoke(() =>
                     {
                         Application.Current.Shutdown();
                     });
+                    return true;
                 }
                 catch (Exception ex)
                 {
                     LogHelper.WriteLogToFile($"AutoUpdate | 启动新版本进程时出错: {ex.Message}", LogHelper.LogType.Error);
+                    return false;
                 }
             }
             catch (Exception ex)
@@ -2787,19 +2886,84 @@ namespace Ink_Canvas.Helpers
                 {
                     LogHelper.WriteLogToFile($"AutoUpdate | 内部异常: {ex.InnerException.Message}", LogHelper.LogType.Error);
                 }
+                return false;
             }
             finally
             {
-                // 确保无论更新成功还是失败，都恢复标志位和进程保护状态
-                App.IsUpdateInstalling = false;
-                try
+                // 仅在更新交接失败时恢复标志位和进程保护；交接成功后主程序即将退出，不得重新加锁干扰更新进程。
+                if (!handoffStarted)
                 {
-                    ProcessProtectionManager.SetEnabled(wasProcessProtectionEnabled);
+                    App.IsUpdateInstalling = false;
+                    if (wasProcessProtectionEnabled)
+                    {
+                        try
+                        {
+                            ProcessProtectionManager.SetEnabled(true);
+                        }
+                        catch (Exception ex)
+                        {
+                            LogHelper.WriteLogToFile($"[Update] 安装失败后恢复进程保护开关状态失败: {ex.Message}", LogHelper.LogType.Info);
+                        }
+                    }
                 }
-                catch (Exception ex)
+            }
+        }
+
+        private static void TryStageFlatPackageDependenciesForDowngrade(string extractPath, string targetInstallRoot)
+        {
+            try
+            {
+                string bootstrapPath = Path.Combine(extractPath, "runtimes", "_icc_bootstrap");
+                if (Directory.Exists(bootstrapPath))
+                    return; // .NET 10 运输包由启动器完成布局迁移
+
+                bool isVersionedLayout = Directory.Exists(Path.Combine(targetInstallRoot, AppPaths.DataDirectoryName)) &&
+                    Directory.EnumerateDirectories(targetInstallRoot, AppPaths.VersionedAppDirectoryPrefix + "*").Any();
+                if (!isVersionedLayout)
+                    return;
+
+                var reservedDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                 {
-                    LogHelper.WriteLogToFile($"[Update] 安装结束后恢复进程保护开关状态失败（可能残留禁用状态）: {ex.Message}", LogHelper.LogType.Info);
+                    "runtimes", "data", "Configs", "Saves", "Backups", "Logs", "Plugins",
+                    "PluginConfigs", "PluginPackages", "PluginMarketCache", "PluginLogs",
+                    "Crashes", "Update", "AutoUpdate", "runtime"
+                };
+
+                foreach (string file in Directory.GetFiles(extractPath))
+                {
+                    string name = Path.GetFileName(file);
+                    if (UpdateFilesToOverwrite.Contains(name))
+                        continue;
+                    string dest = Path.Combine(targetInstallRoot, name);
+                    try { File.Copy(file, dest, overwrite: true); } catch { }
                 }
+
+                foreach (string dir in Directory.GetDirectories(extractPath))
+                {
+                    string dirName = Path.GetFileName(dir);
+                    if (reservedDirectories.Contains(dirName) ||
+                        AppPaths.IsVersionedAppDirectoryName(dirName))
+                        continue;
+                    CopyDirectoryBestEffort(dir, Path.Combine(targetInstallRoot, dirName));
+                }
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"AutoUpdate | 预置扁平包依赖文件失败: {ex.Message}", LogHelper.LogType.Warning);
+            }
+        }
+
+        private static void CopyDirectoryBestEffort(string sourceDir, string destinationDir)
+        {
+            Directory.CreateDirectory(destinationDir);
+            foreach (string file in Directory.GetFiles(sourceDir))
+            {
+                string dest = Path.Combine(destinationDir, Path.GetFileName(file));
+                try { File.Copy(file, dest, overwrite: true); } catch { }
+            }
+            foreach (string subDir in Directory.GetDirectories(sourceDir))
+            {
+                CopyDirectoryBestEffort(subDir, Path.Combine(destinationDir, Path.GetFileName(subDir)));
             }
         }
 
@@ -3021,8 +3185,10 @@ namespace Ink_Canvas.Helpers
                 {
                     LogHelper.WriteLogToFile("AutoUpdate | 清理临时文件");
 
-                    // 删除解压目录
-                    if (Directory.Exists(extractPath))
+                    // 当前 --update-mode 进程可能本身运行在 extractPath 内（无法原地删除自身），
+                    // 仅当不在 extractPath 内时才立即删除；其余由 --final-app 启动后的 CleanupTemporaryUpdateData 清理。
+                    if (Directory.Exists(extractPath) &&
+                        !AppPaths.IsPathWithin(extractPath, AppContext.BaseDirectory))
                     {
                         Directory.Delete(extractPath, true);
                         LogHelper.WriteLogToFile($"AutoUpdate | 删除解压目录: {extractPath}");
@@ -3461,14 +3627,8 @@ namespace Ink_Canvas.Helpers
                     return false;
                 }
 
-                // 执行安装，静默模式
-                InstallNewVersionApp(remoteVersion, true);
-                App.IsAppExitByUser = true;
-                Application.Current.Dispatcher.Invoke(() =>
-                {
-                    Application.Current.Shutdown();
-                });
-                return true;
+                // 执行安装，静默模式（仅在成功启动交接进程时由 InstallNewVersionApp 关闭当前实例）
+                return InstallNewVersionApp(remoteVersion, true);
             }
             catch (Exception ex)
             {
@@ -3483,7 +3643,7 @@ namespace Ink_Canvas.Helpers
             var result = new List<(string, string, string)>();
             try
             {
-                string apiUrl = GetGithubReleasesApiUrl(channel);
+                string apiUrl = GetGithubReleasesApiUrl(channel) + "?per_page=30";
                 using (var client = new HttpClient())
                 {
                     client.DefaultRequestHeaders.Add("User-Agent", "ICC-CE Auto Updater");
@@ -3493,14 +3653,13 @@ namespace Ink_Canvas.Helpers
                     var arr = JArray.Parse(response);
                     foreach (var item in arr)
                     {
+                        if (!IsGithubReleaseEligibleForCurrentChannel(item, channel))
+                            continue;
+
                         string version = item["tag_name"]?.ToString();
                         string releaseNotes = item["body"]?.ToString();
                         string downloadUrl = PickBrowserDownloadUrlFromRelease(item);
-                        if (!string.IsNullOrEmpty(version) &&
-                            (!string.IsNullOrEmpty(downloadUrl) || HasUnifiedManifestAsset(item["assets"])))
-                        {
-                            result.Add((version, downloadUrl, releaseNotes));
-                        }
+                        result.Add((version, downloadUrl, releaseNotes));
                     }
                 }
             }
@@ -3596,13 +3755,7 @@ namespace Ink_Canvas.Helpers
                     return false;
                 }
                 LogHelper.WriteLogToFile($"AutoUpdate | 手动安装版本: {version}");
-                InstallNewVersionApp(version, true);
-                App.IsAppExitByUser = true;
-                Application.Current.Dispatcher.Invoke(() =>
-                {
-                    Application.Current.Shutdown();
-                });
-                return true;
+                return InstallNewVersionApp(version, true);
             }
             catch (Exception ex)
             {

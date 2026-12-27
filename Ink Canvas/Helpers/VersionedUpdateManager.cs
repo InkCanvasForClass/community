@@ -29,8 +29,10 @@ namespace Ink_Canvas.Helpers
     {
         private const int ManifestSchemaVersion = 1;
         private const long MaxManifestBytes = 4 * 1024 * 1024;
+        private const int MaxRangeRetriesPerFile = 2;
         private static readonly TimeSpan ManifestTimeout = TimeSpan.FromSeconds(20);
-        private static readonly TimeSpan RangeRequestTimeout = TimeSpan.FromMinutes(15);
+        private static readonly TimeSpan RangeRequestTimeout = TimeSpan.FromMinutes(2);
+        private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
         private static readonly ConcurrentDictionary<string, string> ExpectedPackageHashes =
             new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -58,10 +60,11 @@ namespace Ink_Canvas.Helpers
                 ? "self-contained"
                 : "framework-dependent";
 
-            using var handler = new HttpClientHandler
+            using var handler = new SocketsHttpHandler
             {
                 AutomaticDecompression = DecompressionMethods.None,
-                AllowAutoRedirect = true
+                AllowAutoRedirect = true,
+                ConnectTimeout = ConnectTimeout
             };
             using var client = new HttpClient(handler)
             {
@@ -69,12 +72,16 @@ namespace Ink_Canvas.Helpers
             };
             client.DefaultRequestHeaders.UserAgent.ParseAdd("InkCanvasForClass-IncrementalUpdater/1.0");
 
+            var failedPackageUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             foreach (var candidate in candidates)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (candidate == null) continue;
                 List<string> candidateManifestUrls = GetCandidateManifestUrls(candidate);
                 if (!IsHttpUrl(candidate.PackageUrl) || candidateManifestUrls.Count == 0)
+                    continue;
+                if (failedPackageUrls.Contains(candidate.PackageUrl))
                     continue;
 
                 string expectedPackageName = GetExpectedPackageName(candidate.PackageUrl);
@@ -144,7 +151,10 @@ namespace Ink_Canvas.Helpers
                             progressCallback,
                             cancellationToken).ConfigureAwait(false);
                         if (!staged)
+                        {
+                            failedPackageUrls.Add(candidate.PackageUrl);
                             break;
+                        }
 
                         progressCallback?.Invoke(100, "增量更新已准备完成");
                         LogHelper.WriteLogToFile(
@@ -157,6 +167,7 @@ namespace Ink_Canvas.Helpers
                     }
                     catch (RangeNotSupportedException)
                     {
+                        failedPackageUrls.Add(candidate.PackageUrl);
                         LogHelper.WriteLogToFile(
                             $"IncrementalUpdate | {candidate.GroupName} 不支持 ZIP Range 下载，尝试下一条线路或整包",
                             LogHelper.LogType.Warning);
@@ -164,6 +175,7 @@ namespace Ink_Canvas.Helpers
                     }
                     catch (Exception ex)
                     {
+                        failedPackageUrls.Add(candidate.PackageUrl);
                         LogHelper.WriteLogToFile(
                             $"IncrementalUpdate | {candidate.GroupName} 增量准备失败: {ex.Message}",
                             LogHelper.LogType.Warning);
@@ -202,10 +214,11 @@ namespace Ink_Canvas.Helpers
             if (!AppPaths.IsSafeVersionName(version) || !IsHttpUrl(manifestUrl))
                 return null;
 
-            using var handler = new HttpClientHandler
+            using var handler = new SocketsHttpHandler
             {
                 AutomaticDecompression = DecompressionMethods.None,
-                AllowAutoRedirect = true
+                AllowAutoRedirect = true,
+                ConnectTimeout = ConnectTimeout
             };
             using var client = new HttpClient(handler)
             {
@@ -241,6 +254,13 @@ namespace Ink_Canvas.Helpers
                         StringComparison.OrdinalIgnoreCase))
                     return false;
 
+                if (!string.IsNullOrWhiteSpace(pending.AppCandidatePath))
+                {
+                    string candidateDir = ResolveTransactionPath(dataRoot, pending.AppCandidatePath);
+                    return !string.IsNullOrWhiteSpace(candidateDir) &&
+                           File.Exists(Path.Combine(candidateDir, AppPaths.LauncherFileName));
+                }
+
                 return File.Exists(AppPaths.GetVersionedEntryPoint(installRoot, version));
             }
             catch
@@ -263,7 +283,17 @@ namespace Ink_Canvas.Helpers
 
                 string installRoot = AppPaths.NormalizeDirectory(App.InstallRootPath);
                 string dataRoot = AppPaths.NormalizeDirectory(App.RootPath);
-                string entryPoint = AppPaths.GetVersionedEntryPoint(installRoot, version);
+                var pending = VersionedLayoutStore.ReadPending(dataRoot);
+                string entryPoint;
+                if (!string.IsNullOrWhiteSpace(pending?.AppCandidatePath))
+                {
+                    string candidateDir = ResolveTransactionPath(dataRoot, pending.AppCandidatePath);
+                    entryPoint = Path.Combine(candidateDir, AppPaths.LauncherFileName);
+                }
+                else
+                {
+                    entryPoint = AppPaths.GetVersionedEntryPoint(installRoot, version);
+                }
                 var startInfo = new ProcessStartInfo(entryPoint)
                 {
                     WorkingDirectory = installRoot,
@@ -526,42 +556,63 @@ namespace Ink_Canvas.Helpers
                 bool needsAppSwap = plan.Files.Any(
                     f => !f.IsLauncher && f.Action != VersionedUpdateFileAction.Unchanged);
                 bool targetExists = Directory.Exists(targetAppDirectory);
-                if (needsAppSwap && targetExists)
-                {
-                    string normalizedCurrent = AppPaths.NormalizeDirectory(currentRuntimeDirectory);
-                    if (string.Equals(
-                            normalizedCurrent,
-                            AppPaths.NormalizeDirectory(targetAppDirectory),
-                            StringComparison.OrdinalIgnoreCase))
-                    {
-                        throw new IOException("当前正在运行的版本目录不能原地替换");
-                    }
+                bool isInPlaceRepair = needsAppSwap && targetExists &&
+                    string.Equals(
+                        AppPaths.NormalizeDirectory(currentRuntimeDirectory),
+                        AppPaths.NormalizeDirectory(targetAppDirectory),
+                        StringComparison.OrdinalIgnoreCase);
 
-                    string trashRoot = AppPaths.GetUpdateTrashDirectory(dataRoot);
-                    Directory.CreateDirectory(trashRoot);
-                    trashPath = Path.Combine(trashRoot, $"{version}-{Guid.NewGuid():N}");
-                    Directory.Move(targetAppDirectory, trashPath);
-                }
-
-                if (needsAppSwap || !targetExists)
+                string appCandidateRelativePath = null;
+                if (isInPlaceRepair)
                 {
+                    // 修复当前正在运行的版本目录时，无法在旧进程存活期间原地覆盖；
+                    // 将完整的修复后目录暂存到 data/Update/payload/<version>/app，由交接进程在旧进程退出后替换。
                     if (!Directory.Exists(stagingAppDirectory))
                         throw new InvalidDataException("更新暂存目录缺少程序文件");
-                    Directory.CreateDirectory(Path.GetDirectoryName(targetAppDirectory));
-                    try
+
+                    string payloadAppDirectory = Path.Combine(
+                        AppPaths.GetUpdatePayloadDirectory(dataRoot),
+                        version,
+                        "app");
+                    DeleteDirectoryIfExists(payloadAppDirectory);
+                    Directory.CreateDirectory(Path.GetDirectoryName(payloadAppDirectory));
+                    MoveDirectoryWithFallback(stagingAppDirectory, payloadAppDirectory);
+                    appCandidateRelativePath = Path.Combine(
+                        AppPaths.UpdateDirectoryName,
+                        "payload",
+                        version,
+                        "app").Replace('\\', '/');
+                }
+                else
+                {
+                    if (needsAppSwap && targetExists)
                     {
-                        Directory.Move(stagingAppDirectory, targetAppDirectory);
-                        targetWasCreated = true;
+                        string trashRoot = AppPaths.GetUpdateTrashDirectory(dataRoot);
+                        Directory.CreateDirectory(trashRoot);
+                        trashPath = Path.Combine(trashRoot, $"{version}-{Guid.NewGuid():N}");
+                        MoveDirectoryWithFallback(targetAppDirectory, trashPath);
                     }
-                    catch
+
+                    if (needsAppSwap || !targetExists)
                     {
-                        if (!string.IsNullOrWhiteSpace(trashPath) &&
-                            Directory.Exists(trashPath) &&
-                            !Directory.Exists(targetAppDirectory))
+                        if (!Directory.Exists(stagingAppDirectory))
+                            throw new InvalidDataException("更新暂存目录缺少程序文件");
+                        Directory.CreateDirectory(Path.GetDirectoryName(targetAppDirectory));
+                        try
                         {
-                            Directory.Move(trashPath, targetAppDirectory);
+                            MoveDirectoryWithFallback(stagingAppDirectory, targetAppDirectory);
+                            targetWasCreated = true;
                         }
-                        throw;
+                        catch
+                        {
+                            if (!string.IsNullOrWhiteSpace(trashPath) &&
+                                Directory.Exists(trashPath) &&
+                                !Directory.Exists(targetAppDirectory))
+                            {
+                                MoveDirectoryWithFallback(trashPath, targetAppDirectory);
+                            }
+                            throw;
+                        }
                     }
                 }
 
@@ -590,6 +641,7 @@ namespace Ink_Canvas.Helpers
                     SchemaVersion = ManifestSchemaVersion,
                     TargetVersion = version,
                     TargetPath = VersionedLayoutStore.NormalizeActiveRelativePath(version),
+                    AppCandidatePath = appCandidateRelativePath,
                     LauncherCandidatePath = launcherCandidateRelativePath,
                     LauncherSha256 = launcherPlan?.Entry.Sha256?.ToLowerInvariant(),
                     CreatedAtUtc = DateTime.UtcNow
@@ -616,7 +668,7 @@ namespace Ink_Canvas.Helpers
                     {
                         try
                         {
-                            Directory.Move(trashPath, targetAppDirectory);
+                            MoveDirectoryWithFallback(trashPath, targetAppDirectory);
                         }
                         catch (Exception ex)
                         {
@@ -767,48 +819,78 @@ namespace Ink_Canvas.Helpers
 
             long rangeStart = entry.DataOffset;
             long rangeEnd = checked(entry.DataOffset + entry.CompressedSize - 1);
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(RangeRequestTimeout);
-            using var request = new HttpRequestMessage(HttpMethod.Get, packageUrl);
-            request.Headers.Range = new RangeHeaderValue(rangeStart, rangeEnd);
-            using var response = await client.SendAsync(
-                request,
-                HttpCompletionOption.ResponseHeadersRead,
-                timeout.Token).ConfigureAwait(false);
-            if (response.StatusCode == HttpStatusCode.OK)
-                throw new RangeNotSupportedException();
-            if (response.StatusCode != HttpStatusCode.PartialContent)
+            Exception lastError = null;
+            for (int attempt = 0; attempt <= MaxRangeRetriesPerFile; attempt++)
             {
-                response.EnsureSuccessStatusCode();
-                throw new RangeNotSupportedException();
+                cancellationToken.ThrowIfCancellationRequested();
+                long reportedForAttempt = 0;
+                try
+                {
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    timeout.CancelAfter(RangeRequestTimeout);
+                    using var request = new HttpRequestMessage(HttpMethod.Get, packageUrl);
+                    request.Headers.Range = new RangeHeaderValue(rangeStart, rangeEnd);
+                    using var response = await client.SendAsync(
+                        request,
+                        HttpCompletionOption.ResponseHeadersRead,
+                        timeout.Token).ConfigureAwait(false);
+                    if (response.StatusCode == HttpStatusCode.OK)
+                        throw new RangeNotSupportedException();
+                    if (response.StatusCode != HttpStatusCode.PartialContent)
+                    {
+                        response.EnsureSuccessStatusCode();
+                        throw new RangeNotSupportedException();
+                    }
+
+                    using Stream compressed = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+                    using Stream decoded = entry.CompressionMethod == 8
+                        ? new DeflateStream(compressed, CompressionMode.Decompress, leaveOpen: false)
+                        : compressed;
+                    using var output = new FileStream(
+                        destinationPath,
+                        FileMode.Create,
+                        FileAccess.Write,
+                        FileShare.None,
+                        64 * 1024,
+                        useAsync: true);
+
+                    byte[] buffer = new byte[64 * 1024];
+                    long total = 0;
+                    int read;
+                    while ((read = await decoded.ReadAsync(buffer, 0, buffer.Length, timeout.Token).ConfigureAwait(false)) > 0)
+                    {
+                        total += read;
+                        if (total > entry.Size)
+                            throw new InvalidDataException("ZIP 条目解压后大小超过清单声明");
+                        await output.WriteAsync(buffer, 0, read, timeout.Token).ConfigureAwait(false);
+                        reportedForAttempt += read;
+                        bytesDecoded?.Invoke(read);
+                    }
+
+                    if (total != entry.Size)
+                        throw new InvalidDataException($"ZIP 条目解压后大小不匹配: {total} != {entry.Size}");
+                    return;
+                }
+                catch (RangeNotSupportedException)
+                {
+                    throw;
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex) when (attempt < MaxRangeRetriesPerFile)
+                {
+                    lastError = ex;
+                    if (reportedForAttempt > 0)
+                        bytesDecoded?.Invoke(-reportedForAttempt);
+                    try { if (File.Exists(destinationPath)) File.Delete(destinationPath); } catch { }
+                    await Task.Delay(500 * (attempt + 1), cancellationToken).ConfigureAwait(false);
+                }
             }
 
-            using Stream compressed = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
-            using Stream decoded = entry.CompressionMethod == 8
-                ? new DeflateStream(compressed, CompressionMode.Decompress, leaveOpen: false)
-                : compressed;
-            using var output = new FileStream(
-                destinationPath,
-                FileMode.Create,
-                FileAccess.Write,
-                FileShare.None,
-                64 * 1024,
-                useAsync: true);
-
-            byte[] buffer = new byte[64 * 1024];
-            long total = 0;
-            int read;
-            while ((read = await decoded.ReadAsync(buffer, 0, buffer.Length, timeout.Token).ConfigureAwait(false)) > 0)
-            {
-                total += read;
-                if (total > entry.Size)
-                    throw new InvalidDataException("ZIP 条目解压后大小超过清单声明");
-                await output.WriteAsync(buffer, 0, read, timeout.Token).ConfigureAwait(false);
-                bytesDecoded?.Invoke(read);
-            }
-
-            if (total != entry.Size)
-                throw new InvalidDataException($"ZIP 条目解压后大小不匹配: {total} != {entry.Size}");
+            if (lastError != null)
+                throw lastError;
         }
 
         private static bool RunLayoutUpdateCommand(string[] args, out int exitCode)
@@ -821,6 +903,9 @@ namespace Ink_Canvas.Helpers
             bool isSilence = true;
             VersionedInstallState previousState = null;
             bool stateChanged = false;
+            string appBackupPath = null;
+            string targetAppDirectory = null;
+            bool appReplaced = false;
             string launcherBackupPath = null;
             bool launcherWritten = false;
             bool launcherExistedBefore = false;
@@ -847,9 +932,8 @@ namespace Ink_Canvas.Helpers
                 if (!AppPaths.IsSafeVersionName(version))
                     throw new InvalidOperationException("更新事务版本号无效");
 
+                targetAppDirectory = AppPaths.GetVersionedAppDirectory(rootPath, version);
                 string targetEntryPoint = AppPaths.GetVersionedEntryPoint(rootPath, version);
-                if (!File.Exists(targetEntryPoint))
-                    throw new FileNotFoundException("待切换版本入口不存在", targetEntryPoint);
 
                 var pending = VersionedLayoutStore.ReadPending(dataRootPath);
                 if (pending != null &&
@@ -861,9 +945,38 @@ namespace Ink_Canvas.Helpers
                     throw new InvalidOperationException("待处理更新事务与目标版本不一致");
                 }
 
+                string appCandidateDirectory = ResolveTransactionPath(dataRootPath, pending?.AppCandidatePath);
+                if (appCandidateDirectory != null)
+                {
+                    string candidateEntry = Path.Combine(appCandidateDirectory, AppPaths.LauncherFileName);
+                    if (!File.Exists(candidateEntry))
+                        throw new FileNotFoundException("待替换的同版本修复目录入口不存在", candidateEntry);
+                }
+                else if (!File.Exists(targetEntryPoint))
+                {
+                    throw new FileNotFoundException("待切换版本入口不存在", targetEntryPoint);
+                }
+
                 LogHelper.WriteLogToFile(
                     $"LayoutUpdate | 开始切换版本 {version}，等待旧进程 {oldProcessId} 退出");
                 WaitForOldProcess(oldProcessId);
+
+                if (appCandidateDirectory != null)
+                {
+                    string trashRoot = AppPaths.GetUpdateTrashDirectory(dataRootPath);
+                    Directory.CreateDirectory(trashRoot);
+                    if (Directory.Exists(targetAppDirectory))
+                    {
+                        appBackupPath = Path.Combine(trashRoot, $"repair-backup-{version}-{Guid.NewGuid():N}");
+                        MoveDirectoryWithRetry(targetAppDirectory, appBackupPath);
+                    }
+                    // 当前交接进程本身运行于 appCandidateDirectory 内，因此采用复制而非移动，
+                    // 后续由 --final-app 启动后的 CleanupTemporaryUpdateData 清理 payload。
+                    CopyDirectoryOverwrite(appCandidateDirectory, targetAppDirectory);
+                    if (!File.Exists(targetEntryPoint))
+                        throw new FileNotFoundException("同版本修复替换后缺少入口程序", targetEntryPoint);
+                    appReplaced = true;
+                }
 
                 previousState = VersionedLayoutStore.ReadState(dataRootPath);
                 string previousVersion = previousState?.ActiveVersion;
@@ -978,6 +1091,21 @@ namespace Ink_Canvas.Helpers
                     else if (!processStarted && stateChanged && previousState != null && !string.IsNullOrWhiteSpace(dataRootPath))
                     {
                         VersionedLayoutStore.WriteState(dataRootPath, previousState);
+                    }
+                    if (!processStarted && appReplaced && !string.IsNullOrWhiteSpace(targetAppDirectory))
+                    {
+                        DeleteDirectoryIfExists(targetAppDirectory);
+                        if (!string.IsNullOrWhiteSpace(appBackupPath) && Directory.Exists(appBackupPath))
+                        {
+                            MoveDirectoryWithFallback(appBackupPath, targetAppDirectory);
+                        }
+                    }
+                    else if (!processStarted && !string.IsNullOrWhiteSpace(appBackupPath) &&
+                             Directory.Exists(appBackupPath) &&
+                             !string.IsNullOrWhiteSpace(targetAppDirectory) &&
+                             !Directory.Exists(targetAppDirectory))
+                    {
+                        MoveDirectoryWithFallback(appBackupPath, targetAppDirectory);
                     }
                     if (!processStarted && launcherWritten && !string.IsNullOrWhiteSpace(rootPath))
                     {
@@ -1156,6 +1284,58 @@ namespace Ink_Canvas.Helpers
             }
             catch
             {
+            }
+        }
+
+        private static void MoveDirectoryWithFallback(string sourceDirectory, string destinationDirectory)
+        {
+            string sourceRoot = Path.GetPathRoot(Path.GetFullPath(sourceDirectory));
+            string destinationRoot = Path.GetPathRoot(Path.GetFullPath(destinationDirectory));
+            if (string.Equals(sourceRoot, destinationRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                Directory.Move(sourceDirectory, destinationDirectory);
+                return;
+            }
+
+            CopyDirectoryOverwrite(sourceDirectory, destinationDirectory);
+            DeleteDirectoryIfExists(sourceDirectory);
+        }
+
+        private static void MoveDirectoryWithRetry(string sourceDirectory, string destinationDirectory, int maxAttempts = 5)
+        {
+            Exception lastError = null;
+            for (int attempt = 0; attempt < maxAttempts; attempt++)
+            {
+                try
+                {
+                    MoveDirectoryWithFallback(sourceDirectory, destinationDirectory);
+                    return;
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    lastError = ex;
+                    if (attempt + 1 < maxAttempts)
+                        Thread.Sleep(300 * (attempt + 1));
+                }
+            }
+            if (lastError != null)
+                throw lastError;
+        }
+
+        private static void CopyDirectoryOverwrite(string sourceDirectory, string destinationDirectory)
+        {
+            Directory.CreateDirectory(destinationDirectory);
+            foreach (string directory in Directory.EnumerateDirectories(sourceDirectory, "*", SearchOption.AllDirectories))
+            {
+                string relative = Path.GetRelativePath(sourceDirectory, directory);
+                Directory.CreateDirectory(Path.Combine(destinationDirectory, relative));
+            }
+            foreach (string sourceFile in Directory.EnumerateFiles(sourceDirectory, "*", SearchOption.AllDirectories))
+            {
+                string relative = Path.GetRelativePath(sourceDirectory, sourceFile);
+                string targetFile = Path.Combine(destinationDirectory, relative);
+                EnsureParentDirectory(targetFile);
+                File.Copy(sourceFile, targetFile, overwrite: true);
             }
         }
 

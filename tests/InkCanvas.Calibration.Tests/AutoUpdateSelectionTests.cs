@@ -98,6 +98,16 @@ namespace InkCanvas.Calibration.Tests
                     net10Arm64CnbCandidates[0].PackageUrl,
                     "net10 arm64 CNB incremental package");
 
+                Select(UpdatePackageDotNetVersion.Net6, UpdatePackageArchitecture.X86, UpdatePackageRuntime.FrameworkDependent);
+                AssertEqual("InkCanvasForClass.CE.1.8.1.5.zip",
+                    AutoUpdateHelper.GetUpdateZipFileName("1.8.1.5"),
+                    "net6 x86 framework-dependent package has no -x86 suffix");
+                AssertEqual(
+                    "https://example.test/InkCanvasForClass.CE.1.8.1.5.zip",
+                    AutoUpdateHelper.AppendUpdatePackageSuffixBeforeZipExtension(
+                        "https://example.test/InkCanvasForClass.CE.1.8.1.5.zip"),
+                    "net6 x86 framework-dependent mirror URL stays unmarked");
+
                 Select(UpdatePackageDotNetVersion.Net6, UpdatePackageArchitecture.X64, UpdatePackageRuntime.SelfContained);
                 AssertEqual(true, AutoUpdateHelper.IsSelfContainedUpdatePackageSelected(),
                     "net6 update target still supports self-contained packages");
@@ -185,12 +195,68 @@ namespace InkCanvas.Calibration.Tests
                     "net10 build with net10 selected does not require repair");
                 AssertEqual(false, AutoUpdateHelper.IsRuntimeRepairRequiredFor(true, "net6"),
                     "net10 build is not automatically downgraded");
+
+                ReleaseEligibilityAndCnbFilteringTests();
                 RepositoryOverrideRoutesOnlyToFork();
             }
             finally
             {
                 SettingsManager.Settings = previousSettings;
             }
+        }
+
+        private static void ReleaseEligibilityAndCnbFilteringTests()
+        {
+            Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X64, UpdatePackageRuntime.FrameworkDependent);
+
+            var draftRelease = CreateRelease("1.8.2.0", "ICC CE 1.8.2.0 (.NET 10)", "1.8.2.0-x64-net10.zip");
+            draftRelease["draft"] = true;
+            draftRelease["prerelease"] = false;
+            AssertEqual(false,
+                AutoUpdateHelper.IsGithubReleaseEligibleForCurrentChannel(draftRelease, UpdateChannel.Beta),
+                "draft releases must never be eligible");
+
+            var prerelease = CreateRelease("1.8.1.5", "ICC CE 1.8.1.5 (.NET 10)", "1.8.1.5-x64-net10.zip");
+            prerelease["draft"] = false;
+            prerelease["prerelease"] = true;
+            AssertEqual(false,
+                AutoUpdateHelper.IsGithubReleaseEligibleForCurrentChannel(prerelease, UpdateChannel.Release),
+                "Release channel must exclude GitHub prereleases");
+            AssertEqual(true,
+                AutoUpdateHelper.IsGithubReleaseEligibleForCurrentChannel(prerelease, UpdateChannel.Preview),
+                "Preview channel accepts community-beta prereleases");
+            AssertEqual(true,
+                AutoUpdateHelper.IsGithubReleaseEligibleForCurrentChannel(prerelease, UpdateChannel.Beta),
+                "Beta channel accepts prereleases");
+
+            var net10OnlyWithManifest = CreateRelease(
+                "1.8.2.0",
+                "ICC CE 1.8.2.0 (.NET 10)",
+                "1.8.2.0-x64-net10.zip",
+                "1.8.2.0.manifest.json");
+            net10OnlyWithManifest["draft"] = false;
+            net10OnlyWithManifest["prerelease"] = false;
+            Select(UpdatePackageDotNetVersion.Net6, UpdatePackageArchitecture.X64, UpdatePackageRuntime.FrameworkDependent);
+            AssertEqual(false,
+                AutoUpdateHelper.IsGithubReleaseEligibleForCurrentChannel(net10OnlyWithManifest, UpdateChannel.Release),
+                "net6 client must not match a net10-only release just because a unified manifest exists");
+
+            string mixedCnbHtml =
+                "<html>" +
+                "<a>InkCanvasForClass.CE.1.8.1.0-x64-net10.zip</a>" +
+                "<a>InkCanvasForClass.CE.1.8.1.5-x64-net10.zip</a>" +
+                "<a>InkCanvasForClass.CE.1.8.2.0-x64.zip</a>" +
+                "<a>InkCanvasForClass.CE.1.8.2.1-x64.zip</a>" +
+                "</html>";
+            AssertEqual("1.8.1.0",
+                AutoUpdateHelper.ExtractHighestVersionFromCnbPageHtml(mixedCnbHtml, UpdateChannel.Release, "net10"),
+                "CNB Release + net10 must skip prereleases and net6-only assets");
+            AssertEqual("1.8.1.5",
+                AutoUpdateHelper.ExtractHighestVersionFromCnbPageHtml(mixedCnbHtml, UpdateChannel.Beta, "net10"),
+                "CNB Beta + net10 must skip net6-only assets and pick highest net10 prerelease");
+            AssertEqual("1.8.2.0",
+                AutoUpdateHelper.ExtractHighestVersionFromCnbPageHtml(mixedCnbHtml, UpdateChannel.Release, "net6"),
+                "CNB Release + net6 must skip prereleases and net10 assets");
         }
 
         private static void RepositoryOverrideRoutesOnlyToFork()

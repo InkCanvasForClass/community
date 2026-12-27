@@ -1,6 +1,7 @@
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Security.Principal;
 using System.Windows;
 
@@ -26,13 +27,22 @@ namespace Ink_Canvas.Helpers
         public static void RestartApp(bool asAdmin)
         {
             Process successor = null;
+            bool releasedMutex = false;
             try
             {
                 App.IsAppExitByUser = true;
 
                 (Application.Current as App)?.ReleaseMutexForRestart();
+                releasedMutex = true;
 
                 string exePath = AppPaths.GetLaunchTargetPath();
+                string currentExePath = AppPaths.GetCurrentProcessPath();
+                bool launchedViaLauncher = !string.IsNullOrWhiteSpace(exePath) &&
+                    !string.IsNullOrWhiteSpace(currentExePath) &&
+                    !string.Equals(
+                        Path.GetFullPath(exePath),
+                        Path.GetFullPath(currentExePath),
+                        StringComparison.OrdinalIgnoreCase);
 
                 if (asAdmin)
                 {
@@ -59,7 +69,7 @@ namespace Ink_Canvas.Helpers
                     successor = Process.Start(new ProcessStartInfo(exePath) { UseShellExecute = true });
                 }
 
-                if (!WaitForSuccessorToSurvive(successor))
+                if (!WaitForSuccessorToSurvive(successor, launchedViaLauncher))
                 {
                     // 新实例启动后立刻退出：宁可保留当前实例，也不能变成"旧进程退了、新进程没起来"。
                     throw new InvalidOperationException("重启的新实例在启动观察期内已退出");
@@ -69,9 +79,13 @@ namespace Ink_Canvas.Helpers
             }
             catch (Exception ex)
             {
-                // 启动失败（UAC 被取消、新实例秒退等）：回滚退出状态并保留当前实例，
+                // 启动失败（UAC 被取消、新实例秒退等）：回滚退出状态并恢复互斥体、保留当前实例，
                 // 避免"已标记退出但进程未退"的半退出残留，同时让用户能感知失败原因。
                 App.IsAppExitByUser = false;
+                if (releasedMutex)
+                {
+                    (Application.Current as App)?.ReacquireMutexAfterFailedRestart();
+                }
                 LogHelper.WriteLogToFile($"重启应用失败，已保留当前实例: {ex.Message}", LogHelper.LogType.Error);
             }
             finally
@@ -82,13 +96,30 @@ namespace Ink_Canvas.Helpers
 
         /// <summary>
         /// 重启就绪等待：以"新实例进入消息循环（界面就绪）"为完成条件，而不是固定时长。
-        /// 快设备通常几百毫秒内返回，慢设备可一直等到真正就绪；
-        /// 启动即崩（0xC000007b、缺 DLL 等）会在等待期间返回 false，
-        /// 此时保留旧进程，避免出现"旧进程退出、新进程未起来"的重启失败。
+        /// 在根启动器布局下，NativeAOT 启动器拉起目标 app-&lt;ver&gt; 后会立即返回 0，
+        /// 因此按启动器退出码（0=拉起成功，非0=失败）或持续运行（如正在下载运行时）判断结果。
         /// </summary>
-        private static bool WaitForSuccessorToSurvive(Process successor)
+        private static bool WaitForSuccessorToSurvive(Process successor, bool launchedViaLauncher)
         {
             if (successor == null) return true; // 无句柄（令牌降权/explorer 中转路径）时无法观察
+
+            if (launchedViaLauncher)
+            {
+                try
+                {
+                    if (successor.WaitForExit(10000))
+                    {
+                        return successor.ExitCode == 0;
+                    }
+                    // 启动器仍在运行（例如正在展示运行时下载进度），视为已正常接管。
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    LogHelper.WriteLogToFile($"重启 | 观察根启动器退出状态失败: {ex.Message}", LogHelper.LogType.Warning);
+                    return true;
+                }
+            }
 
             try
             {
@@ -157,7 +188,9 @@ namespace Ink_Canvas.Helpers
                         : UIAccessHelper.RestartAsNormalUserWithUIAccess();
                 }
 
-                string exePath = Process.GetCurrentProcess().MainModule.FileName;
+                // 优先通过根启动器拉起提权 helper（启动器会在检测到 --enable-uia-topmost-helper 时等待子进程并透传退出码），
+                // 确保仅依赖私有 runtime\win-<arch> 的设备在 UAC 提权丢失环境块后仍能正确注入 DOTNET_ROOT。
+                string exePath = AppPaths.GetLaunchTargetPath();
                 string forwardArgs = UIAccessHelper.BuildForwardArgsArgument();
                 ProcessStartInfo psi;
                 Process helperProcess;
@@ -239,7 +272,7 @@ namespace Ink_Canvas.Helpers
                 }
                 else
                 {
-                    string exePath = Process.GetCurrentProcess().MainModule.FileName;
+                    string exePath = AppPaths.GetLaunchTargetPath();
                     ProcessStartInfo psi;
 
                     // 提权重启链会经过一个管理员 helper 进程，helper 自身只带 UIA 开关，

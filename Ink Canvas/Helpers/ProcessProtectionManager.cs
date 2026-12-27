@@ -28,6 +28,7 @@ namespace Ink_Canvas.Helpers
             "Backups",
             "Logs",
             "AutoUpdate",
+            "Update",
             "Fonts"
         };
 
@@ -81,6 +82,19 @@ namespace Ink_Canvas.Helpers
                     catch { }
                 }
             });
+        }
+
+        /// <summary>
+        /// 同步关闭进程保护并立即释放所有已持有的文件/目录锁，供更新安装或本地版本切换前调用，
+        /// 避免 ThreadPool 异步解锁与后续文件替换发生竞态。
+        /// </summary>
+        public static void DisableSynchronously()
+        {
+            lock (_lock)
+            {
+                _enabled = false;
+            }
+            Disable();
         }
 
         /// <summary>
@@ -633,7 +647,7 @@ namespace Ink_Canvas.Helpers
         /// </summary>
         /// <param name="path">要检查的文件或目录路径。</param>
         /// <returns>`true` 如果路径位于任何配置为排除的子目录下，`false` 否则。</returns>
-        private static bool IsExcludedPath(string path)
+        internal static bool IsExcludedPath(string path)
         {
             try
             {

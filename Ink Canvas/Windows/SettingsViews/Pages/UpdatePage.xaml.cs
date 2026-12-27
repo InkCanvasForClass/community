@@ -664,6 +664,17 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         #region 检查 / 下载 / 安装
 
+        private void SyncAvailableUpdateToMainWindow()
+        {
+            if (Application.Current?.MainWindow is MainWindow mainWindow &&
+                !string.IsNullOrEmpty(_remoteVersion))
+            {
+                mainWindow.AvailableLatestVersion = _remoteVersion;
+                mainWindow.AvailableLatestLineGroup = _remoteLineGroup;
+                mainWindow.AvailableLatestReleaseNotes = _remoteReleaseNotes;
+            }
+        }
+
         private async void CheckUpdateButton_Click(object sender, RoutedEventArgs e)
         {
             ApplyState(UpdateUiState.Checking);
@@ -671,60 +682,19 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             {
                 LogHelper.WriteLogToFile("ManualUpdate | Manual update button clicked");
 
-                string remoteVersion = null;
-                string apiReleaseNotes = null;
-                AutoUpdateHelper.UpdateLineGroup lineGroup = null;
-
-                if (SettingsManager.Settings.Startup.IsSmartUpdate)
-                {
-                    var (rv, lg, notes) = await AutoUpdateHelper.CheckForUpdates(
-                        SettingsManager.Settings.Startup.UpdateChannel, true, false);
-                    remoteVersion = rv;
-                    lineGroup = lg;
-                    apiReleaseNotes = notes;
-                }
-                else
-                {
-                    // 优先通过 GitHub Releases API 获取最新版本
-                    try
-                    {
-                        var releases = await AutoUpdateHelper.GetAllGithubReleases(SettingsManager.Settings.Startup.UpdateChannel);
-                        var latest = releases?
-                            .OrderByDescending(r => ParseVersionForSort(r.version))
-                            .Select(r => Tuple.Create(r.version, r.downloadUrl, r.releaseNotes))
-                            .FirstOrDefault();
-                        if (latest != null && !string.IsNullOrEmpty(latest.Item1))
-                        {
-                            var localVersion = new Version(GetCurrentVersion());
-                            var remote = ParseVersionForSort(latest.Item1);
-                            if (remote > localVersion)
-                            {
-                                remoteVersion = latest.Item1.TrimStart('v', 'V');
-                                apiReleaseNotes = latest.Item3;
-                            }
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        LogHelper.WriteLogToFile($"UpdatePage | GitHub API 检查更新失败，回退到 CheckForUpdates: {ex.Message}", LogHelper.LogType.Warning);
-                    }
-
-                    // 回退：调用统一的 CheckForUpdates（包含镜像源 txt 方案）
-                    if (string.IsNullOrEmpty(remoteVersion))
-                    {
-                        var (rv, lg, notes) = await AutoUpdateHelper.CheckForUpdates(
-                            SettingsManager.Settings.Startup.UpdateChannel, true, false);
-                        remoteVersion = rv;
-                        lineGroup = lg;
-                        if (string.IsNullOrEmpty(apiReleaseNotes)) apiReleaseNotes = notes;
-                    }
-                }
+                // 手动检查跳过自动更新灰度策略，但不强制把当前同版本或更旧版本误报为可更新
+                var (remoteVersion, lineGroup, apiReleaseNotes) = await AutoUpdateHelper.CheckForUpdates(
+                    SettingsManager.Settings.Startup.UpdateChannel,
+                    alwaysGetRemote: false,
+                    isVersionFix: false,
+                    isManualCheck: true);
 
                 if (!string.IsNullOrEmpty(remoteVersion))
                 {
                     _remoteVersion = remoteVersion;
                     _remoteLineGroup = lineGroup;
                     _remoteReleaseNotes = apiReleaseNotes;
+                    SyncAvailableUpdateToMainWindow();
 
                     if (!string.IsNullOrEmpty(apiReleaseNotes))
                         ChangelogViewer.Markdown = apiReleaseNotes;
@@ -744,23 +714,11 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         }
 
         private bool _downloadCancelled;
-        private static List<AutoUpdateHelper.UpdateLineGroup> _cachedOrderedGroups;
-        private static UpdateChannel _cachedGroupsChannel;
-
-        private static async System.Threading.Tasks.Task<List<AutoUpdateHelper.UpdateLineGroup>> GetOrderedGroupsCachedAsync(UpdateChannel channel)
-        {
-            if (_cachedOrderedGroups != null && _cachedOrderedGroups.Count > 0 && _cachedGroupsChannel == channel)
-                return _cachedOrderedGroups;
-            var groups = await AutoUpdateHelper.GetAvailableLineGroupsOrdered(channel);
-            _cachedOrderedGroups = groups;
-            _cachedGroupsChannel = channel;
-            return groups;
-        }
 
         private async System.Threading.Tasks.Task<bool> DownloadWithProgressAsync()
         {
             _downloadCancelled = false;
-            var availableGroups = await GetOrderedGroupsCachedAsync(SettingsManager.Settings.Startup.UpdateChannel);
+            var availableGroups = await AutoUpdateHelper.GetAvailableLineGroupsOrdered(SettingsManager.Settings.Startup.UpdateChannel);
             var groups = AutoUpdateHelper.BuildDownloadGroupOrder(_remoteLineGroup, availableGroups);
             if (groups == null || groups.Count == 0)
             {
@@ -799,6 +757,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     return;
                 }
 
+                SyncAvailableUpdateToMainWindow();
+
                 MessageBoxResult result = MessageBoxHelper.Show(
                     this,
                     UpdateStrings.InstallUpdate_Msg,
@@ -808,9 +768,11 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
                 if (result == MessageBoxResult.OK)
                 {
-                    App.IsAppExitByUser = true;
-                    AutoUpdateHelper.InstallNewVersionApp(_remoteVersion, true);
-                    Application.Current.Shutdown();
+                    bool started = AutoUpdateHelper.InstallNewVersionApp(_remoteVersion, true);
+                    if (!started)
+                    {
+                        ApplyState(UpdateUiState.NetworkError, UpdateStrings.Msg_UpdateDownloadFailed);
+                    }
                 }
                 else
                 {
@@ -864,6 +826,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     return;
                 }
 
+                SyncAvailableUpdateToMainWindow();
                 SettingsManager.Settings.Startup.IsAutoUpdate = true;
                 SettingsManager.Settings.Startup.IsAutoUpdateWithSilence = true;
                 SettingsManager.SaveSettingsToFile();
@@ -1161,11 +1124,21 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             LocalVersionStatusText.Text = string.Format(UpdateStrings.Installed_SwitchInProgress, target.Version);
             LocalVersionStatusBorder.Visibility = Visibility.Visible;
 
+            bool wasProcessProtectionEnabled = ProcessProtectionManager.Enabled;
+            if (wasProcessProtectionEnabled)
+            {
+                try { ProcessProtectionManager.DisableSynchronously(); } catch { }
+            }
+
             App.IsUpdateInstalling = true;
             bool launched = VersionedUpdateManager.TryLaunchInstalledVersion(target.Version, true, out string error);
             if (!launched)
             {
                 App.IsUpdateInstalling = false;
+                if (wasProcessProtectionEnabled)
+                {
+                    try { ProcessProtectionManager.SetEnabled(true); } catch { }
+                }
                 _isSwitchingLocalVersion = false;
                 LocalVersionStatusBorder.Visibility = Visibility.Collapsed;
                 UpdateActionButtonsState();

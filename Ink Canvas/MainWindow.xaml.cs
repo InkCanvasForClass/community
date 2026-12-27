@@ -2235,174 +2235,179 @@ namespace Ink_Canvas
 
                 // 使用当前选择的更新通道检查更新
                 var (remoteVersion, lineGroup, apiReleaseNotes) = await AutoUpdateHelper.CheckForUpdates(Settings.Startup.UpdateChannel);
-                AvailableLatestVersion = remoteVersion;
-                AvailableLatestLineGroup = lineGroup;
-                AvailableLatestReleaseNotes = apiReleaseNotes;
-
-                // 声明下载状态变量，用于整个方法
-                bool isDownloadSuccessful = false;
-
-                bool hasValidLineGroup = lineGroup != null;
-
-                if (AvailableLatestVersion != null)
-                {
-                    try
-                    {
-                        await Dispatcher.InvokeAsync(() =>
-                        {
-                            timerCheckAutoUpdateRetry.Stop();
-                            updateCheckRetryCount = 0;
-                        });
-                    }
-                    catch (TaskCanceledException) { }
-                    catch (ObjectDisposedException) { }
-
-                    if (AutoUpdateHelper.IsRuntimeRepairRequired())
-                    {
-                        LogHelper.WriteLogToFile(
-                            $"AutoUpdate | 检测到 net6/net10 运行时错配，开始自动修复到 {AvailableLatestVersion}");
-                        bool repairDownloaded = await DownloadUpdateWithFallback(
-                            AvailableLatestVersion,
-                            AvailableLatestLineGroup,
-                            Settings.Startup.UpdateChannel);
-                        if (repairDownloaded)
-                        {
-                            try
-                            {
-                                App.IsAppExitByUser = true;
-                                AutoUpdateHelper.InstallNewVersionApp(AvailableLatestVersion, true);
-                                _ = Dispatcher.BeginInvoke(new Action(() =>
-                                {
-                                    if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
-                                        Application.Current?.Shutdown();
-                                }));
-                                return;
-                            }
-                            catch (Exception ex)
-                            {
-                                LogHelper.WriteLogToFile(
-                                    $"AutoUpdate | 启动运行时修复安装失败: {ex.Message}",
-                                    LogHelper.LogType.Error);
-                            }
-                        }
-                        else
-                        {
-                            LogHelper.WriteLogToFile(
-                                "AutoUpdate | 运行时修复包下载失败，保留普通更新提示",
-                                LogHelper.LogType.Warning);
-                        }
-                    }
-
-                    // 检测到新版本
-                    LogHelper.WriteLogToFile($"AutoUpdate | New version available: {AvailableLatestVersion}");
-
-                    var updateMessage = new NotificationMessage
-                    {
-                        Id = "update-" + AvailableLatestVersion,
-                        Type = NotificationMessageType.Update,
-                        Level = NotificationMessageLevel.Normal,
-                        Title = NotificationStrings.UpdateTitle,
-                        Summary = string.Format(NotificationStrings.NewVersion, AvailableLatestVersion),
-                        Content = AvailableLatestReleaseNotes ?? string.Empty,
-                        Icon = "Update",
-                        ActionText = NotificationStrings.ViewDetails,
-                        DisplaySeconds = Settings?.Notification?.UpdateDurationSeconds > 0 ? Settings.Notification.UpdateDurationSeconds : 3,
-                        Source = "update",
-                        Action = () =>
-                        {
-                            try
-                            {
-                                Ink_Canvas.SettingsHost.SettingsRoute.Open("UpdatePage");
-                            }
-                            catch (Exception ex)
-                            {
-                                LogHelper.WriteLogToFile($"打开更新设置页失败: {ex.Message}", LogHelper.LogType.Warning);
-                            }
-                        }
-                    };
-
-                    NotificationCenterService.Enqueue(updateMessage);
-
-                    // 检查是否是用户选择跳过的版本
-                    if (!string.IsNullOrEmpty(Settings.Startup.SkippedVersion) &&
-                        Settings.Startup.SkippedVersion == AvailableLatestVersion)
-                    {
-                        LogHelper.WriteLogToFile($"AutoUpdate | Version {AvailableLatestVersion} was marked to be skipped by the user");
-                        return; // 跳过此版本，不执行更新操作
-                    }
-
-                    // 如果检测到的版本与跳过的版本不同，则清除跳过版本记录
-                    // 这确保用户只能跳过当前最新版本，而不是永久跳过所有更新
-                    if (!string.IsNullOrEmpty(Settings.Startup.SkippedVersion) &&
-                        Settings.Startup.SkippedVersion != AvailableLatestVersion)
-                    {
-                        LogHelper.WriteLogToFile($"AutoUpdate | Detected new version {AvailableLatestVersion} different from skipped version {Settings.Startup.SkippedVersion}, clearing skip record");
-                        Settings.Startup.SkippedVersion = "";
-                        try { await Dispatcher.InvokeAsync(() => SaveSettingsToFile()); } catch (TaskCanceledException) { } catch (ObjectDisposedException) { }
-                    }
-
-                    // 如果启用了静默更新，则自动下载更新而不显示提示
-                    if (Settings.Startup.IsAutoUpdateWithSilence)
-                    {
-                        LogHelper.WriteLogToFile("AutoUpdate | Silent update enabled, downloading update automatically without notification");
-
-                        // 静默下载更新，使用多线路组下载功能
-                        isDownloadSuccessful = await DownloadUpdateWithFallback(AvailableLatestVersion, AvailableLatestLineGroup, Settings.Startup.UpdateChannel);
-
-                        if (isDownloadSuccessful)
-                        {
-                            LogHelper.WriteLogToFile("AutoUpdate | Update downloaded successfully, will install when conditions are met");
-
-                            // 启动检查定时器，定期检查是否可以安装
-                            try { await Dispatcher.InvokeAsync(() => timerCheckAutoUpdateWithSilence.Start()); } catch (TaskCanceledException) { } catch (ObjectDisposedException) { }
-                        }
-                        else
-                        {
-                            LogHelper.WriteLogToFile("AutoUpdate | Silent update download failed", LogHelper.LogType.Error);
-                        }
-
-                        return;
-                    }
-
-                    // 如果没有启用静默更新，则记录日志并依赖 Toast 通知用户。
-                    // 用户可在 设置 → 更新 中查看版本说明并选择更新方式。
-                    LogHelper.WriteLogToFile(
-                        $"AutoUpdate | New version {AvailableLatestVersion} available; user notified via toast, will act from settings page.");
-                }
-                else if (hasValidLineGroup)
-                {
-                    LogHelper.WriteLogToFile("AutoUpdate | Current version is already the latest, no retry needed");
-
-                    try
-                    {
-                        await Dispatcher.InvokeAsync(() =>
-                        {
-                            timerCheckAutoUpdateRetry.Stop();
-                            updateCheckRetryCount = 0;
-                        });
-                    }
-                    catch (TaskCanceledException) { }
-                    catch (ObjectDisposedException) { }
-                }
-                else
-                {
-                    // 检查更新失败，启动重试定时器
-                    LogHelper.WriteLogToFile("AutoUpdate | Update check failed, starting retry timer");
-
-                    // 重置重试计数
-                    updateCheckRetryCount = 0;
-
-                    // 启动重试定时器，10分钟后重新检查
-                    try { await Dispatcher.InvokeAsync(() => timerCheckAutoUpdateRetry.Start()); } catch (TaskCanceledException) { } catch (ObjectDisposedException) { }
-
-                    // 清理更新文件夹
-                    AutoUpdateHelper.DeleteUpdatesFolder();
-                }
+                await ProcessUpdateCheckResultAsync(remoteVersion, lineGroup, apiReleaseNotes, fromRetry: false);
             }
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"AutoUpdate | Error in AutoUpdate: {ex.Message}", LogHelper.LogType.Error);
             }
+        }
+
+        internal async Task<bool> ProcessUpdateCheckResultAsync(
+            string remoteVersion,
+            AutoUpdateHelper.UpdateLineGroup lineGroup,
+            string apiReleaseNotes,
+            bool fromRetry)
+        {
+            AvailableLatestVersion = remoteVersion;
+            AvailableLatestLineGroup = lineGroup;
+            AvailableLatestReleaseNotes = apiReleaseNotes;
+
+            bool isDownloadSuccessful = false;
+            bool hasValidLineGroup = lineGroup != null;
+
+            if (AvailableLatestVersion != null)
+            {
+                try
+                {
+                    await Dispatcher.InvokeAsync(() =>
+                    {
+                        timerCheckAutoUpdateRetry.Stop();
+                        updateCheckRetryCount = 0;
+                    });
+                }
+                catch (TaskCanceledException) { }
+                catch (ObjectDisposedException) { }
+
+                if (AutoUpdateHelper.IsRuntimeRepairRequired())
+                {
+                    LogHelper.WriteLogToFile(
+                        $"AutoUpdate | 检测到 net6/net10 运行时错配，开始自动修复到 {AvailableLatestVersion}");
+                    bool repairDownloaded = await DownloadUpdateWithFallback(
+                        AvailableLatestVersion,
+                        AvailableLatestLineGroup,
+                        Settings.Startup.UpdateChannel);
+                    if (repairDownloaded)
+                    {
+                        try
+                        {
+                            if (AutoUpdateHelper.InstallNewVersionApp(AvailableLatestVersion, true))
+                                return true;
+                        }
+                        catch (Exception ex)
+                        {
+                            LogHelper.WriteLogToFile(
+                                $"AutoUpdate | 启动运行时修复安装失败: {ex.Message}",
+                                LogHelper.LogType.Error);
+                        }
+                    }
+                    else
+                    {
+                        LogHelper.WriteLogToFile(
+                            "AutoUpdate | 运行时修复包下载失败，保留普通更新提示",
+                            LogHelper.LogType.Warning);
+                    }
+                }
+
+                // 检测到新版本
+                LogHelper.WriteLogToFile($"AutoUpdate | New version available: {AvailableLatestVersion}");
+
+                var updateMessage = new NotificationMessage
+                {
+                    Id = "update-" + AvailableLatestVersion,
+                    Type = NotificationMessageType.Update,
+                    Level = NotificationMessageLevel.Normal,
+                    Title = NotificationStrings.UpdateTitle,
+                    Summary = string.Format(NotificationStrings.NewVersion, AvailableLatestVersion),
+                    Content = AvailableLatestReleaseNotes ?? string.Empty,
+                    Icon = "Update",
+                    ActionText = NotificationStrings.ViewDetails,
+                    DisplaySeconds = Settings?.Notification?.UpdateDurationSeconds > 0 ? Settings.Notification.UpdateDurationSeconds : 3,
+                    Source = "update",
+                    Action = () =>
+                    {
+                        try
+                        {
+                            Ink_Canvas.SettingsHost.SettingsRoute.Open("UpdatePage");
+                        }
+                        catch (Exception ex)
+                        {
+                            LogHelper.WriteLogToFile($"打开更新设置页失败: {ex.Message}", LogHelper.LogType.Warning);
+                        }
+                    }
+                };
+
+                NotificationCenterService.Enqueue(updateMessage);
+
+                // 检查是否是用户选择跳过的版本
+                if (!string.IsNullOrEmpty(Settings.Startup.SkippedVersion) &&
+                    Settings.Startup.SkippedVersion == AvailableLatestVersion)
+                {
+                    LogHelper.WriteLogToFile($"AutoUpdate | Version {AvailableLatestVersion} was marked to be skipped by the user");
+                    return true; // 跳过此版本，不执行更新操作
+                }
+
+                // 如果检测到的版本与跳过的版本不同，则清除跳过版本记录
+                // 这确保用户只能跳过当前最新版本，而不是永久跳过所有更新
+                if (!string.IsNullOrEmpty(Settings.Startup.SkippedVersion) &&
+                    Settings.Startup.SkippedVersion != AvailableLatestVersion)
+                {
+                    LogHelper.WriteLogToFile($"AutoUpdate | Detected new version {AvailableLatestVersion} different from skipped version {Settings.Startup.SkippedVersion}, clearing skip record");
+                    Settings.Startup.SkippedVersion = "";
+                    try { await Dispatcher.InvokeAsync(() => SaveSettingsToFile()); } catch (TaskCanceledException) { } catch (ObjectDisposedException) { }
+                }
+
+                // 如果启用了静默更新，则自动下载更新而不显示提示
+                if (Settings.Startup.IsAutoUpdateWithSilence)
+                {
+                    LogHelper.WriteLogToFile("AutoUpdate | Silent update enabled, downloading update automatically without notification");
+
+                    // 静默下载更新，使用多线路组下载功能
+                    isDownloadSuccessful = await DownloadUpdateWithFallback(AvailableLatestVersion, AvailableLatestLineGroup, Settings.Startup.UpdateChannel);
+
+                    if (isDownloadSuccessful)
+                    {
+                        LogHelper.WriteLogToFile("AutoUpdate | Update downloaded successfully, will install when conditions are met");
+
+                        // 启动检查定时器，定期检查是否可以安装
+                        try { await Dispatcher.InvokeAsync(() => timerCheckAutoUpdateWithSilence.Start()); } catch (TaskCanceledException) { } catch (ObjectDisposedException) { }
+                    }
+                    else
+                    {
+                        LogHelper.WriteLogToFile("AutoUpdate | Silent update download failed", LogHelper.LogType.Error);
+                    }
+
+                    return true;
+                }
+
+                // 如果没有启用静默更新，则记录日志并依赖 Toast 通知用户。
+                // 用户可在 设置 → 更新 中查看版本说明并选择更新方式。
+                LogHelper.WriteLogToFile(
+                    $"AutoUpdate | New version {AvailableLatestVersion} available; user notified via toast, will act from settings page.");
+                return true;
+            }
+            else if (hasValidLineGroup)
+            {
+                LogHelper.WriteLogToFile("AutoUpdate | Current version is already the latest, no retry needed");
+
+                try
+                {
+                    await Dispatcher.InvokeAsync(() =>
+                    {
+                        timerCheckAutoUpdateRetry.Stop();
+                        updateCheckRetryCount = 0;
+                    });
+                }
+                catch (TaskCanceledException) { }
+                catch (ObjectDisposedException) { }
+                return true;
+            }
+            else if (!fromRetry)
+            {
+                // 检查更新失败，启动重试定时器
+                LogHelper.WriteLogToFile("AutoUpdate | Update check failed, starting retry timer");
+
+                // 重置重试计数
+                updateCheckRetryCount = 0;
+
+                // 启动重试定时器，10分钟后重新检查
+                try { await Dispatcher.InvokeAsync(() => timerCheckAutoUpdateRetry.Start()); } catch (TaskCanceledException) { } catch (ObjectDisposedException) { }
+
+                // 清理更新文件夹
+                AutoUpdateHelper.DeleteUpdatesFolder();
+            }
+
+            return false;
         }
 
         // 添加一个辅助方法，根据当前编辑模式设置光标

@@ -1487,22 +1487,11 @@ namespace Ink_Canvas
                 {
                     LogHelper.WriteLogToFile("AutoUpdate | Installing update now");
 
-                    // 设置为用户主动退出，避免被看门狗判定为崩溃
-                    App.IsAppExitByUser = true;
-
-                    // 执行更新安装
-                    AutoUpdateHelper.InstallNewVersionApp(AvailableLatestVersion, true);
-
-                    // 关闭应用程序
-                    try
+                    // 执行更新安装（成功启动交接进程时由 InstallNewVersionApp 内部标记用户退出并关闭当前实例）
+                    if (!AutoUpdateHelper.InstallNewVersionApp(AvailableLatestVersion, true))
                     {
-                        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
-                        // 使用 BeginInvoke 避免在 Invoke 闭包内同步等待自身调度导致 UI 死锁
-                        Dispatcher.BeginInvoke(new Action(() => { Application.Current.Shutdown(); }));
-                    }
-                    catch (Exception ex)
-                    {
-                        LogHelper.WriteLogToFile($"[Settings] 静默更新安装后投递 Application.Shutdown 失败: {ex.Message}", LogHelper.LogType.Info);
+                        LogHelper.WriteLogToFile("AutoUpdate | Failed to launch update installer, will retry later", LogHelper.LogType.Warning);
+                        timerCheckAutoUpdateWithSilence.Start();
                     }
                 }
                 else
@@ -1572,17 +1561,14 @@ namespace Ink_Canvas
 
                 // 使用当前选择的更新通道检查更新
                 var (remoteVersion, lineGroup, apiReleaseNotes) = await AutoUpdateHelper.CheckForUpdates(Settings.Startup.UpdateChannel);
-                AvailableLatestVersion = remoteVersion;
-                AvailableLatestLineGroup = lineGroup;
-                AvailableLatestReleaseNotes = apiReleaseNotes;
+                bool handled = await ProcessUpdateCheckResultAsync(remoteVersion, lineGroup, apiReleaseNotes, fromRetry: true);
 
-                if (AvailableLatestVersion != null)
+                if (handled)
                 {
-                    // 检查更新成功，重置重试计数
-                    updateCheckRetryCount = 0;
-                    LogHelper.WriteLogToFile($"AutoUpdate | Retry successful, found new version: {AvailableLatestVersion}");
-
-                    // 停止重试定时器，因为已经找到了更新
+                    LogHelper.WriteLogToFile(
+                        AvailableLatestVersion != null
+                            ? $"AutoUpdate | Retry successful, processed new version: {AvailableLatestVersion}"
+                            : "AutoUpdate | Retry confirmed current version is up to date, stopping retry timer");
                     return;
                 }
                 else

@@ -410,6 +410,9 @@ namespace Ink_Canvas.Helpers
         [JsonProperty("targetPath")]
         public string TargetPath { get; set; }
 
+        [JsonProperty("appCandidatePath")]
+        public string AppCandidatePath { get; set; }
+
         [JsonProperty("launcherCandidatePath")]
         public string LauncherCandidatePath { get; set; }
 

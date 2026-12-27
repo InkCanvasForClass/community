@@ -56,6 +56,21 @@ namespace Ink_Canvas
             }
         }
 
+        public void ReacquireMutexAfterFailedRestart()
+        {
+            try
+            {
+                if (mutex == null)
+                {
+                    mutex = AcquireStandardMutexWithRetry();
+                }
+            }
+            catch (Exception ex)
+            {
+                ExceptionHandler.HandleException(ex, "重启失败后重新占用互斥体失败", LogHelper.LogType.Warning);
+            }
+        }
+
         /// <summary>
         /// 标准单实例互斥体名。所有启动路径最终都应占用此名，避免出现无人持有导致的无限多开。
         /// </summary>

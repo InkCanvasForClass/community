@@ -845,17 +845,21 @@ namespace Ink_Canvas.Helpers
             var si = new STARTUPINFOW { cb = (uint)Marshal.SizeOf(typeof(STARTUPINFOW)) };
             GetStartupInfoW(ref si);
 
-            IntPtr environment = IntPtr.Zero;
-            uint creationFlags = CREATE_UNICODE_ENVIRONMENT;
-            if (CreateEnvironmentBlock(out environment, token, false))
+            IntPtr baseEnvironment = IntPtr.Zero;
+            IntPtr mergedEnvironment = IntPtr.Zero;
+            uint creationFlags = 0;
+            if (CreateEnvironmentBlock(out baseEnvironment, token, false))
             {
-                creationFlags |= CREATE_UNICODE_ENVIRONMENT;
+                mergedEnvironment = TryMergePrivateDotnetEnvironment(baseEnvironment);
+                creationFlags = CREATE_UNICODE_ENVIRONMENT;
             }
             else
             {
                 int envErr = Marshal.GetLastWin32Error();
                 LogHelper.WriteLogToFile($"UIAccess | CreateEnvironmentBlock 失败，使用当前环境继续启动: {envErr}", LogHelper.LogType.Warning);
             }
+
+            IntPtr effectiveEnvironment = mergedEnvironment != IntPtr.Zero ? mergedEnvironment : baseEnvironment;
 
             try
             {
@@ -867,7 +871,7 @@ namespace Ink_Canvas.Helpers
                         exePath,
                         cmdBuilder,
                         creationFlags,
-                        environment,
+                        effectiveEnvironment,
                         workDir,
                         ref si,
                         out PROCESS_INFORMATION pi);
@@ -904,10 +908,84 @@ namespace Ink_Canvas.Helpers
             }
             finally
             {
-                if (environment != IntPtr.Zero)
+                if (mergedEnvironment != IntPtr.Zero)
                 {
-                    DestroyEnvironmentBlock(environment);
+                    Marshal.FreeHGlobal(mergedEnvironment);
                 }
+                if (baseEnvironment != IntPtr.Zero)
+                {
+                    DestroyEnvironmentBlock(baseEnvironment);
+                }
+            }
+        }
+
+        private static readonly string[] PreservedDotnetEnvVariables =
+        {
+            "DOTNET_ROOT",
+            "DOTNET_ROOT_X64",
+            "DOTNET_ROOT_X86",
+            "DOTNET_ROOT_ARM64",
+            "DOTNET_MULTILEVEL_LOOKUP"
+        };
+
+        /// <summary>
+        /// 将当前进程的私有 .NET 运行时环境变量（由根启动器注入）合并到 CreateEnvironmentBlock 返回的
+        /// Unicode 环境块中，避免在无全局 .NET 10 运行时的设备上经 UIAccess/降权重启后找不到运行时。
+        /// </summary>
+        private static IntPtr TryMergePrivateDotnetEnvironment(IntPtr baseEnvironment)
+        {
+            if (baseEnvironment == IntPtr.Zero)
+                return IntPtr.Zero;
+
+            var overrides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string name in PreservedDotnetEnvVariables)
+            {
+                string value = Environment.GetEnvironmentVariable(name);
+                if (!string.IsNullOrEmpty(value))
+                    overrides[name] = value;
+            }
+            if (overrides.Count == 0)
+                return IntPtr.Zero;
+
+            try
+            {
+                var merged = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                int charOffset = 0;
+                while (true)
+                {
+                    IntPtr entryPtr = IntPtr.Add(baseEnvironment, charOffset * 2);
+                    string entry = Marshal.PtrToStringUni(entryPtr);
+                    if (string.IsNullOrEmpty(entry))
+                        break;
+                    charOffset += entry.Length + 1;
+                    int eq = entry.IndexOf('=');
+                    if (eq > 0)
+                    {
+                        merged[entry.Substring(0, eq)] = entry.Substring(eq + 1);
+                    }
+                }
+
+                foreach (var kv in overrides)
+                {
+                    merged[kv.Key] = kv.Value;
+                }
+
+                var sb = new StringBuilder(4096);
+                foreach (var kv in merged)
+                {
+                    sb.Append(kv.Key).Append('=').Append(kv.Value).Append('\0');
+                }
+                sb.Append('\0');
+
+                byte[] bytes = Encoding.Unicode.GetBytes(sb.ToString());
+                IntPtr buffer = Marshal.AllocHGlobal(bytes.Length);
+                Marshal.Copy(bytes, 0, buffer, bytes.Length);
+                return buffer;
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"UIAccess | 合并私有 .NET 环境变量失败，继续使用基础环境块: {ex.Message}", LogHelper.LogType.Warning);
+                return IntPtr.Zero;
             }
         }
 

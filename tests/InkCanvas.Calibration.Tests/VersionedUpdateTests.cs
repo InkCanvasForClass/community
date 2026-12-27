@@ -29,6 +29,9 @@ namespace InkCanvas.Calibration.Tests
             ArchiveRangeExtractionMatchesZipEntry();
             StageVersionOnlyRequestsChangedArchiveEntries();
             StageVersionReusesAnAlreadyInstalledTargetWithoutDownload();
+            StageVersionAndLayoutUpdateSupportsInPlaceSameVersionRepair();
+            DownloadArchiveEntryRetriesTransientRangeFailure();
+            ProcessProtectionExcludesVersionedUpdateDirectory();
             PreparedInstallAndStateFilesRoundTrip();
             RetainedOldVersionsSettingIsClamped();
             InstalledVersionsListAndCleanupRespectRetentionAndProtection();
@@ -532,6 +535,170 @@ namespace InkCanvas.Calibration.Tests
                 App.RootPath = previousRoot;
                 App.InstallRootPath = previousInstallRoot;
             }
+        }
+
+        private static void StageVersionAndLayoutUpdateSupportsInPlaceSameVersionRepair()
+        {
+            string root = Path.Combine(
+                App.InstallRootPath,
+                "rp-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            Directory.CreateDirectory(root);
+            string dataRoot = Path.Combine(root, "data");
+            string previousRoot = App.RootPath;
+            string previousInstallRoot = App.InstallRootPath;
+            try
+            {
+                App.InstallRootPath = root;
+                App.RootPath = dataRoot;
+                const string version = "1.8.1.5";
+                string currentRuntime = AppPaths.GetVersionedAppDirectory(root, version);
+                Directory.CreateDirectory(currentRuntime);
+
+                string harmlessExecutable = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.System),
+                    "where.exe");
+                byte[] launcherData = File.ReadAllBytes(harmlessExecutable);
+                byte[] entryData = File.ReadAllBytes(harmlessExecutable);
+                byte[] goodDllData = Encoding.UTF8.GetBytes("repaired-good-dll");
+                byte[] corruptedDllData = Encoding.UTF8.GetBytes("corrupted-old-dll");
+
+                File.WriteAllBytes(AppPaths.GetLauncherPath(root), launcherData);
+                File.WriteAllBytes(Path.Combine(currentRuntime, AppPaths.LauncherFileName), entryData);
+                File.WriteAllBytes(Path.Combine(currentRuntime, "Corrupted.dll"), corruptedDllData);
+
+                string zipPath = Path.Combine(root, "repair-package.zip");
+                var archiveFiles = new Dictionary<string, byte[]>
+                {
+                    ["InkCanvasForClass.exe"] = launcherData,
+                    [$"app-{version}/InkCanvasForClass.exe"] = entryData,
+                    [$"app-{version}/Corrupted.dll"] = goodDllData
+                };
+                using (var stream = new FileStream(zipPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+                using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
+                {
+                    foreach (var pair in archiveFiles.OrderBy(p => p.Key, StringComparer.Ordinal))
+                    {
+                        var entry = zip.CreateEntry(pair.Key, CompressionLevel.Optimal);
+                        using var output = entry.Open();
+                        output.Write(pair.Value, 0, pair.Value.Length);
+                    }
+                }
+
+                byte[] zipBytes = File.ReadAllBytes(zipPath);
+                var zipEntries = ReadZipEntries(zipBytes);
+                var manifest = new VersionedUpdateManifest
+                {
+                    SchemaVersion = 1,
+                    Version = version,
+                    Branch = "net10",
+                    Architecture = "x64",
+                    Runtime = "framework-dependent",
+                    PackageName = Path.GetFileName(zipPath),
+                    PackageSha256 = ComputeSha256(zipBytes),
+                    EntryPoint = $"app-{version}/InkCanvasForClass.exe",
+                    Launcher = "InkCanvasForClass.exe"
+                };
+                manifest.Files.Add(BuildManifestFile("InkCanvasForClass.exe", archiveFiles, zipEntries));
+                manifest.Files.Add(BuildManifestFile($"app-{version}/InkCanvasForClass.exe", archiveFiles, zipEntries));
+                manifest.Files.Add(BuildManifestFile($"app-{version}/Corrupted.dll", archiveFiles, zipEntries));
+
+                var handler = new RangeResponseHandler(zipBytes);
+                using var client = new HttpClient(handler);
+                bool staged = VersionedUpdateManager.StageVersionAsync(
+                    root,
+                    dataRoot,
+                    version,
+                    manifest,
+                    client,
+                    "https://example.test/repair-package.zip",
+                    null,
+                    CancellationToken.None,
+                    currentRuntime).GetAwaiter().GetResult();
+
+                AssertEqual(true, staged, "same-version repair should stage into payload without throwing");
+                AssertEqual(1, handler.Ranges.Count, "only the corrupted file should be downloaded");
+                VersionedPendingTransaction pending = VersionedLayoutStore.ReadPending(dataRoot);
+                Check(!string.IsNullOrWhiteSpace(pending?.AppCandidatePath),
+                    "same-version repair must record AppCandidatePath in pending transaction");
+                AssertEqual(true, VersionedUpdateManager.IsPreparedInstall(version),
+                    "same-version repair candidate should be recognized as prepared install");
+                Check(corruptedDllData.SequenceEqual(File.ReadAllBytes(Path.Combine(currentRuntime, "Corrupted.dll"))),
+                    "live running version directory must remain untouched before handoff");
+
+                bool handled = VersionedUpdateManager.TryHandleLayoutUpdateCommand(
+                    new[]
+                    {
+                        "--layout-update-mode",
+                        $"--layout-root={root}",
+                        $"{AppPaths.DataRootArgumentPrefix}{dataRoot}",
+                        $"--target-version={version}",
+                        "--old-process-id=-1",
+                        "--is-silence=true"
+                    },
+                    out int exitCode);
+                AssertEqual(true, handled, "same-version repair layout command handled");
+                AssertEqual(0, exitCode, "same-version repair layout command exit code");
+                Check(goodDllData.SequenceEqual(File.ReadAllBytes(Path.Combine(currentRuntime, "Corrupted.dll"))),
+                    "corrupted file in app-<version> must be replaced after layout handoff");
+                AssertEqual(null, VersionedLayoutStore.ReadPending(dataRoot),
+                    "pending transaction consumed after same-version repair");
+                Thread.Sleep(500);
+            }
+            finally
+            {
+                App.RootPath = previousRoot;
+                App.InstallRootPath = previousInstallRoot;
+            }
+        }
+
+        private static void DownloadArchiveEntryRetriesTransientRangeFailure()
+        {
+            string root = CreateCaseDirectory("range-retry");
+            string zipPath = Path.Combine(root, "retry.zip");
+            string destination = Path.Combine(root, "out", "Retry.dll");
+            byte[] content = Encoding.UTF8.GetBytes("retry-range-payload-" + new string('z', 4096));
+
+            using (var stream = new FileStream(zipPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+            using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
+            {
+                var entry = zip.CreateEntry("app-1.8.1.6/Retry.dll", CompressionLevel.Optimal);
+                using var output = entry.Open();
+                output.Write(content, 0, content.Length);
+            }
+
+            byte[] zipBytes = File.ReadAllBytes(zipPath);
+            var zipEntries = ReadZipEntries(zipBytes);
+            var slice = zipEntries["app-1.8.1.6/Retry.dll"];
+            var manifestFile = new VersionedUpdateFile
+            {
+                ArchivePath = "app-1.8.1.6/Retry.dll",
+                Size = content.Length,
+                CompressedSize = slice.CompressedSize,
+                CompressionMethod = slice.CompressionMethod,
+                DataOffset = slice.DataOffset,
+                Sha256 = ComputeSha256(content)
+            };
+
+            var handler = new FlakyOnceRangeHandler(zipBytes);
+            using var client = new HttpClient(handler);
+            VersionedUpdateManager.DownloadArchiveEntryAsync(
+                client,
+                "https://example.test/retry.zip",
+                manifestFile,
+                destination,
+                _ => { },
+                CancellationToken.None).GetAwaiter().GetResult();
+
+            AssertEqual(2, handler.AttemptCount, "transient 503 should be retried once");
+            Check(content.SequenceEqual(File.ReadAllBytes(destination)),
+                "retried download content must match");
+        }
+
+        private static void ProcessProtectionExcludesVersionedUpdateDirectory()
+        {
+            string updateFile = Path.Combine(App.RootPath, "Update", "payload", "1.8.1.6", "launcher.exe");
+            AssertEqual(true, ProcessProtectionManager.IsExcludedPath(updateFile),
+                "ProcessProtectionManager must exclude data/Update from locking");
         }
 
         private static void ManifestUrlDerivesFromPackageAsset()
@@ -1184,6 +1351,32 @@ namespace InkCanvas.Calibration.Tests
                 throw new InvalidOperationException($"{message}: expected '{expected}', actual '{actual}'");
         }
 
+        private sealed class FlakyOnceRangeHandler : HttpMessageHandler
+        {
+            private readonly RangeResponseHandler _inner;
+            public int AttemptCount { get; private set; }
+
+            public FlakyOnceRangeHandler(byte[] data)
+            {
+                _inner = new RangeResponseHandler(data);
+            }
+
+            protected override Task<HttpResponseMessage> SendAsync(
+                HttpRequestMessage request,
+                CancellationToken cancellationToken)
+            {
+                AttemptCount++;
+                if (AttemptCount == 1)
+                {
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                    {
+                        RequestMessage = request
+                    });
+                }
+                return _inner.ForwardAsync(request, cancellationToken);
+            }
+        }
+
         private sealed class RangeResponseHandler : HttpMessageHandler
         {
             private readonly byte[] _data;
@@ -1193,6 +1386,13 @@ namespace InkCanvas.Calibration.Tests
             public RangeResponseHandler(byte[] data)
             {
                 _data = data;
+            }
+
+            internal Task<HttpResponseMessage> ForwardAsync(
+                HttpRequestMessage request,
+                CancellationToken cancellationToken)
+            {
+                return SendAsync(request, cancellationToken);
             }
 
             protected override Task<HttpResponseMessage> SendAsync(
