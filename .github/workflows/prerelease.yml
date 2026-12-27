@@ -47,6 +47,7 @@ on:
 
 env:
   PACKAGE_RUNTIME_SUFFIX: "-net10"
+  TARGET_REPOSITORY: "InkCanvasForClass/community-update"
 
 permissions:
   contents: read
@@ -903,7 +904,8 @@ jobs:
       - name: Stage and finalize GitHub Release
         id: publish_release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.COMMUNITY_UPDATE_TOKEN }}
+          TARGET_REPOSITORY: ${{ env.TARGET_REPOSITORY }}
           TAG: ${{ needs.prepare.outputs.tag_name }}
           VERSION: ${{ needs.prepare.outputs.version }}
           RELEASE_CHANNEL: ${{ needs.prepare.outputs.release_channel }}
@@ -920,7 +922,7 @@ jobs:
 
           if [ "$IS_PRERELEASE" = "true" ]; then prerelease_value=true; else prerelease_value=false; fi
           release_info="release-info.json"
-          if gh api "/repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" > "$release_info" 2>/dev/null; then
+          if gh api "/repos/${TARGET_REPOSITORY}/releases/tags/${TAG}" > "$release_info" 2>/dev/null; then
             release_exists=true
             release_id=$(jq -r '.id' "$release_info")
             release_draft=$(jq -r '.draft' "$release_info")
@@ -936,9 +938,9 @@ jobs:
               "$channel_marker" "$scope_marker" > "$staging_body"
             release_id=$(gh api \
               --method POST \
-              "/repos/${GITHUB_REPOSITORY}/releases" \
+              "/repos/${TARGET_REPOSITORY}/releases" \
               -f tag_name="$TAG" \
-              -f target_commitish="$GITHUB_SHA" \
+              -f target_commitish="main" \
               -f name="ICC CE $VERSION" \
               -f body="$(cat "$staging_body")" \
               -F draft=true \
@@ -957,9 +959,9 @@ jobs:
             echo "::error::No .NET 10 release assets were downloaded."
             exit 1
           fi
-          gh release upload "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$TAG" "${assets[@]}" --repo "$TARGET_REPOSITORY" --clobber
 
-          actual_assets=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          actual_assets=$(gh release view "$TAG" --repo "$TARGET_REPOSITORY" --json assets --jq '.assets[].name')
           required_net10=(
             "InkCanvasForClass.CE.${VERSION}-x64-net10.zip"
             "InkCanvasForClass.CE.${VERSION}-x64-net10.Setup.exe"
@@ -1011,7 +1013,7 @@ jobs:
           fi
           gh api \
             --method PATCH \
-            "/repos/${GITHUB_REPOSITORY}/releases/${release_id}" \
+            "/repos/${TARGET_REPOSITORY}/releases/${release_id}" \
             -F draft=false \
             -F prerelease="$prerelease_value" \
             -f name="$release_title" \
@@ -1084,7 +1086,7 @@ jobs:
           set -euo pipefail
           SYNC_DIR=$(mktemp -d)
           GH_TOKEN="$COMMUNITY_TOKEN" gh release download "$TAG" \
-            --repo "$GITHUB_REPOSITORY" \
+            --repo "$TARGET_REPOSITORY" \
             --pattern "InkCanvasForClass.CE.${VERSION}*" \
             --dir "$SYNC_DIR" \
             --clobber
@@ -1110,7 +1112,8 @@ jobs:
 
       - name: Update community channel version pointer
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.COMMUNITY_UPDATE_TOKEN }}
+          TARGET_REPOSITORY: ${{ env.TARGET_REPOSITORY }}
           NEW_VERSION: ${{ needs.prepare.outputs.version }}
           RELEASE_CHANNEL: ${{ needs.prepare.outputs.release_channel }}
           RELEASE_SCOPE: ${{ needs.prepare.outputs.release_scope }}
@@ -1119,9 +1122,9 @@ jobs:
           case "$RELEASE_CHANNEL" in
             stable)
               if [ "$RELEASE_SCOPE" = "both" ]; then
-                CHANNEL_BRANCHES=(net10 net6)
+                CHANNEL_BRANCHES=(stable net6)
               else
-                CHANNEL_BRANCHES=(net10)
+                CHANNEL_BRANCHES=(stable)
               fi
               ;;
             beta) CHANNEL_BRANCHES=(beta) ;;
@@ -1129,17 +1132,18 @@ jobs:
             *) echo "::error::Invalid release channel: $RELEASE_CHANNEL"; exit 1 ;;
           esac
 
+          BASE_SHA=$(gh api "/repos/${TARGET_REPOSITORY}/git/ref/heads/main" --jq '.object.sha')
           for channel_branch in "${CHANNEL_BRANCHES[@]}"; do
-            if ! gh api "/repos/${GITHUB_REPOSITORY}/git/ref/heads/${channel_branch}" >/dev/null 2>&1; then
-              echo "Creating channel branch $channel_branch at $GITHUB_SHA"
+            if ! gh api "/repos/${TARGET_REPOSITORY}/git/ref/heads/${channel_branch}" >/dev/null 2>&1; then
+              echo "Creating channel branch $channel_branch at $BASE_SHA"
               gh api \
                 --method POST \
-                "/repos/${GITHUB_REPOSITORY}/git/refs" \
+                "/repos/${TARGET_REPOSITORY}/git/refs" \
                 -f ref="refs/heads/${channel_branch}" \
-                -f sha="$GITHUB_SHA" >/dev/null
+                -f sha="$BASE_SHA" >/dev/null
             fi
 
-            EXISTING_JSON=$(gh api "/repos/${GITHUB_REPOSITORY}/contents/AutomaticUpdateVersionControl.txt?ref=${channel_branch}" 2>/dev/null || echo "")
+            EXISTING_JSON=$(gh api "/repos/${TARGET_REPOSITORY}/contents/AutomaticUpdateVersionControl.txt?ref=${channel_branch}" 2>/dev/null || echo "")
             SHA=$(printf '%s' "$EXISTING_JSON" | jq -r '.sha // empty' 2>/dev/null || echo "")
             CURRENT_VERSION=$(printf '%s' "$EXISTING_JSON" | jq -r '.content // empty' 2>/dev/null | tr -d '\n' | base64 -d 2>/dev/null | tr -d '[:space:]' | sed 's/^[vV]//' || echo "")
             if [ -n "$CURRENT_VERSION" ] && [ "$(printf '%s\n%s\n' "$CURRENT_VERSION" "$NEW_VERSION" | sort -V | tail -n 1)" = "$CURRENT_VERSION" ] && [ "$CURRENT_VERSION" != "$NEW_VERSION" ]; then
@@ -1150,7 +1154,7 @@ jobs:
             CONTENT=$(printf '%s' "$NEW_VERSION" | base64 -w0)
             gh api \
               --method PUT \
-              "/repos/${GITHUB_REPOSITORY}/contents/AutomaticUpdateVersionControl.txt" \
+              "/repos/${TARGET_REPOSITORY}/contents/AutomaticUpdateVersionControl.txt" \
               -f message="Update AutomaticUpdateVersionControl.txt" \
               -f content="$CONTENT" \
               -f branch="${channel_branch}" \
@@ -1207,7 +1211,7 @@ jobs:
           esac
           mkdir -p "$CHANNEL_DIR"
           GH_TOKEN="$COMMUNITY_TOKEN" gh release download "$TAG" \
-            --repo "$GITHUB_REPOSITORY" \
+            --repo "$TARGET_REPOSITORY" \
             --pattern "InkCanvasForClass.CE.${VERSION}*" \
             --dir "$CHANNEL_DIR" \
             --clobber

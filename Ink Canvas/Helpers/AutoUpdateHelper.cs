@@ -103,7 +103,9 @@ namespace Ink_Canvas.Helpers
         {
             if (TryGetUpdateRepositoryOverride(out string repository))
                 return repository;
-            if (channel == UpdateChannel.Release || GetUpdateBranch() == "net10")
+            if (GetUpdateBranch() == "net10")
+                return "InkCanvasForClass/community-update";
+            if (channel == UpdateChannel.Release)
                 return "InkCanvasForClass/community";
             return "InkCanvasForClass/community-beta";
         }
@@ -272,7 +274,7 @@ namespace Ink_Canvas.Helpers
         private static string GetChannelUpdateBranch(UpdateChannel channel)
         {
             if (channel == UpdateChannel.Release)
-                return GetUpdateBranch();
+                return GetUpdateBranch() == "net10" ? "stable" : "net6";
             if (IsNet6UpdateBranchSelected())
                 return "net6";
             return channel == UpdateChannel.Beta ? "beta" : "preview";
@@ -627,9 +629,9 @@ namespace Ink_Canvas.Helpers
         public static readonly Dictionary<UpdateChannel, List<UpdateLineGroup>> ChannelLineGroups =
             new Dictionary<UpdateChannel, List<UpdateLineGroup>>
             {
-                { UpdateChannel.Release, BuildChannelLineGroups("InkCanvasForClass/community", "net10") },
-                { UpdateChannel.Preview, BuildChannelLineGroups("InkCanvasForClass/community", "preview") },
-                { UpdateChannel.Beta, BuildChannelLineGroups("InkCanvasForClass/community", "beta") }
+                { UpdateChannel.Release, BuildChannelLineGroups("InkCanvasForClass/community-update", "stable") },
+                { UpdateChannel.Preview, BuildChannelLineGroups("InkCanvasForClass/community-update", "preview") },
+                { UpdateChannel.Beta, BuildChannelLineGroups("InkCanvasForClass/community-update", "beta") }
             };
 
         internal static List<UpdateLineGroup> BuildChannelLineGroups(string repository, string branch)
