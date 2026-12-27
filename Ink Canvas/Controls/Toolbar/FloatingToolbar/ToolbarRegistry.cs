@@ -1456,31 +1456,18 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
         {
             if (layout?.Components == null) return;
 
-            // Remove the temporary standalone background-freeze item introduced by
-            // earlier builds, then guarantee the unified freeze action exists in
-            // layouts created before this feature was added.
+            // Remove only the obsolete standalone background-freeze item.
+            // The unified freeze action is optional: users may remove it from
+            // their toolbar layout and it must not be re-added on the next load.
             int removedLegacyItem = StripPluginEntry(
                 layout.Components, "builtin.screenBackgroundFreeze");
-            bool addedUnifiedItem = false;
-
-            if (!ContainsComponent(layout.Components, "builtin.inkFreeze"))
-            {
-                layout.Components.Add(new ToolbarComponentEntry
-                {
-                    Id = "builtin.inkFreeze",
-                    HidingRuleset = ToolbarRuleset.AlwaysShow().WithHideOnCollapsed()
-                });
-                addedUnifiedItem = true;
-            }
-
-            if (!addedUnifiedItem && removedLegacyItem == 0) return;
+            if (removedLegacyItem == 0) return;
 
             SaveConfigFile(configName, layout);
             LogHelper.WriteLogToFile(
-                $"ToolbarRegistry: 已迁移工具栏冻结组件 [{configName}]（移除旧独立项并确保统一冻结按钮存在）",
+                $"ToolbarRegistry: 已移除旧版独立冻结组件 [{configName}]",
                 LogHelper.LogType.Info);
         }
-
         public static ToolbarLayoutSettings LoadActiveConfig()
         {
             var configName = SettingsManager.Settings?.ToolbarConfigName;
