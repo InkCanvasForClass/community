@@ -16,11 +16,14 @@ on:
           - minor
           - major
           - build
-      prerelease:
-        description: "Create as pre-release"
+      release_scope:
+        description: "Stable runtime set: both waits for net6 + net10 assets before publishing"
         required: true
-        default: true
-        type: boolean
+        default: "both"
+        type: choice
+        options:
+          - both
+          - net6-only
       draft:
         description: "Create as draft release"
         required: true
@@ -38,8 +41,8 @@ on:
         type: string
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ github.sha }}
-  cancel-in-progress: true
+  group: icc-release-${{ github.repository }}-${{ github.event.inputs.release_version || github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
   prepare:
@@ -48,6 +51,7 @@ jobs:
     outputs:
       tag_name: ${{ steps.get_tag.outputs.tag_name }}
       version: ${{ steps.get_tag.outputs.version }}
+      release_scope: ${{ steps.release_scope.outputs.release_scope }}
       is_prerelease: ${{ steps.release_type.outputs.is_prerelease }}
       changelog: ${{ steps.read_changelog.outputs.changelog }}
 
@@ -84,7 +88,10 @@ jobs:
           if ("${{ github.event_name }}" -eq "push") {
             # 从 push tag 事件获取原始标签名
             $tagName = "${{ github.ref }}".Replace("refs/tags/", "")
-            $cleanVersion = $tagName
+            $cleanVersion = $tagName.TrimStart('v', 'V')
+            if ($cleanVersion -notmatch '^\d+\.\d+\.\d+\.\d+$') {
+              throw "Invalid net6 tag '$tagName'. Beta/Preview suffixes are published by the net10 workflow."
+            }
 
             echo "tag_name=$tagName" >> $env:GITHUB_OUTPUT
             echo "version=$cleanVersion" >> $env:GITHUB_OUTPUT
@@ -128,7 +135,6 @@ jobs:
               }
 
               $versionType = "${{ github.event.inputs.version_type }}"
-              $isPrerelease = "${{ github.event.inputs.prerelease }}" -eq "true"
 
               switch ($versionType) {
                 "major" {
@@ -165,28 +171,19 @@ jobs:
       - name: Determine release type
         id: release_type
         run: |
-          if ("${{ github.event_name }}" -eq "push") {
-            # 根据版本号最后一位确定是否为预发布版本
-            # 最后一位为0表示正式版本，非0表示预发布版本
-            $version = "${{ steps.get_tag.outputs.version }}"
-            $versionParts = $version.Split('.')
-            if ($versionParts.Length -ge 4) {
-              $build = [int]$versionParts[3]
-              if ($build -eq 0) {
-                echo "is_prerelease=false" >> $env:GITHUB_OUTPUT
-                echo "This is a release"
-              } else {
-                echo "is_prerelease=true" >> $env:GITHUB_OUTPUT
-                echo "This is a pre-release (beta)"
-              }
-            } else {
-              echo "is_prerelease=false" >> $env:GITHUB_OUTPUT
-              echo "This is a release (invalid version format)"
-            }
-          } else {
-            # workflow_dispatch 方式
-            echo "is_prerelease=${{ github.event.inputs.prerelease }}" >> $env:GITHUB_OUTPUT
+          # net6 只发布稳定版；Beta/Preview 由 net10 的带后缀标签发布。
+          echo "is_prerelease=false" >> $env:GITHUB_OUTPUT
+
+      - name: Resolve release scope
+        id: release_scope
+        env:
+          REQUESTED_SCOPE: ${{ github.event.inputs.release_scope }}
+        run: |
+          $scope = if ("$env:REQUESTED_SCOPE") { "$env:REQUESTED_SCOPE".Trim().ToLowerInvariant() } else { "both" }
+          if ($scope -notin @("both", "net6-only")) {
+            throw "Invalid release_scope '$scope'. Expected both or net6-only."
           }
+          echo "release_scope=$scope" >> $env:GITHUB_OUTPUT
 
       # ========== 使用 git-cliff 生成变更日志 ==========
       - name: Generate changelog with git-cliff (for pushed tag)
@@ -580,6 +577,7 @@ jobs:
       contents: write
     outputs:
       enhanced_changelog: ${{steps.enhanced_changelog.outputs.enhanced_changelog}}
+      published: ${{ steps.publish_release.outputs.published }}
 
     steps:
       - name: Download Build Artifacts
@@ -590,8 +588,12 @@ jobs:
 
       - name: Create enhanced changelog with file table
         id: enhanced_changelog
+        env:
+          RELEASE_SCOPE: ${{ needs.prepare.outputs.release_scope }}
         run: |
           version='${{ needs.prepare.outputs.version }}'
+          channelMarker='<!-- icc-update-channel: stable -->'
+          scopeMarker="<!-- icc-release-scope: ${RELEASE_SCOPE} -->"
 
           # 读取git-cliff生成的changelog内容
           originalChangelog='${{ needs.prepare.outputs.changelog }}'
@@ -645,7 +647,7 @@ jobs:
           signingPolicy+="$signingPolicyLine"
 
           # 将表格附加到原始changelog
-          enhancedChangelog="${originalChangelog}${packageGuide}${fileTable}${signingPolicy}"
+          enhancedChangelog="${channelMarker}"$'\n'"${scopeMarker}"$'\n\n'"${originalChangelog}${packageGuide}${fileTable}${signingPolicy}"
 
           # 输出增强版changelog内容
           {
@@ -663,25 +665,120 @@ jobs:
           echo "Tag: ${{ needs.prepare.outputs.tag_name }}"
           echo "Pre-release: ${{ needs.prepare.outputs.is_prerelease }}"
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ needs.prepare.outputs.tag_name }}
-          name: ICC CE ${{ needs.prepare.outputs.version }} (.NET 6)
-          body: |
-            ${{ steps.enhanced_changelog.outputs.enhanced_changelog }}
-          draft: ${{ github.event.inputs.draft || false }}
-          prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
-          files: |
-            InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}*.zip
-            InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}*.Setup.exe
-          fail_on_unmatched_files: false
+      - name: Stage and finalize GitHub Release
+        id: publish_release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag_name }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_SCOPE: ${{ needs.prepare.outputs.release_scope }}
+          IS_DRAFT: ${{ github.event.inputs.draft || false }}
+          ENHANCED_CHANGELOG: ${{ steps.enhanced_changelog.outputs.enhanced_changelog }}
+        run: |
+          set -euo pipefail
+          channel_marker="<!-- icc-update-channel: stable -->"
+          scope_marker="<!-- icc-release-scope: ${RELEASE_SCOPE} -->"
+          body_file="release-body.md"
+          printf '%s\n' "$ENHANCED_CHANGELOG" > "$body_file"
+          release_info="release-info.json"
+          if gh api "/repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" > "$release_info" 2>/dev/null; then
+            release_id=$(jq -r '.id' "$release_info")
+            existing_scope=$(jq -r '.body // ""' "$release_info" | sed -n 's/.*icc-release-scope: \([a-z0-9-]*\).*/\1/p' | head -n 1)
+            if [ -n "$existing_scope" ] && [ "$existing_scope" != "$RELEASE_SCOPE" ]; then
+              echo "::error::Release $TAG was staged with scope '$existing_scope', but this run uses '$RELEASE_SCOPE'."
+              exit 1
+            fi
+          else
+            staging_body="$(mktemp)"
+            printf '%s\n%s\n\nRelease assets are staged while waiting for the required runtime artifacts.\n' \
+              "$channel_marker" "$scope_marker" > "$staging_body"
+            release_id=$(gh api \
+              --method POST \
+              "/repos/${GITHUB_REPOSITORY}/releases" \
+              -f tag_name="$TAG" \
+              -f target_commitish="$GITHUB_SHA" \
+              -f name="ICC CE $VERSION" \
+              -f body="$(cat "$staging_body")" \
+              -F draft=true \
+              -F prerelease=false \
+              --jq '.id')
+            rm -f "$staging_body"
+          fi
+
+          shopt -s nullglob
+          assets=(
+            InkCanvasForClass.CE."${VERSION}"*.zip
+            InkCanvasForClass.CE."${VERSION}"*.Setup.exe
+          )
+          if [ "${#assets[@]}" -eq 0 ]; then
+            echo "::error::No .NET 6 release assets were downloaded."
+            exit 1
+          fi
+          gh release upload "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+
+          actual_assets=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          required_net6=(
+            "InkCanvasForClass.CE.${VERSION}-x64.zip"
+            "InkCanvasForClass.CE.${VERSION}-x64.Setup.exe"
+            "InkCanvasForClass.CE.${VERSION}-x64-selfcontained.zip"
+            "InkCanvasForClass.CE.${VERSION}-x64-selfcontained.Setup.exe"
+            "InkCanvasForClass.CE.${VERSION}.zip"
+            "InkCanvasForClass.CE.${VERSION}.Setup.exe"
+            "InkCanvasForClass.CE.${VERSION}-x86-selfcontained.zip"
+            "InkCanvasForClass.CE.${VERSION}-x86-selfcontained.Setup.exe"
+          )
+          missing=0
+          for required in "${required_net6[@]}"; do
+            if ! grep -Fxq "$required" <<< "$actual_assets"; then
+              echo "::error::Release $TAG is missing .NET 6 asset: $required"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then exit 1; fi
+
+          if [ "$RELEASE_SCOPE" = "both" ]; then
+            required_net10=(
+              "InkCanvasForClass.CE.${VERSION}-x64-net10.zip"
+              "InkCanvasForClass.CE.${VERSION}-x64-net10.Setup.exe"
+              "InkCanvasForClass.CE.${VERSION}-x86-net10.zip"
+              "InkCanvasForClass.CE.${VERSION}-x86-net10.Setup.exe"
+              "InkCanvasForClass.CE.${VERSION}-arm64-net10.zip"
+              "InkCanvasForClass.CE.${VERSION}-arm64-net10.Setup.exe"
+              "InkCanvasForClass.CE.${VERSION}.manifest.json"
+            )
+            for required in "${required_net10[@]}"; do
+              if ! grep -Fxq "$required" <<< "$actual_assets"; then
+                echo "::notice::Staged .NET 6 assets for $TAG; waiting for .NET 10 artifact: $required"
+                echo "published=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            done
+          fi
+
+          if [ "$IS_DRAFT" = "true" ]; then
+            echo "::notice::Release $TAG is complete but was requested as a draft."
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$RELEASE_SCOPE" = "both" ]; then
+            release_title="ICC CE ${VERSION} (.NET 6 / .NET 10)"
+          else
+            release_title="ICC CE ${VERSION} (.NET 6)"
+          fi
+          gh api \
+            --method PATCH \
+            "/repos/${GITHUB_REPOSITORY}/releases/${release_id}" \
+            -F draft=false \
+            -F prerelease=false \
+            -f name="$release_title" \
+            -f body="$(cat "$body_file")" >/dev/null
+          echo "published=true" >> "$GITHUB_OUTPUT"
+          echo "Published $release_title ($RELEASE_SCOPE)"
 
   post_release:
     needs: [prepare, release]
-    if: success() && github.event.inputs.draft != 'true' && (github.event_name != 'workflow_dispatch' || github.event.inputs.mirror_version == '')
+    if: success() && needs.release.outputs.published == 'true' && github.event.inputs.draft != 'true' && (github.event_name != 'workflow_dispatch' || github.event.inputs.mirror_version == '')
     runs-on: ubuntu-slim
     permissions:
       id-token: write
@@ -694,7 +791,7 @@ jobs:
           merge-multiple: true
 
       - name: Get beta token
-        if: github.repository == 'InkCanvasForClass/community'
+        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_scope == 'both'
         uses: octo-sts/action@main
         id: octo-sts-beta
         with:
@@ -702,61 +799,77 @@ jobs:
           identity: repo-sync
 
       - name: Update AutomaticUpdateVersionControl in beta repo
-        if: github.repository == 'InkCanvasForClass/community'
+        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_scope == 'both'
         env:
           GITHUB_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
         run: |
           CONTENT=$(echo -n "${{ needs.prepare.outputs.version }}" | base64 -w0)
-
-          SHA=$(gh api "/repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt?ref=main" --jq '.sha' 2>/dev/null || echo "")
-
-          gh api \
-            --method PUT \
-            /repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt \
-            -f message="Update AutomaticUpdateVersionControl.txt" \
-            -f content="$CONTENT" \
-            -f branch="main" \
-            ${SHA:+-f sha="$SHA"}
+          for branch in main net6; do
+            SHA=$(gh api "/repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt?ref=${branch}" --jq '.sha' 2>/dev/null || echo "")
+            gh api \
+              --method PUT \
+              /repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt \
+              -f message="Update AutomaticUpdateVersionControl.txt" \
+              -f content="$CONTENT" \
+              -f branch="$branch" \
+              ${SHA:+-f sha="$SHA"}
+          done
 
       - name: Create GitHub Release on beta repo
-        if: github.repository == 'InkCanvasForClass/community'
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ needs.prepare.outputs.tag_name }}
-          name: ICC CE ${{ needs.prepare.outputs.version }} (.NET 6)
-          body: |
-            ${{ needs.release.outputs.enhanced_changelog }}
-          draft: false
-          prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
-          files: |
-            InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}*.zip
-          fail_on_unmatched_files: false
-          repository: "InkCanvasForClass/community-beta"
-          token: ${{ steps.octo-sts-beta.outputs.token }}
+        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_scope == 'both'
         env:
-          GITHUB_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
+          GH_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
+          COMMUNITY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag_name }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          ENHANCED_CHANGELOG: ${{ needs.release.outputs.enhanced_changelog }}
+        run: |
+          set -euo pipefail
+          SYNC_DIR=$(mktemp -d)
+          GH_TOKEN="$COMMUNITY_TOKEN" gh release download "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "InkCanvasForClass.CE.${VERSION}*" \
+            --dir "$SYNC_DIR" \
+            --clobber
+          printf '%s\n' "$ENHANCED_CHANGELOG" > "$SYNC_DIR/beta-release-body.md"
+          if gh release view "$TAG" --repo InkCanvasForClass/community-beta >/dev/null 2>&1; then
+            gh release upload "$TAG" "$SYNC_DIR"/InkCanvasForClass.CE."${VERSION}"* \
+              --repo InkCanvasForClass/community-beta --clobber
+            gh release edit "$TAG" \
+              --repo InkCanvasForClass/community-beta \
+              --title "ICC CE $VERSION (.NET 6 / .NET 10)" \
+              --notes-file "$SYNC_DIR/beta-release-body.md" \
+              --prerelease=false
+          else
+            gh release create "$TAG" "$SYNC_DIR"/InkCanvasForClass.CE."${VERSION}"* \
+              --repo InkCanvasForClass/community-beta \
+              --title "ICC CE $VERSION (.NET 6 / .NET 10)" \
+              --notes-file "$SYNC_DIR/beta-release-body.md"
+          fi
 
       - name: Update community repo AutomaticUpdateVersionControl
-        if: ${{needs.prepare.outputs.is_prerelease == 'false'}}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_SCOPE: ${{ needs.prepare.outputs.release_scope }}
         run: |
           CONTENT=$(echo -n "${{ needs.prepare.outputs.version }}" | base64 -w0)
-
-          SHA=$(gh api "/repos/${GITHUB_REPOSITORY}/contents/AutomaticUpdateVersionControl.txt?ref=net6" --jq '.sha' 2>/dev/null || echo "")
-
-          gh api \
-            --method PUT \
-            "/repos/${GITHUB_REPOSITORY}/contents/AutomaticUpdateVersionControl.txt" \
-            -f message="Update AutomaticUpdateVersionControl.txt" \
-            -f content="$CONTENT" \
-            -f branch="net6" \
-            ${SHA:+-f sha="$SHA"}
+          branches=(net6)
+          if [ "$RELEASE_SCOPE" = "both" ]; then branches+=(net10); else branches=(net6); fi
+          for branch in "${branches[@]}"; do
+            SHA=$(gh api "/repos/${GITHUB_REPOSITORY}/contents/AutomaticUpdateVersionControl.txt?ref=${branch}" --jq '.sha' 2>/dev/null || echo "")
+            gh api \
+              --method PUT \
+              "/repos/${GITHUB_REPOSITORY}/contents/AutomaticUpdateVersionControl.txt" \
+              -f message="Update AutomaticUpdateVersionControl.txt" \
+              -f content="$CONTENT" \
+              -f branch="$branch" \
+              ${SHA:+-f sha="$SHA"}
+          done
 
       # Mirror synchronization is optional: both token minting and sync failures
       # must not turn an otherwise successful release into a failed workflow.
       - name: Get download token
-        if: github.repository == 'InkCanvasForClass/community'
+        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_scope == 'both'
         uses: octo-sts/action@main
         id: octo-sts-downloads
         continue-on-error: true
@@ -765,14 +878,17 @@ jobs:
           identity: repo-sync
 
       - name: Warn when downloads token is unavailable
-        if: github.repository == 'InkCanvasForClass/community' && steps.octo-sts-downloads.outputs.token == ''
+        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_scope == 'both' && steps.octo-sts-downloads.outputs.token == ''
         run: echo "::warning::Could not acquire the downloads mirror token; skipping optional mirror synchronization."
 
       - name: Sync downloads repos(Universal)
-        if: github.repository == 'InkCanvasForClass/community' && steps.octo-sts-downloads.outputs.token != ''
+        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_scope == 'both' && steps.octo-sts-downloads.outputs.token != ''
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ steps.octo-sts-downloads.outputs.token }}
+          COMMUNITY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag_name }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -e
           git config --global user.name "github-actions[bot]"
@@ -782,30 +898,14 @@ jobs:
           git clone --depth 1 --filter=blob:none --branch main https://x-access-token:${{ steps.octo-sts-downloads.outputs.token }}@github.com/InkCanvasForClass/downloads.git "$REPO_DIR"
 
           cd "$REPO_DIR"
-          IS_PRERELEASE="${{ needs.prepare.outputs.is_prerelease }}"
-          VERSION="${{ needs.prepare.outputs.version }}"
-          ZIP_FILES="InkCanvasForClass.CE.$VERSION-x64.zip InkCanvasForClass.CE.$VERSION-arm64.zip InkCanvasForClass.CE.$VERSION-x86.zip InkCanvasForClass.CE.$VERSION-x64-selfcontained.zip InkCanvasForClass.CE.$VERSION-x86-selfcontained.zip InkCanvasForClass.CE.$VERSION-arm64-selfcontained.zip"
-
-          if [ "$IS_PRERELEASE" == "true" ]; then
-            mkdir -p Beta
-            for f in $ZIP_FILES; do
-              if [ -f "$GITHUB_WORKSPACE/$f" ]; then
-                cp "$GITHUB_WORKSPACE/$f" Beta/
-                git add "Beta/$f"
-              fi
-            done
-            git commit -m "Add $VERSION PreRelease"
-          else
-            mkdir -p Release Beta
-            for f in $ZIP_FILES; do
-              if [ -f "$GITHUB_WORKSPACE/$f" ]; then
-                cp "$GITHUB_WORKSPACE/$f" Release/
-                cp "$GITHUB_WORKSPACE/$f" Beta/
-                git add "Release/$f" "Beta/$f"
-              fi
-            done
-            git commit -m "Add $VERSION Release"
-          fi
+          mkdir -p Release
+          GH_TOKEN="$COMMUNITY_TOKEN" gh release download "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "InkCanvasForClass.CE.${VERSION}*" \
+            --dir Release \
+            --clobber
+          git add Release
+          git commit -m "Add $VERSION Release"
           git push origin main
 
   mirror_repair:
