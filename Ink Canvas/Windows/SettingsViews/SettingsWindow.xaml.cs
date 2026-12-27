@@ -1383,16 +1383,16 @@ namespace Ink_Canvas.Windows.SettingsViews
         {
             switch (pageTag)
             {
-                // 高频页面：设置窗口打开后最常被访问，优先预热。
+                // Tier 0: 高频且构造成本相对可控的页面，优先进入缓存。
                 case "HotkeyPage":
-                case "ToolbarPage":
                 case "AppearancePage":
-                case "CanvasPage":
                 case "StartupPage":
                 case "WindowPage":
                     return 0;
 
-                // 常用功能页：完成高频页面后再预热。
+                // Tier 1: 常用页面。CanvasPage 虽然较重，但仍属于常用设置入口，
+                // 放在首批页面之后，避免和 SettingsWindow 首屏初始化争抢 Dispatcher。
+                case "CanvasPage":
                 case "PrivacyPage":
                 case "SecurityPage":
                 case "SidebarPage":
@@ -1402,15 +1402,32 @@ namespace Ink_Canvas.Windows.SettingsViews
                 case "BoardToolbarPage":
                 case "BoardAppearancePage":
                 case "BoardMenuPage":
-                case "PowerPointPage":
-                case "InkRecognitionPage":
                 case "PerformancePage":
                 case "ClockPage":
-                case "WhiteboardTipsPage":
                     return 1;
 
-                // 其余页面为低频预加载层。Notification / Plugin / About 等构造较重的页面
-                // 也留在这一层，避免与高频导航竞争首屏输入和布局。
+                // Tier 2: 低频/中等构造成本页面，允许在后台较稀疏地预热。
+                case "RandomDrawPage":
+                case "CloudStoragePage":
+                case "NotificationPage":
+                case "DebugPage":
+                case "HomePage":
+                case "AdvancedPage":
+                case "PluginMarketplacePage":
+                case "StoragePage":
+                    return 2;
+
+                // Tier 3: 构造或 XAML/DataBind 后续工作较重的页面。
+                // ToolbarPage 的 BindingExpression/StyleHelper 会产生较长 DataBind work；
+                // PowerPoint / InkRecognition / PPTPageFlipPreview 也有较高冷构造成本。
+                // 保留后台最终预热，但将它们与首屏及常用页的工作错开。
+                case "ToolbarPage":
+                case "PowerPointPage":
+                case "InkRecognitionPage":
+                case "PPTPageFlipPreviewPage":
+                    return 3;
+
+                // 其他低频页面维持较低优先级，不阻塞高频页面预热。
                 default:
                     return 2;
             }
@@ -1451,8 +1468,10 @@ namespace Ink_Canvas.Windows.SettingsViews
                     {
                         if (currentTier >= 0)
                         {
-                            // Leave a larger breathing gap before entering the low-frequency tier.
-                            await System.Threading.Tasks.Task.Delay(tier == 2 ? 120 : 60);
+                            // Spread increasingly expensive tiers farther apart so their
+                            // XAML, Binding, Loaded and rendering continuations do not bunch up.
+                            int tierGapMs = tier >= 3 ? 220 : tier == 2 ? 120 : 60;
+                            await System.Threading.Tasks.Task.Delay(tierGapMs);
                         }
 
                         currentTier = tier;
@@ -1484,6 +1503,14 @@ namespace Ink_Canvas.Windows.SettingsViews
                     else if (tier == 2 && tierPageCount % 2 == 0)
                     {
                         await System.Threading.Tasks.Task.Delay(100);
+                    }
+                    else if (tier >= 3)
+                    {
+                        // The heaviest pages are intentionally serialized with a larger gap:
+                        // ToolbarPage can enqueue tens of milliseconds of DataBind work after
+                        // InitializeComponent returns, so constructor completion alone is not
+                        // a safe point to start another expensive page immediately.
+                        await System.Threading.Tasks.Task.Delay(180);
                     }
                 }
             }
