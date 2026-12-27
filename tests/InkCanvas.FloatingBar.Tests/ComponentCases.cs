@@ -75,6 +75,10 @@ namespace InkCanvas.FloatingBar.Tests
         private async Task ComponentCases()
         {
             await Case("plugin toolbar replacement registration and cleanup", PluginReplacementCase);
+            await Case("plugin toolbar replacement keeps board visibility rules", ReplacementBoardRules);
+            await Case("plugin toolbar replacement accepts only built-in targets", ReplacementTargets);
+            await Case("plugin toolbar replacement follows both tools menus", ReplacementMenus);
+            await Case("plugin toolbar replacement releases unloaded menu popups", ReplacementPopups);
             foreach (var position in new[] { ToolbarPosition.Right, ToolbarPosition.Top })
             {
                 await Case($"{position}: head collapse and capsule re-entry stay centered", () => HeadToggle(position));

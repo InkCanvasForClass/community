@@ -1,7 +1,9 @@
+using Ink_Canvas.Controls.Toolbar;
 using Ink_Canvas.Controls.Toolbar.BoardToolbar;
 using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Plugins;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -49,16 +51,11 @@ namespace Ink_Canvas.Controls
             HashSet<string> renderedPluginReplacementIds,
             out FrameworkElement replacementView)
         {
-            string builtinItemId = menuItemId switch
-            {
-                "randomDraw" => ToolbarSurface == PluginToolbarSurface.Floating
-                    ? "builtin.randomDraw"
-                    : "board.randomDraw",
-                "singleDraw" => ToolbarSurface == PluginToolbarSurface.Floating
-                    ? "builtin.singleDraw"
-                    : "board.singleDraw",
-                _ => null
-            };
+            // 菜单沿用浮动栏的短 ID，白板 ID 由共享定义决定（如 shapeDraw 对应 board.shape）。
+            string floatingId = "builtin." + menuItemId;
+            string builtinItemId = ToolbarSurface == PluginToolbarSurface.Floating
+                ? floatingId
+                : SharedToolbarComponents.Definitions.FirstOrDefault(item => item.FloatingId == floatingId)?.BoardId;
             if (builtinItemId == null)
             {
                 replacementView = null;

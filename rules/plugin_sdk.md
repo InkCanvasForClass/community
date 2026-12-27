@@ -97,7 +97,11 @@ host.RegisterBoardToolbarItem(...);   // 白板工具栏，行为同浮动工具
 
 ### 替换内置工具栏项
 
-插件可在原有内置组件的布局位置显示自己的工具栏项。`ReplacesBuiltinItemIds` 中的 ID 必须属于同一个工具栏面板。浮动工具栏的抽签组件 ID 是 `builtin.randomDraw` 和 `builtin.singleDraw`，白板工具栏对应 `board.randomDraw` 和 `board.singleDraw`。独立快抽悬浮按钮可通过 `builtin.quickDrawFloatingButton` 替换。
+插件可以在内置组件原来的位置显示自己的按钮。`ReplacesBuiltinItemIds` 只接受当前工具栏的内置项。浮动工具栏还支持独立快抽悬浮按钮 `builtin.quickDrawFloatingButton`。浮动栏的组合容器 `builtin.group` 需要保留，组内的按钮可以单独替换。
+
+宿主在注册时一次检查全部目标，ID 不区分大小写。如果目标不存在、属于另一个面板、是插件项或已被占用，宿主会拒绝整项注册并记录原因。注册后修改原列表不会改变替换关系。要更换目标，请在下次加载插件时用新的列表注册。
+
+浮动工具栏的抽签组件 ID 是 `builtin.randomDraw` 和 `builtin.singleDraw`，白板工具栏对应 `board.randomDraw` 和 `board.singleDraw`。
 
 ```csharp
 host.RegisterToolbarItem(new PluginToolbarItemInfo
@@ -119,7 +123,9 @@ host.RegisterToolbarItem(new PluginToolbarItemInfo
 });
 ```
 
-每个被替换的原生 ID 会在当前布局中的原位置显示插件视图，并沿用该布局项的通用显示设置。可选的 `ReplacementViewFactory` 可按 `PluginToolbarReplacementSurface` 为“更多功能”菜单、收纳快捷面板或独立快抽悬浮按钮创建专用控件。未提供时菜单沿用 `ViewFactory`，收纳面板与独立悬浮按钮保留原生控件。替换不会改写工具栏配置文件，也不会把插件 ID 额外追加到配置。当前配置没有对应原生 ID 时，该插件项只在组件库中可用。插件卸载、停用或初始化回滚后，原生 ID 会按原布局重新显示。一个面板内若已有插件声明替换同一 ID，后注册的替换声明会被拒绝并写入宿主日志。替换项必须提供 `ViewFactory`。
+替换项必须提供 `ViewFactory`。插件视图沿用原来的布局位置和显隐规则。替换不会改写工具栏配置文件，也不会把插件 ID 额外追加到配置。插件卸载、停用或初始化回滚后，内置组件按原布局重新显示。
+
+两个“更多功能”菜单的所有内置入口都支持替换。菜单和工具栏各自按自己的布局显示按钮。例如，计时器只放在菜单里时，替换 `builtin.timer` 仍会作用于浮动栏菜单。几何图形在浮动栏和白板上分别用 `builtin.shapeDraw` 和 `board.shape`。可用 `ReplacementViewFactory` 为不同入口创建专用控件。未提供时菜单沿用 `ViewFactory`，收纳面板与独立悬浮按钮保留原生控件。
 
 `ToolsMenu` 对应“更多功能”菜单，`CollapsedQuickPanel` 对应侧边栏收纳面板，`FloatingQuickDrawButton` 对应 ICC-CE 界面中的独立快抽按钮。宿主管理独立快抽按钮的显示开关和拖动。
 一个插件项声明多个内置 ID 时，工具栏布局仍沿用各内置项的位置；同一个“更多功能”菜单中若多个内置项都映射到同一插件项，只显示一份插件视图。随机抽取和单人抽取需要不同操作时，分别注册两个插件项。
