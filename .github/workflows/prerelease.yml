@@ -40,6 +40,9 @@ on:
         default: ""
         type: string
 
+permissions:
+  contents: read
+
 concurrency:
   group: icc-release-${{ github.repository }}-${{ github.event.inputs.release_version || github.ref_name }}
   cancel-in-progress: false
