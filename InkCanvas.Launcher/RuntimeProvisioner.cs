@@ -666,11 +666,19 @@ namespace InkCanvas.Launcher
                     throw new InvalidDataException("runtime zip 包含非法路径");
             }
 
-            string candidate = Path.GetFullPath(
-                Path.Combine(destinationRoot, Path.Combine(segments)));
-            if (!IsWithin(destinationRoot, candidate))
+            string candidate = CombineArchivePath(destinationRoot, segments);
+            string normalizedRoot = Path.GetFullPath(destinationRoot);
+            string rootPrefix = normalizedRoot.EndsWith(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal)
+                ? normalizedRoot
+                : normalizedRoot + Path.DirectorySeparatorChar;
+            if (!candidate.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("runtime zip 条目越出目标目录");
             return candidate;
+        }
+
+        private static string CombineArchivePath(string destinationRoot, string[] segments)
+        {
+            return Path.GetFullPath(Path.Combine(destinationRoot, Path.Combine(segments)));
         }
 
         private static bool MatchesCurrentArchitecture(string pePath)
