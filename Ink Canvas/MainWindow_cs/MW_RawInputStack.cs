@@ -144,6 +144,15 @@ namespace Ink_Canvas
         private InkCanvasEditingMode _rawSavedEditingMode = InkCanvasEditingMode.Ink;
         private bool _rawSavedEditingModeValid;
 
+        // Win7 兜底：无 WM_POINTER* 时由 RawInput 绝对屏幕物理像素驱动浮动工具栏拖动，
+        // 避免 WISP 后台窗口相对坐标导致的移动窗口反馈振荡（Win8+ 由 WM_POINTER* 直接处理）。
+        private ContactTracker _rawFloatingBarTouchTracker;
+        private ContactTracker _rawFloatingBarPenTracker;
+        private readonly List<ContactTracker.TrackIn> _rawFloatingBarTrackInputs = new();
+        private readonly List<ContactTracker.ContactEvent> _rawFloatingBarContactEvents = new();
+        private int _rawFloatingBarDragStableId = -1;
+        private long _rawFloatingBarDragLastSeenTick;
+
         private sealed class RawContactState
         {
             public bool IsPen;
@@ -1025,6 +1034,9 @@ namespace Ink_Canvas
         {
             bool wasInitialized = _rawInputInitialized;
             _rawInputInitialized = false;
+            CancelRawFloatingBarDrag();
+            _rawFloatingBarTouchTracker = null;
+            _rawFloatingBarPenTracker = null;
 
             // 停栈时还原：InkPresenter 重新显示、自绘层收起、事件解绑。
             RestoreCommittedInkSelfRender();
@@ -1295,6 +1307,7 @@ namespace Ink_Canvas
                         ProcessRawContactEvent(OffsetRawPenContactEvent(ev), 0, true);
                 }
 
+                FlushRawFloatingBarDragPendingAndStale();
                 FlushStaleRawContacts();
                 // 手掌多指按住不动时没有 Move 事件，靠这里在标定窗口到期后完成判定。
                 EvaluateRawPalmGroup();
@@ -1344,6 +1357,11 @@ namespace Ink_Canvas
             else
                 _rawLastTouchTick = _rawLastInputTick;
             _rawLastDevice = frame.Device ?? "-";
+
+            if (!FloatingToolbarWindow.IsPointerInputSupported)
+            {
+                ProcessRawFloatingBarDragFrame(frame, isPenFrame);
+            }
 
             if (!isPenFrame)
                 LogRawSizeDiagnosticsOnce(frame);
@@ -1407,6 +1425,138 @@ namespace Ink_Canvas
                 ev.Pressure01,
                 ev.RawW,
                 ev.RawH);
+        }
+
+        private void ProcessRawFloatingBarDragFrame(RawHidTouch.RawFrame frame, bool isPenFrame)
+        {
+            if (frame == null || _modeTransitionInputGuardActive) return;
+
+            var toolbarWindow = _floatingToolbarWindow;
+            if (toolbarWindow == null || !toolbarWindow.IsVisible)
+            {
+                if (_rawFloatingBarDragStableId >= 0)
+                    CancelRawFloatingBarDrag();
+                return;
+            }
+
+            int virtualLeft = RawGetSystemMetrics(SM_XVIRTUALSCREEN);
+            int virtualTop = RawGetSystemMetrics(SM_YVIRTUALSCREEN);
+            int virtualWidth = RawGetSystemMetrics(SM_CXVIRTUALSCREEN);
+            int virtualHeight = RawGetSystemMetrics(SM_CYVIRTUALSCREEN);
+            if (virtualWidth <= 0 || virtualHeight <= 0) return;
+
+            _rawFloatingBarTrackInputs.Clear();
+            foreach (var contact in frame.Contacts)
+            {
+                if (contact.XLogMax <= contact.XLogMin || contact.YLogMax <= contact.YLogMin)
+                    continue;
+
+                double screenX = virtualLeft + contact.Nx * virtualWidth;
+                double screenY = virtualTop + contact.Ny * virtualHeight;
+                bool hasCid = isPenFrame ? true : contact.HasCid;
+                int contactId = isPenFrame && !contact.HasCid ? contact.Link : contact.ContactId;
+                _rawFloatingBarTrackInputs.Add(new ContactTracker.TrackIn(
+                    contact.Link,
+                    hasCid,
+                    contactId,
+                    contact.Down,
+                    (float)screenX,
+                    (float)screenY,
+                    0f,
+                    0f,
+                    contact.Pressure01.HasValue ? (float)contact.Pressure01.Value : 0.5f,
+                    contact.WLogical,
+                    contact.HLogical));
+            }
+
+            ContactTracker tracker = isPenFrame
+                ? (_rawFloatingBarPenTracker ??= new ContactTracker(virtualWidth, virtualHeight))
+                : (_rawFloatingBarTouchTracker ??= new ContactTracker(virtualWidth, virtualHeight));
+
+            _rawFloatingBarContactEvents.Clear();
+            tracker.Sync(_rawFloatingBarTrackInputs, frame.CountZero, _rawFloatingBarContactEvents);
+            foreach (var ev in _rawFloatingBarContactEvents)
+            {
+                var routed = isPenFrame ? OffsetRawPenContactEvent(ev) : ev;
+                DispatchRawFloatingBarDragEvent(routed);
+            }
+        }
+
+        private void DispatchRawFloatingBarDragEvent(ContactTracker.ContactEvent ev)
+        {
+            var toolbarWindow = _floatingToolbarWindow;
+            if (toolbarWindow == null) return;
+
+            var screenPx = new Point(ev.X, ev.Y);
+            switch (ev.Kind)
+            {
+                case ContactTracker.Kind.Down:
+                {
+                    if (_rawFloatingBarDragStableId >= 0) return;
+                    int hitX = (int)Math.Round(screenPx.X);
+                    int hitY = (int)Math.Round(screenPx.Y);
+                    if (!IsRawScreenOverFloatingToolbarWindow(hitX, hitY)) return;
+                    if (toolbarWindow.TryBeginDirectPointerDrag(
+                            FloatingBarDirectDragSource.RawInput, ev.StableId, screenPx))
+                    {
+                        _rawFloatingBarDragStableId = ev.StableId;
+                        _rawFloatingBarDragLastSeenTick = Environment.TickCount64;
+                    }
+                    break;
+                }
+                case ContactTracker.Kind.Move:
+                    if (ev.StableId != _rawFloatingBarDragStableId) return;
+                    _rawFloatingBarDragLastSeenTick = Environment.TickCount64;
+                    toolbarWindow.UpdateDirectPointerDrag(
+                        FloatingBarDirectDragSource.RawInput, ev.StableId, screenPx);
+                    break;
+                case ContactTracker.Kind.Up:
+                    if (ev.StableId != _rawFloatingBarDragStableId) return;
+                    _rawFloatingBarDragStableId = -1;
+                    toolbarWindow.EndDirectPointerDrag(
+                        FloatingBarDirectDragSource.RawInput, ev.StableId, screenPx);
+                    break;
+            }
+        }
+
+        private void FlushRawFloatingBarDragPendingAndStale()
+        {
+            if (FloatingToolbarWindow.IsPointerInputSupported) return;
+
+            if (_rawFloatingBarTouchTracker != null)
+            {
+                _rawFloatingBarContactEvents.Clear();
+                if (_rawFloatingBarTouchTracker.FlushPendingLifts(_rawFloatingBarContactEvents))
+                {
+                    foreach (var ev in _rawFloatingBarContactEvents)
+                        DispatchRawFloatingBarDragEvent(ev);
+                }
+            }
+
+            if (_rawFloatingBarPenTracker != null)
+            {
+                _rawFloatingBarContactEvents.Clear();
+                if (_rawFloatingBarPenTracker.FlushPendingLifts(_rawFloatingBarContactEvents))
+                {
+                    foreach (var ev in _rawFloatingBarContactEvents)
+                        DispatchRawFloatingBarDragEvent(OffsetRawPenContactEvent(ev));
+                }
+            }
+
+            if (_rawFloatingBarDragStableId >= 0
+                && Environment.TickCount64 - _rawFloatingBarDragLastSeenTick > RawContactTimeoutMs)
+            {
+                CancelRawFloatingBarDrag();
+            }
+        }
+
+        private void CancelRawFloatingBarDrag()
+        {
+            if (_rawFloatingBarDragStableId < 0) return;
+            int id = _rawFloatingBarDragStableId;
+            _rawFloatingBarDragStableId = -1;
+            _floatingToolbarWindow?.EndDirectPointerDrag(
+                FloatingBarDirectDragSource.RawInput, id, screenPx: null, canceled: true);
         }
 
         private static readonly List<RawTouchCalibrationContact> _rawCalibrationContacts = new();
@@ -1582,6 +1732,12 @@ namespace Ink_Canvas
             }
 
             var point = new Point(ev.X, ev.Y);
+
+            if (_rawFloatingBarDragStableId >= 0 && IsRawScreenOverFloatingToolbarWindow(screenX, screenY))
+            {
+                RawDiag($"按下抑制：id={ev.StableId} screen=({screenX},{screenY}) reason=raw-floating-bar-drag");
+                return;
+            }
 
             // 画布持续输入：不再判断输入是否落在画布上（含被其他应用窗口盖住的区域），一律进入画布书写。
             if (Settings?.Input?.ContinuousCanvasInput != true

@@ -14,6 +14,7 @@ namespace InkCanvas.FloatingBar.Tests
         private async Task DockingCases()
         {
             await Case("drag release near default position snaps back to center", SnapAfterDrag);
+            await Case("direct pointer drag moves real HWND 1:1 without overshoot and preserves tap toggle", DirectPointerDragTracksRealHwndWithoutOvershoot);
             foreach (var position in new[] { ToolbarPosition.Right, ToolbarPosition.Left })
             foreach (var dockEdge in new[] { HorizontalToolbarDockEdge.Top, HorizontalToolbarDockEdge.Bottom })
                 await Case($"dock: {position} horizontal {dockEdge} placement and center snap",
@@ -30,6 +31,77 @@ namespace InkCanvas.FloatingBar.Tests
             await Case("disabling animation during placement applies the new position immediately", DisablePlacementMotion);
             foreach (bool right in new[] { false, true })
                 await Case($"{(right ? "right" : "left")} thin handle hover storyboard and terminal opacity", () => HandleHover(right));
+        }
+
+        private async Task DirectPointerDragTracksRealHwndWithoutOvershoot()
+        {
+            await Prepare();
+            var toolbarWindow = _window.FloatingToolbarWindowInstance;
+            var head = _window.BorderFloatingBarMoveControls;
+            Point headCenterPx = head.PointToScreen(new Point(head.ActualWidth / 2.0, head.ActualHeight / 2.0));
+            Point outsideHandlePx = head.PointToScreen(new Point(head.ActualWidth + 40.0, head.ActualHeight / 2.0));
+
+            Check(!toolbarWindow.TryBeginDirectPointerDrag(
+                    Ink_Canvas.Helpers.FloatingBarDirectDragSource.Win32Pointer, 100, outsideHandlePx),
+                "Direct pointer drag must ignore touches outside the drag handle");
+
+            Check(toolbarWindow.TryGetBarWindowRectPx(out int startWinX, out int startWinY, out _, out _),
+                "Failed to read initial FloatingToolbarWindow HWND rect");
+            Check(toolbarWindow.TryBeginDirectPointerDrag(
+                    Ink_Canvas.Helpers.FloatingBarDirectDragSource.Win32Pointer, 101, headCenterPx),
+                "Direct pointer drag did not accept touch on drag handle");
+            Check(toolbarWindow.IsDirectHeadDragActive,
+                "IsDirectHeadDragActive should be true while direct pointer drag is active");
+
+            var deltas = new[]
+            {
+                new Vector(45, -18),
+                new Vector(120, -42),
+                new Vector(210, -76),
+                new Vector(210, -76),
+                new Vector(210, -76)
+            };
+
+            foreach (var delta in deltas)
+            {
+                var pt = headCenterPx + delta;
+                Check(toolbarWindow.UpdateDirectPointerDrag(
+                        Ink_Canvas.Helpers.FloatingBarDirectDragSource.Win32Pointer, 101, pt),
+                    "Direct pointer drag update failed");
+                Check(toolbarWindow.TryGetBarWindowRectPx(out int wx, out int wy, out _, out _),
+                    "Failed to read HWND rect during drag");
+                int expectedX = startWinX + (int)Math.Round(delta.X);
+                int expectedY = startWinY + (int)Math.Round(delta.Y);
+                Check(Math.Abs(wx - expectedX) <= 1 && Math.Abs(wy - expectedY) <= 1,
+                    $"HWND drifted/overshot during fast swipe: expected ({expectedX},{expectedY}), actual ({wx},{wy})");
+            }
+
+            var liftPt = headCenterPx + new Vector(216, -80);
+            Check(toolbarWindow.EndDirectPointerDrag(
+                    Ink_Canvas.Helpers.FloatingBarDirectDragSource.Win32Pointer, 101, liftPt),
+                "Direct pointer drag end failed");
+            Check(!toolbarWindow.IsDirectHeadDragActive,
+                "IsDirectHeadDragActive should reset after drag end");
+            await Until("direct pointer drag settled", () => Idle);
+
+            Check(toolbarWindow.TryGetBarWindowRectPx(out int finalWinX, out int finalWinY, out _, out _),
+                "Failed to read final HWND rect");
+            Check(Math.Abs(finalWinX - (startWinX + 216)) <= 2 && Math.Abs(finalWinY - (startWinY - 80)) <= 2,
+                $"Final HWND position missed lift-off pixel: expected ({startWinX + 216},{startWinY - 80}), actual ({finalWinX},{finalWinY})");
+
+            // Sub-threshold tap via Win7 RawInput source toggles collapse without moving the handle.
+            Point tapCenterPx = head.PointToScreen(new Point(head.ActualWidth / 2.0, head.ActualHeight / 2.0));
+            Check(toolbarWindow.TryBeginDirectPointerDrag(
+                    Ink_Canvas.Helpers.FloatingBarDirectDragSource.RawInput, 201, tapCenterPx),
+                "Win7 RawInput source did not accept tap on drag handle");
+            Check(toolbarWindow.UpdateDirectPointerDrag(
+                    Ink_Canvas.Helpers.FloatingBarDirectDragSource.RawInput, 201, tapCenterPx + new Vector(2, 1)),
+                "Sub-threshold RawInput update failed");
+            Check(toolbarWindow.EndDirectPointerDrag(
+                    Ink_Canvas.Helpers.FloatingBarDirectDragSource.RawInput, 201, tapCenterPx + new Vector(1, 1)),
+                "Sub-threshold RawInput end failed");
+            await Until("head tap collapse settled", () => Idle && !View("pen").IsVisible);
+            Check(!View("pen").IsVisible, "Sub-threshold direct pointer tap did not collapse toolbar");
         }
 
         private async Task SnapAfterDrag()
