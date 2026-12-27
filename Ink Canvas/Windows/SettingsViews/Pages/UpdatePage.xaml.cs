@@ -1363,6 +1363,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private static Version ParseVersionForSort(string version)
         {
             var v = (version ?? "").TrimStart('v', 'V');
+            int suffixIndex = v.IndexOf('-');
+            if (suffixIndex > 0) v = v.Substring(0, suffixIndex);
             return Version.TryParse(v, out var result) ? result : new Version(0, 0, 0, 0);
         }
 

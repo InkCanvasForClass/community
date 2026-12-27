@@ -313,10 +313,21 @@ namespace Ink_Canvas.Windows
                     if (informationalVersion != null)
                     {
                         string infoVersion = informationalVersion.InformationalVersion;
-                        int lastDotIndex = infoVersion.LastIndexOf('.');
-                        if (lastDotIndex >= 0 && lastDotIndex < infoVersion.Length - 7)
+                        int metadataIndex = infoVersion.IndexOf('+');
+                        if (metadataIndex > 0)
                         {
-                            VersionTextBlock.Text += " (" + infoVersion.Substring(lastDotIndex + 1) + ")";
+                            string releaseTag = infoVersion.Substring(0, metadataIndex);
+                            string buildMetadata = infoVersion.Substring(metadataIndex + 1);
+                            VersionTextBlock.Text = "v" + releaseTag +
+                                                    (string.IsNullOrWhiteSpace(buildMetadata) ? "" : " (" + buildMetadata + ")");
+                        }
+                        else
+                        {
+                            int lastDotIndex = infoVersion.LastIndexOf('.');
+                            if (lastDotIndex >= 0 && lastDotIndex < infoVersion.Length - 7)
+                            {
+                                VersionTextBlock.Text += " (" + infoVersion.Substring(lastDotIndex + 1) + ")";
+                            }
                         }
                     }
                 }

@@ -195,6 +195,22 @@ namespace InkCanvas.Calibration.Tests
                     "net10 build with net10 selected does not require repair");
                 AssertEqual(false, AutoUpdateHelper.IsRuntimeRepairRequiredFor(true, "net6"),
                     "net10 build is not automatically downgraded");
+                Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X64, UpdatePackageRuntime.FrameworkDependent);
+                AssertEqual(true,
+                    AutoUpdateHelper.CompareReleaseVersions("1.8.1.7-beta2", "1.8.1.7-beta1") > 0,
+                    "beta sequence must increase within one base version");
+                AssertEqual(true,
+                    AutoUpdateHelper.CompareReleaseVersions("1.8.1.7-preview3", "1.8.1.7-beta2") > 0,
+                    "pre-release sequence is shared across beta and preview");
+                AssertEqual(true,
+                    AutoUpdateHelper.CompareReleaseVersions("1.8.1.8-beta1", "1.8.1.7-beta9") > 0,
+                    "incrementing the base version orders newer than an older base");
+                AssertEqual(true,
+                    AutoUpdateHelper.CompareReleaseVersions("1.8.1.7", "1.8.1.7-preview3") > 0,
+                    "a stable release ranks above pre-releases at the same base");
+                AssertEqual("InkCanvasForClass.CE.1.8.1.7-beta2-x64-net10.zip",
+                    AutoUpdateHelper.GetUpdateZipFileName("1.8.1.7-beta2"),
+                    "pre-release suffix must be preserved in package names");
 
                 ReleaseEligibilityAndCnbFilteringTests();
                 RepositoryOverrideRoutesOnlyToFork();
@@ -216,18 +232,55 @@ namespace InkCanvas.Calibration.Tests
                 AutoUpdateHelper.IsGithubReleaseEligibleForCurrentChannel(draftRelease, UpdateChannel.Beta),
                 "draft releases must never be eligible");
 
-            var prerelease = CreateRelease("1.8.1.5", "ICC CE 1.8.1.5 (.NET 10)", "1.8.1.5-x64-net10.zip");
+            var prerelease = CreateRelease("1.8.1.7-beta1", "ICC CE 1.8.1.7-beta1 (Beta / .NET 10)", "1.8.1.7-beta1-x64-net10.zip");
             prerelease["draft"] = false;
             prerelease["prerelease"] = true;
+            prerelease["body"] = "<!-- icc-update-channel: beta -->\nBeta notes";
             AssertEqual(false,
                 AutoUpdateHelper.IsGithubReleaseEligibleForCurrentChannel(prerelease, UpdateChannel.Release),
                 "Release channel must exclude GitHub prereleases");
-            AssertEqual(true,
+            AssertEqual(false,
                 AutoUpdateHelper.IsGithubReleaseEligibleForCurrentChannel(prerelease, UpdateChannel.Preview),
-                "Preview channel accepts community-beta prereleases");
+                "Preview channel must reject a Beta release");
             AssertEqual(true,
                 AutoUpdateHelper.IsGithubReleaseEligibleForCurrentChannel(prerelease, UpdateChannel.Beta),
-                "Beta channel accepts prereleases");
+                "Beta channel accepts releases explicitly marked as beta");
+            AssertEqual(UpdateChannel.Beta,
+                AutoUpdateHelper.TryGetGithubReleaseChannelMarker(prerelease),
+                "release body channel marker should be parsed");
+
+            var previewRelease = CreateRelease("1.8.1.7-preview2", "ICC CE 1.8.1.7-preview2 (Preview / .NET 10)", "1.8.1.7-preview2-x64-net10.zip");
+            previewRelease["draft"] = false;
+            previewRelease["prerelease"] = true;
+            previewRelease["body"] = "<!-- icc-update-channel: preview -->\nPreview notes";
+            AssertEqual(true,
+                AutoUpdateHelper.IsGithubReleaseEligibleForCurrentChannel(previewRelease, UpdateChannel.Preview),
+                "Preview channel accepts releases explicitly marked as preview");
+            AssertEqual(false,
+                AutoUpdateHelper.IsGithubReleaseEligibleForCurrentChannel(previewRelease, UpdateChannel.Beta),
+                "Beta channel must reject a Preview release");
+
+            var unmarkedPrerelease = CreateRelease("1.8.1.7-beta3", "ICC CE 1.8.1.7-beta3 (.NET 10)", "1.8.1.7-beta3-x64-net10.zip");
+            unmarkedPrerelease["draft"] = false;
+            unmarkedPrerelease["prerelease"] = true;
+            unmarkedPrerelease["body"] = "";
+            AssertEqual(false,
+                AutoUpdateHelper.IsGithubReleaseEligibleForCurrentChannel(unmarkedPrerelease, UpdateChannel.Preview),
+                "unmarked legacy prereleases must not enter Preview");
+            AssertEqual(false,
+                AutoUpdateHelper.IsGithubReleaseEligibleForCurrentChannel(unmarkedPrerelease, UpdateChannel.Beta),
+                "unmarked legacy prereleases must not enter Beta");
+
+            var stableRelease = CreateRelease("1.8.1.6", "ICC CE 1.8.1.6 (.NET 10)", "1.8.1.6-x64-net10.zip");
+            stableRelease["draft"] = false;
+            stableRelease["prerelease"] = false;
+            stableRelease["body"] = "<!-- icc-update-channel: stable -->\nStable notes";
+            AssertEqual(true,
+                AutoUpdateHelper.IsGithubReleaseEligibleForCurrentChannel(stableRelease, UpdateChannel.Release),
+                "stable release accepts the stable channel marker");
+            AssertEqual(false,
+                AutoUpdateHelper.IsGithubReleaseEligibleForCurrentChannel(stableRelease, UpdateChannel.Beta),
+                "Beta must not accept a stable release marker");
 
             var net10OnlyWithManifest = CreateRelease(
                 "1.8.2.0",
@@ -248,15 +301,15 @@ namespace InkCanvas.Calibration.Tests
                 "<a>InkCanvasForClass.CE.1.8.2.0-x64.zip</a>" +
                 "<a>InkCanvasForClass.CE.1.8.2.1-x64.zip</a>" +
                 "</html>";
-            AssertEqual("1.8.1.0",
+            AssertEqual("1.8.1.5",
                 AutoUpdateHelper.ExtractHighestVersionFromCnbPageHtml(mixedCnbHtml, UpdateChannel.Release, "net10"),
-                "CNB Release + net10 must skip prereleases and net6-only assets");
+                "CNB Release + net10 must skip net6-only assets");
             AssertEqual("1.8.1.5",
                 AutoUpdateHelper.ExtractHighestVersionFromCnbPageHtml(mixedCnbHtml, UpdateChannel.Beta, "net10"),
                 "CNB Beta + net10 must skip net6-only assets and pick highest net10 prerelease");
-            AssertEqual("1.8.2.0",
+            AssertEqual("1.8.2.1",
                 AutoUpdateHelper.ExtractHighestVersionFromCnbPageHtml(mixedCnbHtml, UpdateChannel.Release, "net6"),
-                "CNB Release + net6 must skip prereleases and net10 assets");
+                "CNB Release + net6 must skip net10 assets");
         }
 
         private static void RepositoryOverrideRoutesOnlyToFork()
@@ -293,9 +346,19 @@ namespace InkCanvas.Calibration.Tests
 
         private static void IncrementalSourcesAndDeadMirrorsAreConfiguredCorrectly()
         {
+            AssertEqual("InkCanvasForClass/community",
+                AutoUpdateHelper.GetGithubReleaseRepository(UpdateChannel.Release),
+                "net10 stable channel uses community");
+            AssertEqual("InkCanvasForClass/community",
+                AutoUpdateHelper.GetGithubReleaseRepository(UpdateChannel.Beta),
+                "net10 beta channel uses community with its own branch pointer");
+            AssertEqual("InkCanvasForClass/community",
+                AutoUpdateHelper.GetGithubReleaseRepository(UpdateChannel.Preview),
+                "net10 preview channel uses community with its own branch pointer");
+
             foreach (UpdateChannel channel in Enum.GetValues(typeof(UpdateChannel)))
             {
-                var groups = AutoUpdateHelper.ChannelLineGroups[channel];
+                var groups = AutoUpdateHelper.GetChannelLineGroupsForCurrentBranch(channel);
                 Check(groups.All(group =>
                     !ContainsHost(group.VersionUrl, "bgithub.xyz") &&
                     !ContainsHost(group.VersionUrl, "kkgithub.com") &&
@@ -324,15 +387,21 @@ namespace InkCanvas.Calibration.Tests
                 }
 
                 var cnbGroup = groups.Single(g => g.GroupName == "cnb");
-                string cnbRepo = channel == UpdateChannel.Release ? "community" : "community-beta";
+                string expectedBranch = channel == UpdateChannel.Release
+                    ? "net10"
+                    : channel == UpdateChannel.Beta ? "beta" : "preview";
                 AssertEqual(
-                    $"https://cnb.cool/InkCanvasForClass/{cnbRepo}/-/releases",
+                    $"https://github.com/InkCanvasForClass/community/raw/refs/heads/{expectedBranch}/AutomaticUpdateVersionControl.txt",
+                    groups.Single(g => g.GroupName == "GitHub主线").VersionUrl,
+                    $"{channel} should read its dedicated channel version pointer");
+                AssertEqual(
+                    $"https://cnb.cool/InkCanvasForClass/community/-/git/raw/{expectedBranch}/AutomaticUpdateVersionControl.txt",
                     cnbGroup.VersionUrl,
-                    $"{channel}/cnb should participate in version detection through the mirrored release page");
+                    $"{channel}/cnb should read its own channel version pointer");
                 AssertEqual(
-                    $"https://cnb.cool/InkCanvasForClass/{cnbRepo}/-/releases/download/{{0}}/InkCanvasForClass.CE.{{0}}.zip",
+                    "https://cnb.cool/InkCanvasForClass/community/-/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
                     cnbGroup.DownloadUrlFormat,
-                    $"{channel}/cnb should download from the mirrored GitHub release");
+                    $"{channel}/cnb should download from the community release");
             }
 
             AssertEqual(

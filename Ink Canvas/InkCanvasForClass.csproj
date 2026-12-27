@@ -713,7 +713,9 @@
       <!-- 如果有GitCommitIdShort，就取前7位 -->
       <_ShortSha Condition="'$(GitCommitIdShort)' != ''">$(GitCommitIdShort)</_ShortSha>
       <_ShortSha7 Condition="'$(GitCommitIdShort)' != ''">$(_ShortSha.Substring(0, 7))</_ShortSha7>
-      <AssemblyInformationalVersion>$(AssemblyVersion).$(_ShortSha7)</AssemblyInformationalVersion>
+      <_InkCanvasReleaseTag Condition="'$(InkCanvasReleaseTag)' != ''">$(InkCanvasReleaseTag)</_InkCanvasReleaseTag>
+      <_InkCanvasReleaseTag Condition="'$(InkCanvasReleaseTag)' == ''">$(AssemblyVersion)</_InkCanvasReleaseTag>
+      <AssemblyInformationalVersion>$(_InkCanvasReleaseTag)+$(_ShortSha7)</AssemblyInformationalVersion>
     </PropertyGroup>
   </Target>
   <Target Name="ValidateAnyCpuPlatform" BeforeTargets="CoreCompile" Condition="'$(Platform)' == 'AnyCPU'">

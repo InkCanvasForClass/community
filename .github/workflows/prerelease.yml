@@ -17,11 +17,15 @@ on:
           - minor
           - major
           - build
-      prerelease:
-        description: "Create as pre-release"
+      release_channel:
+        description: "Update channel to publish"
         required: true
-        default: true
-        type: boolean
+        default: "stable"
+        type: choice
+        options:
+          - stable
+          - beta
+          - preview
       draft:
         description: "Create as draft release"
         required: true
@@ -46,6 +50,9 @@ jobs:
     outputs:
       tag_name: ${{ steps.get_tag.outputs.tag_name }}
       version: ${{ steps.get_tag.outputs.version }}
+      base_version: ${{ steps.get_tag.outputs.base_version }}
+      release_channel: ${{ steps.release_type.outputs.release_channel }}
+      release_title: ${{ steps.release_type.outputs.release_title }}
       is_prerelease: ${{ steps.release_type.outputs.is_prerelease }}
       is_draft: ${{ steps.release_type.outputs.is_draft }}
       append_to_existing: ${{ steps.release_type.outputs.append_to_existing }}
@@ -82,61 +89,58 @@ jobs:
         id: get_tag
         env:
           RELEASE_VERSION_OVERRIDE: ${{ github.event.inputs.release_version }}
+          REQUESTED_CHANNEL: ${{ github.event.inputs.release_channel }}
+          VERSION_TYPE: ${{ github.event.inputs.version_type }}
         run: |
-          if ("${{ github.event_name }}" -eq "push") {
-            # 从 push tag 事件获取原始标签名，并将版本号规范化为无 v 前缀的 4 段数字格式
-            $tagName = "${{ github.ref }}".Replace("refs/tags/", "").Trim()
-            $cleanVersion = $tagName.TrimStart('v', 'V')
-            if ($cleanVersion -notmatch '^\d+\.\d+\.\d+\.\d+$') {
-              Write-Error "Invalid release tag '$tagName'. Expected format: x.y.z.w or vx.y.z.w"
-              exit 1
-            }
+          $releasePattern = '^[vV]?(?<base>\d+\.\d+\.\d+\.\d+)(?:-(?<channel>beta|preview)(?<sequence>[1-9]\d*))?$'
 
+          function Parse-ReleaseId([string]$value) {
+            $match = [regex]::Match($value.Trim(), $releasePattern, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+            if (-not $match.Success) {
+              throw "Invalid release version '$value'. Expected x.y.z.w or x.y.z.w-(beta|preview)N (example: 1.8.1.7-beta1)."
+            }
+            $channel = if ($match.Groups["channel"].Success) { $match.Groups["channel"].Value.ToLowerInvariant() } else { "stable" }
+            $sequence = if ($match.Groups["sequence"].Success) { [int]$match.Groups["sequence"].Value } else { 0 }
+            return [pscustomobject]@{
+              Base = $match.Groups["base"].Value
+              Channel = $channel
+              Sequence = $sequence
+              Version = if ($sequence -gt 0) { "$($match.Groups["base"].Value)-$channel$sequence" } else { $match.Groups["base"].Value }
+            }
+          }
+
+          if ("${{ github.event_name }}" -eq "push") {
+            $tagName = "${{ github.ref }}".Replace("refs/tags/", "").Trim()
+            $parsed = Parse-ReleaseId $tagName
             echo "tag_name=$tagName" >> $env:GITHUB_OUTPUT
-            echo "version=$cleanVersion" >> $env:GITHUB_OUTPUT
-            echo "Using pushed tag: $tagName, version: $cleanVersion"
+            echo "version=$($parsed.Version)" >> $env:GITHUB_OUTPUT
+            echo "base_version=$($parsed.Base)" >> $env:GITHUB_OUTPUT
+            echo "release_channel=$($parsed.Channel)" >> $env:GITHUB_OUTPUT
+            echo "prerelease_sequence=$($parsed.Sequence)" >> $env:GITHUB_OUTPUT
+            Write-Host "Using pushed tag $tagName as $($parsed.Channel) release $($parsed.Version)"
           } else {
             $overrideVersion = "$env:RELEASE_VERSION_OVERRIDE".Trim()
             if ($overrideVersion) {
-              if ($overrideVersion -notmatch '^\d+\.\d+\.\d+\.\d+$') {
-                Write-Error "Invalid release_version '$overrideVersion'. Expected format: x.y.z.w"
-                exit 1
+              $parsed = Parse-ReleaseId $overrideVersion
+              $requestedChannel = if ("$env:REQUESTED_CHANNEL") { "$env:REQUESTED_CHANNEL".Trim().ToLowerInvariant() } else { "stable" }
+              if ($requestedChannel -ne "stable" -and $parsed.Channel -ne $requestedChannel) {
+                throw "release_version '$overrideVersion' does not match requested channel '$requestedChannel'. Include -$requestedChannel<N> in release_version."
               }
-              $newVersion = $overrideVersion
-              $tagName = $newVersion
-
-              echo "tag_name=$tagName" >> $env:GITHUB_OUTPUT
-              echo "version=$newVersion" >> $env:GITHUB_OUTPUT
-              echo "Using exact release version: $newVersion"
             } else {
-              # 从 workflow_dispatch 计算新版本（4位格式）
-              $currentVersion = "${{ steps.get_version.outputs.current_version }}"
-              $versionParts = $currentVersion.Split('.')
-
-              # 确保版本号格式正确（至少4部分）
-              if ($versionParts.Length -ge 4) {
-                $major = [int]$versionParts[0]
-                $minor = [int]$versionParts[1]
-                $patch = [int]$versionParts[2]
-                $build = [int]$versionParts[3]
-              } else {
-                # 如果版本号格式不正确，补充为4位
-                if ($versionParts.Length -ge 3) {
-                  $major = [int]$versionParts[0]
-                  $minor = [int]$versionParts[1]
-                  $patch = [int]$versionParts[2]
-                  $build = 0
-                } else {
-                  # 如果版本号格式不正确，抛出错误
-                  echo "Error: Invalid version format. Expected format: x.y.z.w (e.g., 1.7.18.0)"
-                  exit 1
-                }
+              $stableTag = git tag --list --sort=-v:refname |
+                Where-Object { $_ -match '^[vV]?\d+\.\d+\.\d+\.\d+$' } |
+                Select-Object -First 1
+              if (-not $stableTag) {
+                throw "No stable numeric tag found; provide release_version explicitly."
               }
+              $baseVersion = $stableTag.TrimStart('v', 'V')
+              $versionParts = $baseVersion.Split('.')
+              $major = [int]$versionParts[0]
+              $minor = [int]$versionParts[1]
+              $patch = [int]$versionParts[2]
+              $build = [int]$versionParts[3]
 
-              $versionType = "${{ github.event.inputs.version_type }}"
-              $isPrerelease = "${{ github.event.inputs.prerelease }}" -eq "true"
-
-              switch ($versionType) {
+              switch ("$env:VERSION_TYPE") {
                 "major" {
                   $major++
                   $minor = 0
@@ -157,15 +161,28 @@ jobs:
                 }
               }
 
-              # 生成新版本号（4位格式，如1.7.18.0）
-              $newVersion = "$major.$minor.$patch.$build"
-
-              $tagName = $newVersion
-
-              echo "tag_name=$tagName" >> $env:GITHUB_OUTPUT
-              echo "version=$newVersion" >> $env:GITHUB_OUTPUT
-              echo "New tag: $tagName, version: $newVersion"
+              $channel = if ("$env:REQUESTED_CHANNEL") { "$env:REQUESTED_CHANNEL".Trim().ToLowerInvariant() } else { "stable" }
+              if ($channel -notin @("stable", "beta", "preview")) {
+                throw "Invalid release channel '$channel'."
+              }
+              $base = "$major.$minor.$patch.$build"
+              $parsed = [pscustomobject]@{
+                Base = $base
+                Channel = $channel
+                Sequence = if ($channel -eq "stable") { 0 } else { 1 }
+                Version = if ($channel -eq "stable") { $base } else { "${base}-${channel}1" }
+              }
             }
+
+            if ($parsed.Channel -ne "stable" -and $parsed.Sequence -le 0) {
+              throw "Pre-release versions must include an explicit suffix such as -$($parsed.Channel)1."
+            }
+            echo "tag_name=$($parsed.Version)" >> $env:GITHUB_OUTPUT
+            echo "version=$($parsed.Version)" >> $env:GITHUB_OUTPUT
+            echo "base_version=$($parsed.Base)" >> $env:GITHUB_OUTPUT
+            echo "release_channel=$($parsed.Channel)" >> $env:GITHUB_OUTPUT
+            echo "prerelease_sequence=$($parsed.Sequence)" >> $env:GITHUB_OUTPUT
+            Write-Host "Resolved $($parsed.Channel) release $($parsed.Version) (base $($parsed.Base), sequence $($parsed.Sequence))"
           }
 
       - name: Determine release type
@@ -173,53 +190,96 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_VERSION_OVERRIDE: ${{ github.event.inputs.release_version }}
+          DRAFT_INPUT: ${{ github.event.inputs.draft }}
+          VERSION: ${{ steps.get_tag.outputs.version }}
+          BASE_VERSION: ${{ steps.get_tag.outputs.base_version }}
+          EXPECTED_CHANNEL: ${{ steps.get_tag.outputs.release_channel }}
+          PRERELEASE_SEQUENCE: ${{ steps.get_tag.outputs.prerelease_sequence }}
         run: |
+          $channel = "$env:EXPECTED_CHANNEL".Trim().ToLower()
+          $isDraft = "false"
+          $appendToExisting = "false"
+
           if ("${{ github.event_name }}" -eq "push") {
-            # 根据版本号最后一位确定是否为预发布版本
-            # 最后一位为0表示正式版本，非0表示预发布版本
-            $version = "${{ steps.get_tag.outputs.version }}"
-            $versionParts = $version.Split('.')
-            if ($versionParts.Length -ge 4) {
-              $build = [int]$versionParts[3]
-              if ($build -eq 0) {
-                echo "is_prerelease=false" >> $env:GITHUB_OUTPUT
-                echo "is_draft=false" >> $env:GITHUB_OUTPUT
-                echo "append_to_existing=false" >> $env:GITHUB_OUTPUT
-                echo "This is a release"
-              } else {
-                echo "is_prerelease=true" >> $env:GITHUB_OUTPUT
-                echo "is_draft=false" >> $env:GITHUB_OUTPUT
-                echo "append_to_existing=false" >> $env:GITHUB_OUTPUT
-                echo "This is a pre-release (beta)"
-              }
-            } else {
-              echo "is_prerelease=false" >> $env:GITHUB_OUTPUT
-              echo "is_draft=false" >> $env:GITHUB_OUTPUT
-              echo "append_to_existing=false" >> $env:GITHUB_OUTPUT
-              echo "This is a release (invalid version format)"
-            }
+            # push 标签已由 Get tag name and version 解析为 stable/beta/preview。
           } else {
             $overrideVersion = "$env:RELEASE_VERSION_OVERRIDE".Trim()
             if ($overrideVersion) {
-              $releaseJson = & gh release view $overrideVersion --repo "$env:GITHUB_REPOSITORY" --json isPrerelease,isDraft 2>$null
+              $releaseJson = & gh release view $overrideVersion --repo "$env:GITHUB_REPOSITORY" --json isPrerelease,isDraft,body 2>$null
               if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace(($releaseJson -join ""))) {
                 $release = ($releaseJson -join "`n") | ConvertFrom-Json
-                echo "append_to_existing=true" >> $env:GITHUB_OUTPUT
-                echo "is_prerelease=$($release.isPrerelease.ToString().ToLower())" >> $env:GITHUB_OUTPUT
-                echo "is_draft=$($release.isDraft.ToString().ToLower())" >> $env:GITHUB_OUTPUT
-                echo "Appending .NET 10 artifacts to existing release $overrideVersion (prerelease=$($release.isPrerelease), draft=$($release.isDraft))"
+                $appendToExisting = "true"
+                $isDraft = $release.isDraft.ToString().ToLower()
+                $marker = [regex]::Match(
+                  [string]$release.body,
+                  'icc-update-channel:\s*(stable|beta|preview)',
+                  [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+                if ($marker.Success -and $marker.Groups[1].Value.ToLowerInvariant() -ne $channel) {
+                  Write-Error "Existing release $overrideVersion is marked as '$($marker.Groups[1].Value)' but this run resolved '$channel'."
+                  exit 1
+                }
+                Write-Host "Appending .NET 10 artifacts to existing $channel release $overrideVersion (draft=$isDraft)"
               } else {
-                echo "append_to_existing=false" >> $env:GITHUB_OUTPUT
-                echo "is_prerelease=${{ github.event.inputs.prerelease }}" >> $env:GITHUB_OUTPUT
-                echo "is_draft=${{ github.event.inputs.draft }}" >> $env:GITHUB_OUTPUT
-                echo "Creating a new .NET 10 release for $overrideVersion"
+                $appendToExisting = "false"
+                $isDraft = "$env:DRAFT_INPUT".Trim().ToLower()
+                Write-Host "Creating a new $channel .NET 10 release for $overrideVersion"
               }
             } else {
-              echo "append_to_existing=false" >> $env:GITHUB_OUTPUT
-              echo "is_prerelease=${{ github.event.inputs.prerelease }}" >> $env:GITHUB_OUTPUT
-              echo "is_draft=${{ github.event.inputs.draft }}" >> $env:GITHUB_OUTPUT
+              $appendToExisting = "false"
+              $isDraft = "$env:DRAFT_INPUT".Trim().ToLower()
             }
           }
+
+          if ($channel -notin @("stable", "beta", "preview")) {
+            Write-Error "Invalid release channel '$channel'."
+            exit 1
+          }
+          $isPrerelease = if ($channel -eq "stable") { "false" } else { "true" }
+
+          # 旧客户端仍查询 community-beta。新的 Beta/Preview 只允许在含通道拆分逻辑的
+          # 正式版发布之后出现，避免旧版本直接跨到预发布通道。
+          if ($channel -ne "stable" -and $env:GITHUB_REPOSITORY -eq "InkCanvasForClass/community") {
+            $bootstrapStableCount = & gh api "/repos/$env:GITHUB_REPOSITORY/releases?per_page=100" `
+              --jq '[.[] | select((.draft | not) and (.prerelease | not) and ((.body // "") | contains("<!-- icc-update-channel: stable -->")))] | length'
+            if ($LASTEXITCODE -ne 0 -or [int]($bootstrapStableCount | Select-Object -First 1) -le 0) {
+              Write-Error "Publish a stable release from this workflow before publishing $channel builds."
+              exit 1
+            }
+            Write-Host "Verified a separated-channel stable bootstrap release exists."
+
+            if ($appendToExisting -ne "true") {
+              $base = "$env:BASE_VERSION".Trim()
+              $sequence = [int]$env:PRERELEASE_SEQUENCE
+              $tagPattern = "^[vV]?$([regex]::Escape($base))-(?:beta|preview)(\d+)$"
+              $existingSequences = New-Object System.Collections.Generic.List[int]
+              foreach ($tag in (git tag --list)) {
+                if ($tag.TrimStart('v', 'V') -eq $env:VERSION) { continue }
+                $match = [regex]::Match($tag, $tagPattern, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+                if ($match.Success) {
+                  $existingSequences.Add([int]$match.Groups[1].Value)
+                }
+              }
+              $maxExisting = if ($existingSequences.Count -gt 0) {
+                ($existingSequences | Measure-Object -Maximum).Maximum
+              } else {
+                0
+              }
+              $expectedSequence = $maxExisting + 1
+              if ($sequence -ne $expectedSequence) {
+                Write-Error "For base $base, the next pre-release sequence must be $expectedSequence. Sequence $sequence cannot be reused or skipped; increment the base version before restarting at 1."
+                exit 1
+              }
+              Write-Host "Verified shared pre-release sequence $sequence for base $base (previous maximum: $maxExisting)."
+            }
+          }
+
+          $channelTitle = $channel.Substring(0, 1).ToUpperInvariant() + $channel.Substring(1)
+          echo "release_channel=$channel" >> $env:GITHUB_OUTPUT
+          echo "release_title=ICC CE $env:VERSION ($channelTitle / .NET 10)" >> $env:GITHUB_OUTPUT
+          echo "is_prerelease=$isPrerelease" >> $env:GITHUB_OUTPUT
+          echo "is_draft=$isDraft" >> $env:GITHUB_OUTPUT
+          echo "append_to_existing=$appendToExisting" >> $env:GITHUB_OUTPUT
+          Write-Host "Release channel: $channel"
           exit 0
 
       # ========== 使用 git-cliff 生成变更日志 ==========
@@ -293,7 +353,7 @@ jobs:
       - name: Apply exact release version
         shell: pwsh
         run: |
-          $version = "${{ needs.prepare.outputs.version }}"
+          $version = "${{ needs.prepare.outputs.base_version }}"
           $path = "version.json"
           $config = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
           $config.version = $version
@@ -330,6 +390,7 @@ jobs:
             "--output", $publishDir,
             "-p:Platform=${{ matrix.platform }}",
             "-p:GitFlow=Github Action",
+            "-p:InkCanvasReleaseTag=$version",
             "-p:PublishSingleFile=${{ matrix.single_file }}",
             "-p:PublishTrimmed=false",
             "-p:IncludeNativeLibrariesForSelfExtract=false",
@@ -630,7 +691,7 @@ jobs:
               echo ""
               echo "**Version:** ${{ needs.prepare.outputs.version }}"
               echo "**Tag:** \`${{ needs.prepare.outputs.tag_name }}\`"
-              echo "**Release Type:** ${{ needs.prepare.outputs.is_prerelease == 'true' && 'Pre-release' || 'Release' }}"
+              echo "**Release Channel:** ${{ needs.prepare.outputs.release_channel }}"
               echo "**Architecture:** ${{ matrix.architecture }} (${{ matrix.mode }})"
               echo "**Commit:** \`${{ github.sha }}\`"
               echo "**Run:** #${{ github.run_number }}"
@@ -736,20 +797,22 @@ jobs:
         id: enhanced_changelog
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-          IS_PRERELEASE: ${{ needs.prepare.outputs.is_prerelease }}
+          RELEASE_CHANNEL: ${{ needs.prepare.outputs.release_channel }}
           ORIGINAL_CHANGELOG: ${{ needs.prepare.outputs.changelog }}
         run: |
           version="$RELEASE_VERSION"
+          channel="$RELEASE_CHANNEL"
+          channelMarker="<!-- icc-update-channel: ${channel} -->"
 
           # 通过环境变量读取 git-cliff 生成的 changelog，避免提交信息含单引号等字符导致脚本语法错误或命令注入
           originalChangelog="$ORIGINAL_CHANGELOG"
 
           # 检查是否为预发布版本，如果是则添加警告提示
-          if [ "$IS_PRERELEASE" = "true" ]; then
+          if [ "$channel" != "stable" ]; then
             warningText=$'\n> [!CAUTION]\n'
             warningText+=$'> **注意：此版本为预览或测试版**\n'
             warningText+=$'> \n'
-            warningText+=$'> 请注意，这是一个预览/测试版本，使用时可能出现BUG，常规用户建议使用预览版或正式版\n\n'
+            warningText+=$'> 请注意，这是一个预览/测试版本，使用时可能出现BUG。当前通道：'"$channel"$'\n\n'
             originalChangelog="${warningText}${originalChangelog}"
           fi
 
@@ -791,7 +854,7 @@ jobs:
           signingPolicy+="$signingPolicyLine"
 
           # 将表格附加到原始changelog
-          enhancedChangelog="${originalChangelog}${packageGuide}${fileTable}${signingPolicy}"
+          enhancedChangelog="${channelMarker}"$'\n\n'"${originalChangelog}${packageGuide}${fileTable}${signingPolicy}"
 
           # 使用随机分隔符输出增强版 changelog，避免正文含 EOF 截断
           delimiter="EOF_$(date +%s%N)_$$"
@@ -808,6 +871,7 @@ jobs:
           echo "=== Creating Release ==="
           echo "Version: ${{ needs.prepare.outputs.version }}"
           echo "Tag: ${{ needs.prepare.outputs.tag_name }}"
+          echo "Channel: ${{ needs.prepare.outputs.release_channel }}"
           echo "Pre-release: ${{ needs.prepare.outputs.is_prerelease }}"
 
       - name: Create GitHub Release
@@ -815,7 +879,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.prepare.outputs.tag_name }}
-          name: ICC CE ${{ needs.prepare.outputs.version }} (.NET 10)
+          name: ${{ needs.prepare.outputs.release_title }}
           body: |
             ${{ steps.enhanced_changelog.outputs.enhanced_changelog }}
           draft: ${{ needs.prepare.outputs.is_draft == 'true' }}
@@ -917,10 +981,14 @@ jobs:
         if: needs.prepare.outputs.append_to_existing == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_CHANNEL: ${{ needs.prepare.outputs.release_channel }}
         run: |
           set -euo pipefail
           TAG='${{ needs.prepare.outputs.tag_name }}'
           CURRENT_BODY=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq '.body')
+          if ! grep -Fq '<!-- icc-update-channel:' <<< "$CURRENT_BODY"; then
+            CURRENT_BODY="<!-- icc-update-channel: ${RELEASE_CHANNEL} -->"$'\n\n'"$CURRENT_BODY"
+          fi
           MARKER='<!-- icc-release-assets: .NET 6 + .NET 10 -->'
           if grep -Fq "$MARKER" <<< "$CURRENT_BODY"; then
             printf '%s' "$CURRENT_BODY" > release-body.md
@@ -1027,7 +1095,7 @@ jobs:
           name: release-manifest-${{ needs.prepare.outputs.version }}
 
       - name: Get beta token
-        if: github.repository == 'InkCanvasForClass/community'
+        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_channel == 'stable'
         uses: octo-sts/action@main
         id: octo-sts-beta
         with:
@@ -1035,7 +1103,7 @@ jobs:
           identity: repo-sync
 
       - name: Update AutomaticUpdateVersionControl in beta repo
-        if: github.repository == 'InkCanvasForClass/community'
+        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_channel == 'stable'
         env:
           GITHUB_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
           NEW_VERSION: ${{ needs.prepare.outputs.version }}
@@ -1059,12 +1127,11 @@ jobs:
             ${SHA:+-f sha="$SHA"}
 
       - name: Sync GitHub Release on beta repo
-        if: github.repository == 'InkCanvasForClass/community'
+        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_channel == 'stable'
         env:
           GH_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
           TAG: ${{ needs.prepare.outputs.tag_name }}
           VERSION: ${{ needs.prepare.outputs.version }}
-          IS_PRERELEASE: ${{ needs.prepare.outputs.is_prerelease }}
           ENHANCED_CHANGELOG: ${{ needs.release.outputs.enhanced_changelog }}
         run: |
           set -euo pipefail
@@ -1102,24 +1169,38 @@ jobs:
               --title "ICC CE $VERSION (.NET 10)"
               --notes-file beta-release-body.md
             )
-            if [ "$IS_PRERELEASE" = "true" ]; then
-              create_args+=(--prerelease)
-            fi
             gh "${create_args[@]}"
           fi
 
-      - name: Update community repo AutomaticUpdateVersionControl
-        if: ${{needs.prepare.outputs.is_prerelease == 'false'}}
+      - name: Update community channel version pointer
+        if: always() && needs.prepare.outputs.is_draft != 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NEW_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_CHANNEL: ${{ needs.prepare.outputs.release_channel }}
         run: |
           set -euo pipefail
-          EXISTING_JSON=$(gh api "/repos/${GITHUB_REPOSITORY}/contents/AutomaticUpdateVersionControl.txt?ref=net10" 2>/dev/null || echo "")
+          case "$RELEASE_CHANNEL" in
+            stable) CHANNEL_BRANCH="net10" ;;
+            beta) CHANNEL_BRANCH="beta" ;;
+            preview) CHANNEL_BRANCH="preview" ;;
+            *) echo "::error::Invalid release channel: $RELEASE_CHANNEL"; exit 1 ;;
+          esac
+
+          if [ "$RELEASE_CHANNEL" != "stable" ] && ! gh api "/repos/${GITHUB_REPOSITORY}/git/ref/heads/${CHANNEL_BRANCH}" >/dev/null 2>&1; then
+            echo "Creating channel branch $CHANNEL_BRANCH at $GITHUB_SHA"
+            gh api \
+              --method POST \
+              "/repos/${GITHUB_REPOSITORY}/git/refs" \
+              -f ref="refs/heads/${CHANNEL_BRANCH}" \
+              -f sha="$GITHUB_SHA" >/dev/null
+          fi
+
+          EXISTING_JSON=$(gh api "/repos/${GITHUB_REPOSITORY}/contents/AutomaticUpdateVersionControl.txt?ref=${CHANNEL_BRANCH}" 2>/dev/null || echo "")
           SHA=$(printf '%s' "$EXISTING_JSON" | jq -r '.sha // empty' 2>/dev/null || echo "")
           CURRENT_VERSION=$(printf '%s' "$EXISTING_JSON" | jq -r '.content // empty' 2>/dev/null | tr -d '\n' | base64 -d 2>/dev/null | tr -d '[:space:]' | sed 's/^[vV]//' || echo "")
           if [ -n "$CURRENT_VERSION" ] && [ "$(printf '%s\n%s\n' "$CURRENT_VERSION" "$NEW_VERSION" | sort -V | tail -n 1)" = "$CURRENT_VERSION" ] && [ "$CURRENT_VERSION" != "$NEW_VERSION" ]; then
-            echo "Skip downgrading community AutomaticUpdateVersionControl.txt ($CURRENT_VERSION -> $NEW_VERSION)"
+            echo "Skip downgrading $CHANNEL_BRANCH AutomaticUpdateVersionControl.txt ($CURRENT_VERSION -> $NEW_VERSION)"
             exit 0
           fi
 
@@ -1129,7 +1210,7 @@ jobs:
             "/repos/${GITHUB_REPOSITORY}/contents/AutomaticUpdateVersionControl.txt" \
             -f message="Update AutomaticUpdateVersionControl.txt" \
             -f content="$CONTENT" \
-            -f branch="net10" \
+            -f branch="${CHANNEL_BRANCH}" \
             ${SHA:+-f sha="$SHA"}
 
       - name: Get download token
@@ -1140,7 +1221,7 @@ jobs:
           scope: InkCanvasForClass/downloads
           identity: repo-sync
 
-      # Optional downloads mirror sync runs after beta release; mirror failures must not block it.
+      # Optional downloads mirror sync runs after release; mirror failures must not block it.
       - name: Sync downloads repos(Universal)
         if: github.repository == 'InkCanvasForClass/community' && steps.octo-sts-downloads.outputs.token != ''
         continue-on-error: true
@@ -1155,7 +1236,7 @@ jobs:
           git clone --depth 1 --filter=blob:none --branch main https://x-access-token:${{ steps.octo-sts-downloads.outputs.token }}@github.com/InkCanvasForClass/downloads.git "$REPO_DIR"
 
           cd "$REPO_DIR"
-          IS_PRERELEASE="${{ needs.prepare.outputs.is_prerelease }}"
+          RELEASE_CHANNEL="${{ needs.prepare.outputs.release_channel }}"
           VERSION="${{ needs.prepare.outputs.version }}"
           ZIP_FILES="InkCanvasForClass.CE.$VERSION-x64-net10.zip InkCanvasForClass.CE.$VERSION-arm64-net10.zip InkCanvasForClass.CE.$VERSION-x86-net10.zip"
           MANIFEST_FILES="InkCanvasForClass.CE.$VERSION.manifest.json"
@@ -1176,29 +1257,21 @@ jobs:
             git add "$target"
           }
 
-          if [ "$IS_PRERELEASE" == "true" ]; then
-            mkdir -p Beta
-            for f in $PACKAGE_FILES; do
-              if [ -f "$GITHUB_WORKSPACE/$f" ]; then
-                cp "$GITHUB_WORKSPACE/$f" Beta/
-                git add "Beta/$f"
-              fi
-            done
-            update_version_file "Beta/AutomaticUpdateVersionControl.txt" "$VERSION"
-            COMMIT_MESSAGE="Add $VERSION PreRelease"
-          else
-            mkdir -p Release Beta
-            for f in $PACKAGE_FILES; do
-              if [ -f "$GITHUB_WORKSPACE/$f" ]; then
-                cp "$GITHUB_WORKSPACE/$f" Release/
-                cp "$GITHUB_WORKSPACE/$f" Beta/
-                git add "Release/$f" "Beta/$f"
-              fi
-            done
-            update_version_file "Release/AutomaticUpdateVersionControl.txt" "$VERSION"
-            update_version_file "Beta/AutomaticUpdateVersionControl.txt" "$VERSION"
-            COMMIT_MESSAGE="Add $VERSION Release"
-          fi
+          case "$RELEASE_CHANNEL" in
+            stable) CHANNEL_DIR="Release" ;;
+            beta) CHANNEL_DIR="Beta" ;;
+            preview) CHANNEL_DIR="Preview" ;;
+            *) echo "::error::Invalid release channel: $RELEASE_CHANNEL"; exit 1 ;;
+          esac
+          mkdir -p "$CHANNEL_DIR"
+          for f in $PACKAGE_FILES; do
+            if [ -f "$GITHUB_WORKSPACE/$f" ]; then
+              cp "$GITHUB_WORKSPACE/$f" "$CHANNEL_DIR/"
+              git add "$CHANNEL_DIR/$f"
+            fi
+          done
+          update_version_file "$CHANNEL_DIR/AutomaticUpdateVersionControl.txt" "$VERSION"
+          COMMIT_MESSAGE="Add $VERSION $RELEASE_CHANNEL"
 
           if git diff --cached --quiet; then
             echo "Downloads mirror is already up to date for $VERSION."

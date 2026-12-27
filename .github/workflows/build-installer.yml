@@ -111,7 +111,12 @@ jobs:
         env:
           VERSION: ${{ steps.vars.outputs.version }}
         run: |
-          $version = $env:VERSION.Trim().TrimStart('v', 'V')
+          $releaseVersion = $env:VERSION.Trim().TrimStart('v', 'V')
+          $match = [regex]::Match($releaseVersion, '^\d+\.\d+\.\d+\.\d+')
+          if (-not $match.Success) {
+            throw "Version '$releaseVersion' does not start with a four-part numeric base."
+          }
+          $version = $match.Value
           $path = "version.json"
           $config = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
           $config.version = $version
@@ -143,6 +148,7 @@ jobs:
             "--output", $appPublishDir,
             "-p:Platform=$env:PLATFORM",
             "-p:GitFlow=GitHub Action",
+            "-p:InkCanvasReleaseTag=$env:VERSION",
             "-p:PublishSingleFile=$env:SINGLE_FILE",
             "-p:PublishTrimmed=false",
             "-p:IncludeNativeLibrariesForSelfExtract=false",

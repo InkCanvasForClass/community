@@ -408,7 +408,7 @@ namespace InkCanvas.Calibration.Tests
             {
                 App.InstallRootPath = root;
                 App.RootPath = dataRoot;
-                const string version = "1.8.1.6";
+                const string version = "1.8.1.7-beta2";
                 string currentRuntime = Path.Combine(root, "app-1.8.1.5");
                 Directory.CreateDirectory(currentRuntime);
 

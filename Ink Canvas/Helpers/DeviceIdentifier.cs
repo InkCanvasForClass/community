@@ -1556,6 +1556,10 @@ namespace Ink_Canvas.Helpers
                 // 移除可能的前缀（如 "v"）
                 var cleanLocal = localVersion.TrimStart('v', 'V');
                 var cleanRemote = remoteVersion.TrimStart('v', 'V');
+                int localSuffixIndex = cleanLocal.IndexOfAny(new[] { '-', '+' });
+                int remoteSuffixIndex = cleanRemote.IndexOfAny(new[] { '-', '+' });
+                if (localSuffixIndex > 0) cleanLocal = cleanLocal.Substring(0, localSuffixIndex);
+                if (remoteSuffixIndex > 0) cleanRemote = cleanRemote.Substring(0, remoteSuffixIndex);
 
                 // 解析版本号 (格式: X.X.X.X)
                 var localParts = cleanLocal.Split('.');

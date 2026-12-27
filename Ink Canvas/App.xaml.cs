@@ -1510,10 +1510,21 @@ namespace Ink_Canvas
             if (informationalVersion != null)
             {
                 string infoVersion = informationalVersion.InformationalVersion;
-                int lastDotIndex = infoVersion.LastIndexOf('.');
-                if (lastDotIndex >= 0 && lastDotIndex < infoVersion.Length - 7)
+                int metadataIndex = infoVersion.IndexOf('+');
+                if (metadataIndex > 0)
                 {
-                    versionString += " (" + infoVersion.Substring(lastDotIndex + 1) + ")";
+                    string releaseTag = infoVersion.Substring(0, metadataIndex);
+                    string buildMetadata = infoVersion.Substring(metadataIndex + 1);
+                    versionString = releaseTag +
+                                    (string.IsNullOrWhiteSpace(buildMetadata) ? "" : " (" + buildMetadata + ")");
+                }
+                else
+                {
+                    int lastDotIndex = infoVersion.LastIndexOf('.');
+                    if (lastDotIndex >= 0 && lastDotIndex < infoVersion.Length - 7)
+                    {
+                        versionString += " (" + infoVersion.Substring(lastDotIndex + 1) + ")";
+                    }
                 }
             }
             AppVersion = versionString;
