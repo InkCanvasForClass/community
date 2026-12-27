@@ -20,9 +20,9 @@
 
 | 仓库 | 用途 | 允许的版本 |
 | --- | --- | --- |
-| `InkCanvasForClass/community` | 源码主仓、Actions 构建、旧客户端正式更新源、1.8.1.6 桥接发布 | 旧客户端最高可见版本不超过 1.8.1.7；迁移期间停在 1.8.1.6 |
-| `InkCanvasForClass/community-beta` | 旧 Beta/Preview 客户端兼容源，镜像旧稳定版 Release | 不超过 1.8.1.7；迁移期间停在 1.8.1.6 |
-| `InkCanvasForClass/community-update` | 1.8.1.6+ 新更新器的更新源 | 1.8.1.6 起，新版本全部放这里 |
+| `InkCanvasForClass/community` | 源码主仓、Actions 构建、旧客户端正式更新源、1.8.1.6 桥接发布 | 旧客户端最高可见版本严格封顶在 1.8.1.6 |
+| `InkCanvasForClass/community-beta` | 旧 Beta/Preview 客户端兼容源，镜像旧稳定版 Release | 最高只到 1.8.1.6 |
+| `InkCanvasForClass/community-update` | 1.8.1.6+ 新更新器的更新源 | 承载 1.8.1.7+，并为两个运行时维护通道指针 |
 
 ### 2.2 `community-update` 分支
 
@@ -33,23 +33,25 @@
 | `stable` | 新 net10 稳定通道 | `<!-- icc-update-channel: stable -->`，GitHub `prerelease=false` |
 | `beta` | 新 net10 测试通道 | `<!-- icc-update-channel: beta -->`，GitHub `prerelease=true` |
 | `preview` | 新 net10 预览通道 | `<!-- icc-update-channel: preview -->`，GitHub `prerelease=true` |
+| `net6` | net6 正式通道 | net6 只有正式版；不写预发布通道标记 |
 | `main` | 仓库默认分支与建分支基线 | 放 README，不参与客户端检测 |
 
-迁移初始状态：
+初始化与现状：
 
-- `community-update/stable/AutomaticUpdateVersionControl.txt` 预置为 `1.8.1.6`。
-- `beta`、`preview` 分支可不存在，由首次对应通道发布时从 `main` 创建。
+- `stable` 预置为 `1.8.1.6`，之后只由新的 net10 稳定版推进。
+- `net6` 预置为 `1.8.1.6`，供 net6 1.8.1.6 桥接更新器读取未来 net6 正式版。
+- `beta`、`preview` 在首次对应通道发布时从 `main` 创建。
 
 ### 2.3 旧仓库指针
 
-旧客户端迁移期间，下面四个指针只允许指向 1.8.1.6；在确认需要开放 1.8.1.7 前，不要继续抬高：
+下面四个旧指针只允许指向 1.8.1.6，任何时候都不能继续抬高：
 
 - `community/net6/AutomaticUpdateVersionControl.txt`
 - `community/net10/AutomaticUpdateVersionControl.txt`
 - `community-beta/main/AutomaticUpdateVersionControl.txt`
 - `community-beta/net6/AutomaticUpdateVersionControl.txt`
 
-任何高于 1.8.1.7 的版本都禁止发布或镜像到 `community`、`community-beta`。旧客户端不应通过任何通道看到大于 1.8.1.7 的版本。
+任何高于 1.8.1.6 的版本都禁止发布或镜像到 `community`、`community-beta`。所有旧版本无论选择什么通道，都只能先升级到 1.8.1.6；只有安装并运行 1.8.1.6 后，新更新器才会查询 `community-update`。
 
 ## 3. 客户端如何选择更新
 
@@ -65,9 +67,9 @@
 
 旧智慧更新接口当前已失效（返回 `404 无效的更新检查令牌或软件不存在`）。即使以后恢复，也必须满足以下之一，否则会绕过仓库封顶：
 
-- 对旧令牌/旧版本请求只返回不高于 1.8.1.7 的版本。
+- 对旧令牌/旧版本请求只返回不高于 1.8.1.6 的版本。
 - 旧稳定通道只返回 1.8.1.6，强制客户端先升级。
-- 或者在 1.8.1.6+ 中彻底不再调用旧智慧更新接口。
+- 1.8.1.6 迁移桥接只从受控的 GitHub Release / 通道指针读取更新。
 
 ### 3.2 1.8.1.6+ 的 net10 客户端
 
@@ -92,12 +94,14 @@
 
 net6 仍只保留正式版更新，不做 Beta/Preview 分流。
 
-1.8.1.6 的 net6 更新器需要同时兼容：
+1.8.1.6 的 net6 更新器会忽略界面里遗留的 Beta/Preview 选择，统一按正式版处理：
 
-- 旧客户端使用的历史文件名。
-- 1.8.1.7+ 的严格文件名：net6 资产必须带 `-net6`。
+- 版本指针固定读取 `community-update/net6/AutomaticUpdateVersionControl.txt`。
+- Release 只接受 `prerelease=false` 的正式版；`1.8.1.7-preview1` 这类预发布不会被 net6 接受。
+- 从 1.8.1.7 起只选择带 `-net6` 的框架依赖包，例如 `...-x64-net6.zip`。
+- 1.8.1.6 迁移桥接本身仍由旧的 `community` / `community-beta` 资产送上来，因此不要求旧包改名为 `-net6`。
 
-用户在 1.8.1.6 net6 中把更新目标切到 net10 时，运行时修复逻辑会安装 net10 的 1.8.1.6，后续由 net10 更新器进入 `community-update` 三通道。
+用户在 1.8.1.6 net6 中把更新目标切到 net10 时，运行时修复逻辑会从旧 `community` 稳定 Release 取得 net10 的 1.8.1.6（x86 兼容名是 `...-net10.zip`），安装后由 net10 1.8.1.6 更新器进入 `community-update` 的 stable / beta / preview 三通道。
 
 ## 4. 1.8.1.6 迁移版的特殊规则
 
@@ -119,11 +123,17 @@ tag 1.8.1.2 (1da25ee5)
 
 #### net6
 
-1.8.1.6 net6 从 `net6` 主线构建，并补充未来 `-net6` 包的识别能力。当前参考链：
+1.8.1.6 net6 必须从实际的 net6 1.8.1.4 提交 `32c58261` 重建，只叠加更新、运行时恢复、严格命名、ARM64 构建和发布工作流所需的关键提交；不能直接用当时的 `net6` 最新分支，否则会把 1.8.1.4 之后的业务改动混进中间版本。当前发布链：
 
 ```text
-c59009c5 -> 699631ba -> 0f3fc4ba
+32c58261 (net6 1.8.1.4)
+  -> runtime recovery / strict -net6 naming / x86 legacy alias
+  -> ARM64 RID + runtime pack + framework-dependent publish fixes
+  -> CI draft handling / release ID upload / stop sigstore bundles
+  -> 509e40c6 (tag 1.8.1.6)
 ```
+
+这条链上不包含后来 `net6` 主线与更新和发版无关的业务提交。
 
 ### 4.2 1.8.1.6 资产
 
@@ -169,7 +179,7 @@ net6 不发布 Beta/Preview。未来发布 1.8.1.7+ net6 正式版时必须：
 - 三架构对应 6 个安装资产：x64 / x86 / arm64 各一份 ZIP 和 Setup。
 - 不得再发布无后缀或仅 `-x64/-x86` 的 net6 包。
 
-当前新发布工作流默认只发布 net10 到 `community-update`。若未来要发布 net6 正式版，需要先扩展新工作流的 net6 构建、验证与清单元数据，再执行发布，不能直接沿用 1.8.1.6 的旧合并流程。
+`community-update/net6` 已预置为 `1.8.1.6`。当前新发布工作流只发布 net10 到 `community-update`；未来要发布 1.8.1.7+ net6 正式版时，需要先扩展新工作流的 net6 构建、验证、严格资产清单与 `community-update/net6` 指针更新，不能直接沿用 1.8.1.6 的旧合并流程。
 
 ## 6. 发布 1.8.1.6 的操作步骤
 
@@ -177,8 +187,8 @@ net6 不发布 Beta/Preview。未来发布 1.8.1.7+ net6 正式版时必须：
 
 1. 确认 `community-update/main` 已初始化，`stable` 分支中的版本指针为 `1.8.1.6`。
 2. 确认 `community`、`community-beta` 中没有同标签的其他草稿或发布记录。
-3. 确认 `community`、`community-beta` 指针仍处于迁移前状态：
-   - `community/net6 = 1.8.1.98`（历史测试值）
+3. 重发前确认旧指针已恢复到迁移前状态（若做过测试，必须从异常测试值恢复）：
+   - `community/net6 = 1.8.1.5`
    - `community/net10 = 1.8.1.5`
    - `community-beta/main = 1.8.1.5`
    - `community-beta/net6 = 1.8.1.5`
@@ -243,6 +253,8 @@ $env:INKCANVAS_GPU_INK_PRESENT = 'd3dimage'
 - `community-beta/net6 = 1.8.1.6`
 - `community-beta` 的 `1.8.1.6` Release 存在且资产已同步。
 - `community-update/stable = 1.8.1.6`
+- `community-update/net6 = 1.8.1.6`
+- `community` 的 tag 与 Release 都指向正确的 net6 重建提交，且主仓和 beta 各有 30 个资产。
 - 旧 1.8.1.5 客户端选 net6 能发现 net6 1.8.1.6。
 - 旧 1.8.1.5 客户端选 net10 能发现 net10 1.8.1.6。
 
@@ -309,7 +321,11 @@ GitHub 的 `/releases/tags/<tag>` 查询不能可靠找到 draft。旧合并发�
 - 恢复所有版本指针。
 - 只保留一条带完整资产的 draft 再继续。
 
-后续应修改工作流：按 `GET /releases?per_page=100` 过滤 `tag_name == TAG` 与 `draft == true` 来获取 release ID，并尽量直接使用 release ID 上传和更新，避免 tag 歧义。
+1.8.1.6 最终修复已在 `509e40c6` 落地：
+
+- 草稿通过列表中的标题版本匹配，不依赖 GitHub 返回的 `untagged-...` 临时 tag。
+- 资产删除与上传全部使用数字 release ID，上传接口是 `uploads.github.com`。
+- 公开后再把 Release 的 `tag_name` 绑定到正式 tag；公开前先确认远端 tag 指向预期提交。
 
 ### 8.2 `octo-sts` 令牌失败
 
@@ -326,6 +342,8 @@ GitHub 的 `/releases/tags/<tag>` 查询不能可靠找到 draft。旧合并发�
 - 修复 `repo-sync` 权限后再重跑失败的后处理任务。
 - 必要时使用已认证的管理员凭据补写指针和同步 beta，动作必须与工作流逻辑一致。
 
+1.8.1.6 最终发布时 beta token 已成功，主仓与 beta 都完成 30 个资产镜像。新的 `community-update` 仓库若 `repo-sync` 尚无写权限，工作流不能假装成功；必须修复授权或使用受控管理员凭据完成同一组 API 操作，提交的源码中不得写入明文 token。
+
 ### 8.3 不要把 dry-run 指向生产
 
 `workflow_dispatch` 会直接操作真实 Release 和版本指针。验证草稿状态时优先使用 `draft=true`，并确认文件名和分支没有选错。
@@ -340,15 +358,26 @@ GitHub 的 `/releases/tags/<tag>` 查询不能可靠找到 draft。旧合并发�
 
 对于迁移版或需要人工精炼说明的版本，可在发布分支放置 `docs/release-notes/<version>.md`。工作流检测到该文件后会优先使用人工正文，并跳过自动生成的安装包清单、文件大小表和签名策略追加；通道标记与运行时提示仍由工作流自动添加。1.8.1.6 使用 `docs/release-notes/1.8.1.6.md`。
 
+### 8.5 arm64 重建不能只挑更新器提交
+
+net6 1.8.1.6 的第一次重建只带了更新逻辑，结果 ARM64 发布报 `NETSDK1032`，同时缺少 ARM64 运行时包恢复。重建 net6 中间版时必须至少保留以下构建修复：
+
+- 所有矩阵显式指定 `win-x64` / `win-x86` / `win-arm64` RID。
+- 每个架构 publish 前先按 `Platform` 恢复主项目运行时包。
+- 主项目向 `InkCanvas.LiquidGlassMagHost` 传递 `SelfContained` 与 `Platform`。
+- 发布工作流移除 sigstore 附件任务，避免把额外 `.sigstore.json` 当成资产发布。
+
 ## 9. 当前迁移状态（2026-12-27）
 
-编写本文时，1.8.1.6 尚未正式发布：
+截至 2026-12-27 晚完成迁移发布后：
 
-- `community` 的 `1.8.1.6` 为 draft，保留 30 个资产；正文已裁剪为仅包含当前 `1.8.1.6` 日志、安装说明、文件表和签名策略。
-- 该 draft 里的 net6 二进制来自第一轮构建；重发前必须用包含 `0f3fc4ba` 的 `release/net6-1.8.1.6` 重新构建并覆盖，确保 1.8.1.6 net6 更新器能识别后续 `-net6` 资产。
-- `community-beta` 的 `1.8.1.6` 为不完整 draft，仅含 8 个签名文件。
-- 四个旧指针已恢复为发布前值。
-- `community-update/stable` 已初始化为 `1.8.1.6`。
-- `release/net6-1.8.1.6`、`release/net10-1.8.1.6`、`release/net10-1.8.1.7` 为有效发布分支。
-- 旧智慧更新接口当前不可用，恢复前必须落实版本封顶策略。
-- 1.8.1.6 正式重发前必须先修复 draft 定位逻辑和 `repo-sync` 对 `community-beta`、`community-update` 的授权。
+- `community` 的 `1.8.1.6` Release `499359854` 已公开，`draft=false`、`prerelease=false`，共 30 个资产；tag `1.8.1.6` 与 Release 均指向重建后的 net6 提交 `509e40c6`。
+- `community-beta` 的 `1.8.1.6` Release `499480396` 已公开并同步 30 个资产；不完整旧草稿已删除。
+- `community/net6`、`community/net10`、`community-beta/main`、`community-beta/net6` 全部为 `1.8.1.6`，旧客户端任何通道最高只能看到 `.6`。
+- `community-update/stable` 与 `community-update/net6` 都为 `1.8.1.6`。
+- `community-update` 的 `1.8.1.7-preview1` Release `499506088` 已公开，`draft=false`、`prerelease=true`，正文标记 `preview`，只有 7 个严格 net10 资产和一个统一清单。
+- `community-update/preview/AutomaticUpdateVersionControl.txt` 已指向 `1.8.1.7-preview1`；`community` 与 `community-beta` 未出现 `.7`。
+- `1.8.1.6` net10 更新器在 stable / beta / preview 三个通道都读取 `community-update`；net6 桥接只读取 `community-update/net6` 的正式版。
+- `release/net6-1.8.1.6`、`release/net10-1.8.1.6`、`release/net10-1.8.1.7` 为有效发布分支。`release/net10-1.8.1.7` 最新提交 `7e903e64` 将可选的 downloads 镜像令牌步骤改为失败不阻断核心发布。
+- 本次 `.7-preview1` 的核心发布与 `preview` 指针更新成功；可选 `downloads` 镜像未同步，不影响 `community-update` 客户端更新。
+- 旧智慧更新接口仍返回 404；恢复前必须把旧令牌可返回的最高版本严格封顶在 `1.8.1.6`。
