@@ -589,6 +589,28 @@ namespace Ink_Canvas
         [JsonProperty("customMouseCursorPath")]
         public string CustomMouseCursorPath { get; set; } = "";
 
+        /// <summary>
+        /// 数位板笔（手写笔）在画笔模式下的光标：
+        /// 0 随笔尖圆点（默认），1 系统指针，2 内置画笔图标（Pen.cur），3 自定义光标，4 隐藏光标。
+        /// </summary>
+        [JsonProperty("stylusCursorType")]
+        public int StylusCursorType { get; set; } = 0;
+
+        /// <summary>数位板笔自定义光标文件路径（StylusCursorType == 3 时使用）。</summary>
+        [JsonProperty("customStylusCursorPath")]
+        public string CustomStylusCursorPath { get; set; } = "";
+
+        /// <summary>
+        /// 触摸屏在画笔模式下的光标：
+        /// 0 隐藏光标（默认），1 随笔尖圆点，2 系统指针，3 内置画笔图标（Pen.cur），4 自定义光标。
+        /// </summary>
+        [JsonProperty("touchCursorType")]
+        public int TouchCursorType { get; set; } = 0;
+
+        /// <summary>触摸屏自定义光标文件路径（TouchCursorType == 4 时使用）。</summary>
+        [JsonProperty("customTouchCursorPath")]
+        public string CustomTouchCursorPath { get; set; } = "";
+
         /// <summary>旧版画笔光标类型，仅保留用于首次启动迁移。</summary>
         [JsonProperty("penCursorType")]
         public int PenCursorType { get; set; } = 1;

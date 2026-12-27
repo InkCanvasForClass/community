@@ -184,6 +184,103 @@ namespace Ink_Canvas
                    && !isPalmEraserActive;
         }
 
+        internal bool ShouldUseManualLaserStrokeCollection()
+        {
+            return penType == 2
+                   && Settings?.Canvas?.EnableInkFade == true
+                   && drawingShapeMode == 0
+                   && !isPalmEraserActive
+                   && inkCanvas != null
+                   && inkCanvas.EditingMode != InkCanvasEditingMode.EraseByPoint
+                   && inkCanvas.EditingMode != InkCanvasEditingMode.EraseByStroke
+                   && inkCanvas.EditingMode != InkCanvasEditingMode.Select;
+        }
+
+        /// <summary>
+        /// 开启 WinRT 湿墨或未启用 RawInput 时，激光笔仍走 WPF 实时 3 层霓虹路径；
+        /// 若用户开启了弹簧模型实时平滑（RawInputRealtimeSmoothing），让 WPF 激光笔共用同一套
+        /// <see cref="RealtimeStrokeModeler"/>（Wobble + 弹簧-阻尼 + 360Hz 重采样 + 抬笔收尾 + 曲率预测）。
+        /// </summary>
+        internal bool ShouldUseWpfLaserSpringSmoothing()
+        {
+            return ShouldUseManualLaserStrokeCollection()
+                   && Settings?.Input?.RawInputRealtimeSmoothing == true;
+        }
+
+        private void BeginWpfLaserSpringStroke(StrokeVisual sv, int strokeId, Point startPoint, long ticks = 0)
+        {
+            if (sv == null) return;
+            long resolvedTicks = ticks > 0 ? ticks : Stopwatch.GetTimestamp();
+            var modeler = new RealtimeStrokeModeler();
+            modeler.Reset(startPoint.X, startPoint.Y, resolvedTicks);
+            _rawModelers[strokeId] = modeler;
+            sv.ClearPrediction();
+            AppendDirectTouchPoint(sv, strokeId, startPoint, 0.5f);
+        }
+
+        private void AppendWpfLaserSpringPoint(StrokeVisual sv, int strokeId, Point point, long ticks = 0)
+        {
+            if (sv == null) return;
+            long resolvedTicks = ticks > 0 ? ticks : Stopwatch.GetTimestamp();
+            if (!_rawModelers.TryGetValue(strokeId, out var modeler))
+            {
+                BeginWpfLaserSpringStroke(sv, strokeId, point, resolvedTicks);
+                return;
+            }
+
+            _rawModelerOutput.Clear();
+            int added = modeler.Update(point.X, point.Y, resolvedTicks, _rawModelerOutput);
+            if (added == 0)
+            {
+                AppendDirectTouchPoint(sv, strokeId, point, 0.5f);
+                sv.ClearPrediction();
+                return;
+            }
+
+            for (int i = 0; i < added; i++)
+                AppendDirectTouchPoint(sv, strokeId, _rawModelerOutput[i], 0.5f);
+
+            if (Settings?.Input?.RawInputRealtimePrediction == true)
+            {
+                double ageSeconds = Math.Max(0.0,
+                    (Stopwatch.GetTimestamp() - modeler.LastInputTimestamp)
+                    / (double)Stopwatch.Frequency);
+                modeler.BuildPrediction(ageSeconds, _rawPredictionOutput);
+                sv.SetPredictionPoints(_rawPredictionOutput);
+            }
+            else
+            {
+                sv.ClearPrediction();
+            }
+        }
+
+        private void FinishWpfLaserSpringStroke(StrokeVisual sv, int strokeId)
+        {
+            if (_rawModelers.TryGetValue(strokeId, out var finishModeler))
+            {
+                _rawModelerOutput.Clear();
+                if (finishModeler.Finish(_rawModelerOutput) > 0 && sv != null)
+                {
+                    for (int i = 0; i < _rawModelerOutput.Count; i++)
+                        AppendDirectTouchPoint(sv, strokeId, _rawModelerOutput[i], 0.5f);
+                }
+                if (sv?.Stroke != null
+                    && !sv.Stroke.ContainsPropertyData(RealtimeStrokeModeler.RawRealtimeSmoothedGuid))
+                {
+                    sv.Stroke.AddPropertyData(RealtimeStrokeModeler.RawRealtimeSmoothedGuid, true);
+                }
+                _rawModelers.Remove(strokeId);
+            }
+            sv?.ClearPrediction();
+        }
+
+        internal bool IsLaserFadeCommitStroke(Stroke stroke)
+        {
+            return Settings?.Canvas?.EnableInkFade == true
+                   && stroke != null
+                   && (penType == 2 || stroke.ContainsPropertyData(InkFadeManager.LaserRenderModeGuid));
+        }
+
         private static bool IsTouchStylusDevice(StylusDevice stylusDevice)
         {
             return stylusDevice?.TabletDevice?.Type == TabletDeviceType.Touch;
@@ -251,6 +348,8 @@ namespace Ink_Canvas
                 _activeTouchStrokeIds.Clear();
             if (_realtimeBrushTipStates.Count > 0)
                 _realtimeBrushTipStates.Clear();
+            if (_rawModelers.Count > 0)
+                _rawModelers.Clear();
             foreach (var timerEntry in _pauseStraightenTimers)
             {
                 timerEntry.Value.Stop();
@@ -287,6 +386,12 @@ namespace Ink_Canvas
 
             return _isVideoPresenterSpecialMode
                 && (_boothDownTouchIds.Count > 0 || (dec?.Count ?? 0) > 0);
+        }
+
+        internal bool ShouldKeepWpfEditingModeNoneForManualInk()
+        {
+            return ShouldKeepWpfEditingModeNoneForRawInput()
+                   || ShouldUseManualLaserStrokeCollection();
         }
 
         internal void EnsureRealtimeStylusPipelineBinding()
@@ -330,9 +435,11 @@ namespace Ink_Canvas
             if (string.Equals(_currentToolMode, "cursor", StringComparison.OrdinalIgnoreCase))
                 return;
 
-            // 手动 StrokeVisual 采集（实时笔锋 / 多指书写）要求 InkCanvas 自身不收集笔画；
+            // 手动 StrokeVisual 采集（实时笔锋 / 实时激光笔 / 多指书写）要求 InkCanvas 自身不收集笔画；
             // 其余情况保持 Ink，由 InkCanvas 内建采集，两者不可同时生效。
-            var isManualStylusCollection = ShouldUseRealtimeVelocityBrushTip() || isInMultiTouchMode;
+            var isManualStylusCollection = ShouldUseRealtimeVelocityBrushTip()
+                                           || ShouldUseManualLaserStrokeCollection()
+                                           || isInMultiTouchMode;
             if (isManualStylusCollection
                 && inkCanvas.EditingMode != InkCanvasEditingMode.EraseByPoint
                 && inkCanvas.EditingMode != InkCanvasEditingMode.EraseByStroke
@@ -578,6 +685,12 @@ namespace Ink_Canvas
                 while (points.Count > 0 && AreTouchPointsEqual(points[0], previousState.LastTouchPoint))
                     points.RemoveAt(0);
             }
+            else if (_rawModelers.TryGetValue(strokeId, out var existingModeler)
+                     && existingModeler.HasRawPoint)
+            {
+                while (points.Count > 0 && AreTouchPointsEqual(points[0], existingModeler.LastRawPoint))
+                    points.RemoveAt(0);
+            }
 
             if (points.Count == 0)
                 return false;
@@ -611,6 +724,25 @@ namespace Ink_Canvas
 
             if (_activeTouchStrokeIds.Contains(strokeId))
             {
+                if (strokeVisual.IsLaserStroke && _rawModelers.TryGetValue(strokeId, out var laserModeler))
+                {
+                    var previousTicks = laserModeler.LastInputTimestamp;
+                    var currentTicks = Stopwatch.GetTimestamp();
+                    var minElapsed = Math.Max(1L, (long)points.Count);
+                    var elapsed = previousTicks > 0
+                        ? Math.Max(minElapsed, currentTicks - previousTicks)
+                        : minElapsed;
+                    var startTicks = previousTicks > 0
+                        ? previousTicks
+                        : currentTicks - elapsed;
+                    for (var i = 0; i < points.Count; i++)
+                    {
+                        var sampleTicks = startTicks + (long)(elapsed * ((i + 1d) / points.Count));
+                        AppendWpfLaserSpringPoint(strokeVisual, strokeId, points[i], sampleTicks);
+                    }
+                    return true;
+                }
+
                 foreach (var point in points)
                     AppendDirectTouchPoint(strokeVisual, strokeId, point, 0.5f);
                 return true;
@@ -1355,7 +1487,8 @@ namespace Ink_Canvas
                 if (drawingShapeMode != 0)
                 {
                     inkCanvas.EditingMode = InkCanvasEditingMode.None;
-
+                    inkCanvas.CaptureStylus();
+                    _activeShapeStylusId = e.StylusDevice.Id;
                     isTouchDown = true;
                     BlackboardUIGridForInkReplay.IsHitTestVisible = false;
 
@@ -1367,8 +1500,8 @@ namespace Ink_Canvas
                 if (inkCanvas.EditingMode != InkCanvasEditingMode.EraseByStroke)
                 {
                     // Ink 模式下 InkCanvas 内建采集笔画（TouchDownPointsList[stylusId]=None 标记归属 InkCanvas），
-                    // 实时笔锋模式走手动采集，两者必须同步。
-                    inkCanvas.EditingMode = ShouldUseRealtimeVelocityBrushTip()
+                    // 实时笔锋模式与实时激光笔模式走手动采集，两者必须同步。
+                    inkCanvas.EditingMode = (ShouldUseRealtimeVelocityBrushTip() || ShouldUseManualLaserStrokeCollection())
                         ? InkCanvasEditingMode.None
                         : InkCanvasEditingMode.Ink;
                 }
@@ -1377,17 +1510,21 @@ namespace Ink_Canvas
                     LogHelper.WriteLogToFile("保持当前线擦模式");
                 }
             }
+            if (inkCanvas.EditingMode == InkCanvasEditingMode.EraseByPoint
+                || inkCanvas.EditingMode == InkCanvasEditingMode.EraseByStroke
+                || inkCanvas.EditingMode == InkCanvasEditingMode.Select)
+            {
+                SetCursorBasedOnEditingMode(inkCanvas);
+                return;
+            }
+
             inkCanvas.CaptureStylus();
             BlackboardUIGridForInkReplay.IsHitTestVisible = false;
 
             SetCursorBasedOnEditingMode(inkCanvas);
 
-            if (inkCanvas.EditingMode == InkCanvasEditingMode.EraseByPoint
-                || inkCanvas.EditingMode == InkCanvasEditingMode.EraseByStroke
-                || inkCanvas.EditingMode == InkCanvasEditingMode.Select) return;
-
             var stylusId = e.StylusDevice.Id;
-            if (ShouldUseRealtimeVelocityBrushTip()
+            if ((ShouldUseRealtimeVelocityBrushTip() || ShouldUseManualLaserStrokeCollection())
                 && inkCanvas.EditingMode != InkCanvasEditingMode.EraseByPoint
                 && inkCanvas.EditingMode != InkCanvasEditingMode.EraseByStroke
                 && inkCanvas.EditingMode != InkCanvasEditingMode.Select)
@@ -1413,7 +1550,10 @@ namespace Ink_Canvas
                 InitializeRealtimeBrushTipState(stylusId, e);
                 var sv = GetStrokeVisual(stylusId);
                 RealtimeInkPerformanceMonitor.BeginStroke(sv, RealtimeInkInputKind.Stylus);
-                TryAppendRealtimeVelocityBrushTipInterpolatedPoints(sv, stylusId, p);
+                if (sv.IsLaserStroke && ShouldUseWpfLaserSpringSmoothing())
+                    BeginWpfLaserSpringStroke(sv, stylusId, p);
+                else if (!TryAppendRealtimeVelocityBrushTipInterpolatedPoints(sv, stylusId, p))
+                    sv.Add(new StylusPoint(p.X, p.Y, 0.5f));
                 RealtimeInkFrameScheduler.RequestRedraw(sv);
                 _pauseStraightenInkModeStartPos = p;
                 _pauseStraightenInkModeTracking = true;
@@ -1486,6 +1626,8 @@ namespace Ink_Canvas
                 try
                 {
                     sv = GetStrokeVisual(stylusId);
+                    if (sv?.IsLaserStroke == true && _rawModelers.ContainsKey(stylusId))
+                        FinishWpfLaserSpringStroke(sv, stylusId);
                     RealtimeInkFrameScheduler.Flush(sv);
                     var stroke = sv?.Stroke;
                     if (stroke != null)
@@ -1500,15 +1642,22 @@ namespace Ink_Canvas
                         }
                         if (!stroke.ContainsPropertyData(RealtimeVelocityBrushTipAppliedGuid))
                             stroke.AddPropertyData(RealtimeVelocityBrushTipAppliedGuid, true);
-                        _gpuInkHost?.BeginBatchUpdate();
-                        try
+                        if (IsLaserFadeCommitStroke(stroke))
                         {
-                            inkCanvas.Strokes.Add(stroke);
-                            inkCanvas_StrokeCollected(inkCanvas, new InkCanvasStrokeCollectedEventArgs(stroke));
+                            ProcessCommittedStroke(stroke);
                         }
-                        finally
+                        else
                         {
-                            _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
+                            _gpuInkHost?.BeginBatchUpdate();
+                            try
+                            {
+                                inkCanvas.Strokes.Add(stroke);
+                                inkCanvas_StrokeCollected(inkCanvas, new InkCanvasStrokeCollectedEventArgs(stroke));
+                            }
+                            finally
+                            {
+                                _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
+                            }
                         }
                         committed = true;
                     }
@@ -1530,6 +1679,7 @@ namespace Ink_Canvas
                     VisualCanvasList.Remove(stylusId);
                     TouchDownPointsList.Remove(stylusId);
                     CleanupRealtimeBrushTipState(stylusId);
+                    _rawModelers.Remove(stylusId);
                     CancelPauseStraightenTimer(stylusId);
                     CancelPauseStraightenTimer(-200001);
                     _pauseStraightenInkModeTracking = false;
@@ -1547,8 +1697,15 @@ namespace Ink_Canvas
 
             if (drawingShapeMode != 0)
             {
+                // 长按几何菜单收起后笔尖未抬起直接移到画布再抬笔时，从未走过 MainWindow_StylusDown，
+                // 不允许误触发几何收尾或推进长方体/双曲线步骤。
+                bool wasActiveStylusShape = isTouchDown && _activeShapeStylusId == e.StylusDevice.Id;
+                if (!wasActiveStylusShape)
+                    return;
+
                 // 重置触摸状态
                 isTouchDown = false;
+                _activeShapeStylusId = -1;
                 inkCanvas.ReleaseStylusCapture();
                 ViewboxFloatingBar.IsHitTestVisible = true;
                 BlackboardUIGridForInkReplay.IsHitTestVisible = true;
@@ -1564,23 +1721,13 @@ namespace Ink_Canvas
                     else
                     {
                         // 第二笔完成，完成绘制
-                        var mouseArgs = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
-                        {
-                            RoutedEvent = MouseLeftButtonUpEvent,
-                            Source = inkCanvas
-                        };
-                        inkCanvas_MouseUp(inkCanvas, mouseArgs);
+                        InvokeSyntheticShapeMouseUp();
                     }
                 }
                 else
                 {
                     // 其他单步绘制的图形，手写笔抬起时完成绘制
-                    var mouseArgs = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
-                    {
-                        RoutedEvent = MouseLeftButtonUpEvent,
-                        Source = inkCanvas
-                    };
-                    inkCanvas_MouseUp(inkCanvas, mouseArgs);
+                    InvokeSyntheticShapeMouseUp();
                 }
 
                 return;
@@ -1701,7 +1848,7 @@ namespace Ink_Canvas
 
                 if (drawingShapeMode != 0)
                 {
-                    if (isTouchDown)
+                    if (isTouchDown && _activeShapeStylusId == e.StylusDevice.Id)
                     {
                         Point stylusPoint = e.GetPosition(inkCanvas);
                         MouseTouchMove(stylusPoint);
@@ -1714,10 +1861,57 @@ namespace Ink_Canvas
                 {
                     try
                     {
-                        var p = e.GetPosition(inkCanvas);
                         var sv = GetStrokeVisual(stylusId);
-                        if (TryAppendRealtimeVelocityBrushTipInterpolatedPoints(sv, stylusId, p))
-                            RealtimeInkFrameScheduler.RequestRedraw(sv);
+                        if (sv.IsLaserStroke && _rawModelers.TryGetValue(stylusId, out var laserModeler))
+                        {
+                            var stylusPoints = e.GetStylusPoints(inkCanvas);
+                            var samples = new List<Point>(Math.Max(1, stylusPoints?.Count ?? 1));
+                            if (stylusPoints != null && stylusPoints.Count > 0)
+                            {
+                                foreach (StylusPoint sp in stylusPoints)
+                                    samples.Add(sp.ToPoint());
+                            }
+                            else
+                            {
+                                samples.Add(e.GetPosition(inkCanvas));
+                            }
+                            if (laserModeler.HasRawPoint)
+                            {
+                                while (samples.Count > 0 && AreTouchPointsEqual(samples[0], laserModeler.LastRawPoint))
+                                    samples.RemoveAt(0);
+                            }
+                            if (samples.Count > 0)
+                            {
+                                var previousTicks = laserModeler.LastInputTimestamp;
+                                var currentTicks = Stopwatch.GetTimestamp();
+                                var minElapsed = Math.Max(1L, (long)samples.Count);
+                                var elapsed = previousTicks > 0
+                                    ? Math.Max(minElapsed, currentTicks - previousTicks)
+                                    : minElapsed;
+                                var startTicks = previousTicks > 0
+                                    ? previousTicks
+                                    : currentTicks - elapsed;
+                                for (int i = 0; i < samples.Count; i++)
+                                {
+                                    var sampleTicks = startTicks + (long)(elapsed * ((i + 1d) / samples.Count));
+                                    AppendWpfLaserSpringPoint(sv, stylusId, samples[i], sampleTicks);
+                                }
+                                RealtimeInkFrameScheduler.RequestRedraw(sv);
+                            }
+                        }
+                        else
+                        {
+                            var p = e.GetPosition(inkCanvas);
+                            if (TryAppendRealtimeVelocityBrushTipInterpolatedPoints(sv, stylusId, p))
+                            {
+                                RealtimeInkFrameScheduler.RequestRedraw(sv);
+                            }
+                            else if (sv.IsLaserStroke)
+                            {
+                                sv.Add(new StylusPoint(p.X, p.Y, 0.5f));
+                                RealtimeInkFrameScheduler.RequestRedraw(sv);
+                            }
+                        }
                         ResetPauseStraightenTimer(stylusId);
                         e.Handled = true;
                     }
@@ -1778,13 +1972,20 @@ namespace Ink_Canvas
             if (StrokeVisualList.TryGetValue(id, out var visual)) return visual;
 
             var drawingAttributes = inkCanvas.DefaultDrawingAttributes.Clone();
+            bool isLiveLaser = penType == 2
+                && Settings?.Canvas?.EnableInkFade == true
+                && drawingShapeMode == 0;
             // 触摸提升成 Stylus 时，WPF 有时会把 IgnorePressure 置为 true，
             // 导致自绘墨迹的笔宽完全不随压感变化（表现就是"粗细一成不变"）。
-            // 只有用户显式屏蔽压感时才忽略。
-            drawingAttributes.IgnorePressure = Settings?.Canvas?.DisablePressure == true
+            // 只有用户显式屏蔽压感时才忽略；激光笔保持恒定霓虹光束粗细。
+            drawingAttributes.IgnorePressure = isLiveLaser
+                || Settings?.Canvas?.DisablePressure == true
                 || (Settings?.Canvas?.PointerBrushTipMode == 1 && Settings?.Canvas?.PenPressureWidthMode == 2);
 
-            var strokeVisual = new StrokeVisual(drawingAttributes);
+            var strokeVisual = new StrokeVisual(drawingAttributes)
+            {
+                IsLaserStroke = isLiveLaser
+            };
             strokeVisual.Redrawn += OnStrokeVisualRedrawn;
             StrokeVisualList[id] = strokeVisual;
             var visualCanvas = new VisualCanvas();
@@ -1826,6 +2027,8 @@ namespace Ink_Canvas
             if (StrokeVisualList.TryGetValue(id, out var strokeVisual))
             {
                 strokeVisual.ClearPrediction();
+                if (strokeVisual.IsLaserStroke)
+                    _inkFadeManager?.CancelLiveLaserStroke(strokeVisual.Stroke);
                 bool isTranslucent = strokeVisual.Stroke?.DrawingAttributes.IsHighlighter == true
                     || (strokeVisual.Stroke?.DrawingAttributes.Color.A ?? 255) < 255;
                 if (InkLiveRender.Enabled && !_dcompLiveInkWpfSuppressed)
@@ -1854,6 +2057,8 @@ namespace Ink_Canvas
             if (strokeVisual != null)
             {
                 strokeVisual.ClearPrediction();
+                if (strokeVisual.IsLaserStroke)
+                    _inkFadeManager?.CancelLiveLaserStroke(strokeVisual.Stroke);
                 if (InkLiveRender.Enabled && !_dcompLiveInkWpfSuppressed)
                     InkLiveRender.ClearStrokeDeferred(strokeVisual, isTranslucent);
                 else InkLiveRender.ClearStroke(strokeVisual);
@@ -2168,13 +2373,17 @@ namespace Ink_Canvas
             if (drawingShapeMode != 0)
             {
                 inkCanvas.EditingMode = InkCanvasEditingMode.None;
+                if (CanDrawShapesWithMultipleTouches()) return;
+                if (dec.Count <= 1)
+                {
+                    if (!dec.Contains(e.TouchDevice.Id)) dec.Add(e.TouchDevice.Id);
+                    // 设置触摸状态，类似鼠标事件处理
+                    isTouchDown = true;
+                    BlackboardUIGridForInkReplay.IsHitTestVisible = false;
 
-                // 设置触摸状态，类似鼠标事件处理
-                isTouchDown = true;
-                BlackboardUIGridForInkReplay.IsHitTestVisible = false;
-
-                // 设置起始点
-                if (NeedUpdateIniP()) iniP = e.GetTouchPoint(inkCanvas).Position;
+                    // 设置起始点
+                    if (NeedUpdateIniP()) iniP = e.GetTouchPoint(inkCanvas).Position;
+                }
 
                 return;
             }
@@ -2449,6 +2658,7 @@ namespace Ink_Canvas
 
                 if (dec.Count == 0)
                 {
+                    isWaitUntilNextTouchDown = false;
                     var inkTouchPoint = e.GetTouchPoint(inkCanvas);
                     if (drawingShapeMode == 24 || drawingShapeMode == 25)
                     {
@@ -2493,6 +2703,35 @@ namespace Ink_Canvas
                 return;
             }
             if (TryStartCanvasGesture(e)) return;
+
+            if (ShouldUseManualLaserStrokeCollection()
+                && inkCanvas.EditingMode != InkCanvasEditingMode.EraseByPoint
+                && inkCanvas.EditingMode != InkCanvasEditingMode.EraseByStroke
+                && inkCanvas.EditingMode != InkCanvasEditingMode.Select)
+            {
+                try
+                {
+                    _gpuInkHost?.SettleHeldPreviewNow();
+                    inkCanvas.EditingMode = InkCanvasEditingMode.None;
+                    var touchId = e.TouchDevice.Id;
+                    var p = e.GetTouchPoint(inkCanvas).Position;
+                    _activeTouchStrokeIds.Add(touchId);
+                    BeginTouchInkInput();
+                    CancelPauseStraightenTimer(touchId);
+                    var sv = GetStrokeVisual(touchId);
+                    RealtimeInkPerformanceMonitor.BeginStroke(sv, RealtimeInkInputKind.TouchInterpolated);
+                    if (ShouldUseWpfLaserSpringSmoothing())
+                        BeginWpfLaserSpringStroke(sv, touchId, p);
+                    else
+                        AppendDirectTouchPoint(sv, touchId, p, 0.5f);
+                    RealtimeInkFrameScheduler.RequestRedraw(sv);
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine(ex);
+                }
+                return;
+            }
 
             if (ShouldUseRealtimeVelocityBrushTipForTouch()
                 && !MultiTouchWritingEnabled
@@ -2728,7 +2967,7 @@ namespace Ink_Canvas
                 // 多指书写：提交该触点累积的笔迹（与普通模式共用同一条提交路径）
                 CommitManualTouchStroke(e.TouchDevice.Id);
 
-                dec.Remove(e.TouchDevice.Id);
+                bool removedFromBoothDec = dec.Remove(e.TouchDevice.Id);
                 _boothLastStrokeEndTime = DateTime.UtcNow;
                 if (dec.Count == 0)
                 {
@@ -2743,7 +2982,7 @@ namespace Ink_Canvas
                     return;
                 }
 
-                if (drawingShapeMode != 0 && dec.Count == 0)
+                if (drawingShapeMode != 0 && removedFromBoothDec && isTouchDown && dec.Count == 0)
                 {
                     // 几何图形收尾：与普通模式一致，抬手时生成最终图形
                     isTouchDown = false;
@@ -2755,25 +2994,15 @@ namespace Ink_Canvas
                         }
                         else
                         {
-                            var mouseArgs = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
-                            {
-                                RoutedEvent = MouseLeftButtonUpEvent,
-                                Source = inkCanvas
-                            };
-                            inkCanvas_MouseUp(inkCanvas, mouseArgs);
+                            InvokeSyntheticShapeMouseUp();
                         }
                     }
                     else
                     {
-                        var mouseArgs = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
-                        {
-                            RoutedEvent = MouseLeftButtonUpEvent,
-                            Source = inkCanvas
-                        };
-                        inkCanvas_MouseUp(inkCanvas, mouseArgs);
+                        InvokeSyntheticShapeMouseUp();
                     }
                 }
-                else if (dec.Count == 0)
+                else if (drawingShapeMode == 0 && dec.Count == 0)
                 {
                     // 恢复触摸前保存的 EditingMode（失败时保证不会把画布留在 None）
                     RestoreBoothInkEditingMode("touch-up");
@@ -2814,6 +3043,17 @@ namespace Ink_Canvas
                 return;
             }
 
+            bool removedFromDec = dec.Remove(e.TouchDevice.Id);
+
+            // 长按几何菜单固定选中并收起后，原手指若一直未抬起直到此刻才在画布上抬起，
+            // 它从未走过 InkCanvas_PreviewTouchDown（removedFromDec=false）。直接忽略，
+            // 避免误触发 inkCanvas_MouseUp（导致长方体/双曲线误推进步骤或打断另一根手指的绘制）。
+            if (drawingShapeMode != 0 && !removedFromDec)
+            {
+                if (dec.Count == 0) isWaitUntilNextTouchDown = false;
+                return;
+            }
+
             if (MultiTouchWritingEnabled || isPalmEraserActive)
                 inkCanvas.ReleaseTouchCapture(e.TouchDevice);
             else
@@ -2821,64 +3061,62 @@ namespace Ink_Canvas
             ViewboxFloatingBar.IsHitTestVisible = true;
             BlackboardUIGridForInkReplay.IsHitTestVisible = true;
 
-            dec.Remove(e.TouchDevice.Id);
-
             if (dec.Count <= 1)
                 isMultiTouchTimerActive = false;
 
             if (drawingShapeMode != 0)
             {
-                isTouchDown = false;
+                bool wasActiveShapeTouch = isTouchDown && removedFromDec;
+                if (dec.Count == 0) isTouchDown = false;
                 ViewboxFloatingBar.IsHitTestVisible = true;
                 BlackboardUIGridForInkReplay.IsHitTestVisible = true;
 
-                if (drawingShapeMode == 24 || drawingShapeMode == 25)
+                if (wasActiveShapeTouch && dec.Count == 0)
                 {
-                    if (drawMultiStepShapeCurrentStep == 0)
+                    if (drawingShapeMode == 24 || drawingShapeMode == 25)
                     {
-                        drawMultiStepShapeCurrentStep = 1;
+                        if (drawMultiStepShapeCurrentStep == 0)
+                        {
+                            drawMultiStepShapeCurrentStep = 1;
+                        }
+                        else
+                        {
+                            InvokeSyntheticShapeMouseUp();
+                        }
                     }
                     else
                     {
-                        var mouseArgs = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
-                        {
-                            RoutedEvent = MouseLeftButtonUpEvent,
-                            Source = inkCanvas
-                        };
-                        inkCanvas_MouseUp(inkCanvas, mouseArgs);
+                        InvokeSyntheticShapeMouseUp();
                     }
                 }
-                else
-                {
-                    var mouseArgs = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
-                    {
-                        RoutedEvent = MouseLeftButtonUpEvent,
-                        Source = inkCanvas
-                    };
-                    inkCanvas_MouseUp(inkCanvas, mouseArgs);
-                }
+            }
+
+            if (dec.Count == 0)
+            {
+                isWaitUntilNextTouchDown = false;
             }
 
             if (drawingShapeMode == 0)
             {
+                bool keepNoneForManualInk = ShouldKeepWpfEditingModeNoneForManualInk();
                 if (dec.Count > 1)
                 {
                     if (inkCanvas.EditingMode == InkCanvasEditingMode.None)
                     {
-                        if (lastInkCanvasEditingMode != InkCanvasEditingMode.EraseByPoint)
+                        if (lastInkCanvasEditingMode != InkCanvasEditingMode.EraseByPoint
+                            && !(keepNoneForManualInk && lastInkCanvasEditingMode == InkCanvasEditingMode.Ink))
                             inkCanvas.EditingMode = lastInkCanvasEditingMode;
                     }
                 }
                 else if (dec.Count == 0)
                 {
-                    isWaitUntilNextTouchDown = false;
-
                     if (!IsBoardRoamingMode)
                     {
                         isSingleFingerDragMode = false;
                         if (inkCanvas.EditingMode == InkCanvasEditingMode.None &&
                             lastInkCanvasEditingMode != InkCanvasEditingMode.None &&
-                            lastInkCanvasEditingMode != InkCanvasEditingMode.EraseByPoint)
+                            lastInkCanvasEditingMode != InkCanvasEditingMode.EraseByPoint &&
+                            !(keepNoneForManualInk && lastInkCanvasEditingMode == InkCanvasEditingMode.Ink))
                         {
                             inkCanvas.EditingMode = lastInkCanvasEditingMode;
                         }
@@ -2987,16 +3225,23 @@ namespace Ink_Canvas
                     if (_rawModelers.ContainsKey(touchId)
                         && !stroke.ContainsPropertyData(RealtimeStrokeModeler.RawRealtimeSmoothedGuid))
                         stroke.AddPropertyData(RealtimeStrokeModeler.RawRealtimeSmoothedGuid, true);
-                    // 先收起这一笔的自绘预览，再由主窗口画出，避免同帧双份。
-                    _gpuInkHost?.BeginBatchUpdate();
-                    try
+                    if (IsLaserFadeCommitStroke(stroke))
                     {
-                        inkCanvas.Strokes.Add(stroke);
-                        inkCanvas_StrokeCollected(inkCanvas, new InkCanvasStrokeCollectedEventArgs(stroke));
+                        ProcessCommittedStroke(stroke);
                     }
-                    finally
+                    else
                     {
-                        _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
+                        // 先收起这一笔的自绘预览，再由主窗口画出，避免同帧双份。
+                        _gpuInkHost?.BeginBatchUpdate();
+                        try
+                        {
+                            inkCanvas.Strokes.Add(stroke);
+                            inkCanvas_StrokeCollected(inkCanvas, new InkCanvasStrokeCollectedEventArgs(stroke));
+                        }
+                        finally
+                        {
+                            _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
+                        }
                     }
                     committed = true;
                 }
@@ -3161,8 +3406,10 @@ namespace Ink_Canvas
                 {
                     isSingleFingerDragMode = false;
 
-                    // raw 输入栈还有触点没抬起时不要抢回 Ink：那一轮书写由它自己恢复模式。
+                    // raw 输入栈还有触点没抬起或当前为手动实时激光笔时不要抢回 Ink：
+                    // 否则下一笔鼠标激光笔会被 InkCanvas 原生 DynamicRenderer 截胡而失去实时霓虹与弹簧平滑。
                     if (!HasActiveRawInput
+                        && !ShouldKeepWpfEditingModeNoneForManualInk()
                         && drawingShapeMode == 0
                         && inkCanvas.EditingMode != InkCanvasEditingMode.EraseByPoint
                         && inkCanvas.EditingMode != InkCanvasEditingMode.EraseByStroke

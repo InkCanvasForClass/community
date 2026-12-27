@@ -102,13 +102,14 @@ namespace Ink_Canvas
                 long nowTick = Environment.TickCount64;
                 if (CountActiveCanvasRawContacts() > 0
                     || nowTick - _rawLastTouchTick < 250
-                    || nowTick - _rawLastPenTick < 250)
+                    || nowTick - _rawLastPenTick < 250
+                    || IsRecentStylusHoverActivity(400))
                 {
                     DiscardRawMouseStroke(ev.PointerId);
                     if (++_promotedMouseDropLogCount <= 30)
                     {
                         LogHelper.WriteLogToFile(
-                            $"[Raw输入] 丢弃触摸提升鼠标副本 id={ev.PointerId} flags=0x{ev.Flags:X} ({ev.X},{ev.Y})",
+                            $"[Raw输入] 丢弃触摸/笔提升鼠标副本 id={ev.PointerId} flags=0x{ev.Flags:X} ({ev.X},{ev.Y})",
                             LogHelper.LogType.Trace);
                     }
                     return;
@@ -116,7 +117,9 @@ namespace Ink_Canvas
             }
 
             _rawLastInputTick = Environment.TickCount64;
-            MarkCanvasPointerSource(isMouse: true);
+            bool isZeroMotionMousePacket = !ev.Down && !ev.Up && ev.RawX == 0 && ev.RawY == 0;
+            if (!isZeroMotionMousePacket || !IsRecentStylusHoverActivity(400))
+                MarkCanvasPointerSource(isMouse: true);
 
             bool canOwnInput = CanRawStackOwnMouseInput();
             long now = Environment.TickCount64;

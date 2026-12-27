@@ -1,5 +1,6 @@
 using Ink_Canvas.Controls;
 using Ink_Canvas.Controls.Toolbar;
+using Ink_Canvas.Controls.Toolbar.BoardToolbar;
 using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Helpers.Motion;
@@ -374,6 +375,7 @@ namespace Ink_Canvas
                 _popupManager = new PopupManagerHelper();
 
                 _popupManager.ShouldBeTopmost = () => Settings.Advanced.IsAlwaysOnTop;
+                _popupManager.GetHighestChromeHwnd = GetHighestVisibleChromeWindowHwnd;
 
                 _popupManager.RegisterPopup(BorderTools);
                 _popupManager.RegisterPopup(BoardBorderToolsPopup);
@@ -805,6 +807,33 @@ namespace Ink_Canvas
                 ResetFloatingPenButtonIcon(Pen_Icon, 0);
         }
 
+        private static void ResetBoardToolbarButtonInactiveAppearance(BoardToolbarButton button, Brush normalForeground)
+        {
+            if (button == null) return;
+            button.Background = Brushes.Transparent;
+            var redBrush = BoardToolbarRegistry.ResolveRedStyleBrush(button);
+            var iconBrush = BoardToolbarRegistry.GetUseRedStyleIcon(button) ? redBrush : normalForeground;
+            var textBrush = BoardToolbarRegistry.GetUseRedStyleText(button) ? redBrush : normalForeground;
+            if (button.IconGeometryDrawing != null)
+                button.IconGeometryDrawing.Brush = iconBrush;
+            if (button.IconGeometryDrawing2 != null)
+                button.IconGeometryDrawing2.Brush = iconBrush;
+            BoardToolbarRegistry.ApplyGlyphForeground(button, iconBrush);
+            button.Foreground = textBrush;
+        }
+
+        private static void SetBoardToolbarButtonActiveAppearance(BoardToolbarButton button, Brush accentBackground)
+        {
+            if (button == null) return;
+            button.Background = accentBackground;
+            if (button.IconGeometryDrawing != null)
+                button.IconGeometryDrawing.Brush = Brushes.White;
+            if (button.IconGeometryDrawing2 != null)
+                button.IconGeometryDrawing2.Brush = Brushes.White;
+            BoardToolbarRegistry.ApplyGlyphForeground(button, Brushes.White);
+            button.Foreground = Brushes.White;
+        }
+
         internal async void HideSubPanels(
             string mode = null,
             bool autoAlignCenter = false,
@@ -871,30 +900,14 @@ namespace Ink_Canvas
                     if (SymbolIconSelect != null) { if (!ToolbarRegistry.GetUseRedStyle(SymbolIconSelect)) SymbolIconSelect.Icon.Brush = InkResourceCache.GetBrush(FloatBarForegroundColor); InkResourceCache.SetGeometry(SymbolIconSelect.Icon, GetCorrectIcon("lassoSelect", false)); }
                     if (Roaming_Icon != null) { if (!ToolbarRegistry.GetUseRedStyle(Roaming_Icon)) Roaming_Icon.Icon.Brush = InkResourceCache.GetBrush(FloatBarForegroundColor); InkResourceCache.SetGeometry(Roaming_Icon.Icon, GetCorrectIcon("roaming", false)); }
 
-                    bool isDarkThemeForButtons = Settings.Appearance.Theme == 1 ||
-                                                 (Settings.Appearance.Theme == 2 && !ThemeHelper.IsSystemThemeLight());
-                    if (isDarkThemeForButtons)
-                    {
-                        if (boardPen != null) { boardPen.Background = Brushes.Transparent; boardPen.IconGeometryDrawing.Brush = boardThemeForeground; boardPen.Foreground = boardThemeForeground; }
-                        if (boardHighlighter != null) { boardHighlighter.Background = Brushes.Transparent; boardHighlighter.IconGeometryDrawing.Brush = boardThemeForeground; boardHighlighter.Foreground = boardThemeForeground; }
-                        if (boardLaserPen != null) { boardLaserPen.Background = Brushes.Transparent; boardLaserPen.IconGeometryDrawing.Brush = boardThemeForeground; boardLaserPen.Foreground = boardThemeForeground; }
-                        if (boardSelect != null) { boardSelect.Background = Brushes.Transparent; boardSelect.IconGeometryDrawing.Brush = boardThemeForeground; boardSelect.Foreground = boardThemeForeground; }
-                        if (boardRoaming != null) { boardRoaming.Background = Brushes.Transparent; boardRoaming.IconGeometryDrawing.Brush = boardThemeForeground; boardRoaming.Foreground = boardThemeForeground; }
-                        if (boardEraser != null) { boardEraser.Background = Brushes.Transparent; boardEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardEraser.Foreground = boardThemeForeground; }
-                        if (boardStrokeEraser != null) { boardStrokeEraser.Background = Brushes.Transparent; boardStrokeEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardStrokeEraser.Foreground = boardThemeForeground; }
-                        if (boardShape != null) { boardShape.Background = Brushes.Transparent; boardShape.IconGeometryDrawing.Brush = boardThemeForeground; boardShape.Foreground = boardThemeForeground; }
-                    }
-                    else
-                    {
-                        if (boardPen != null) { boardPen.Background = Brushes.Transparent; boardPen.IconGeometryDrawing.Brush = boardThemeForeground; boardPen.Foreground = boardThemeForeground; }
-                        if (boardHighlighter != null) { boardHighlighter.Background = Brushes.Transparent; boardHighlighter.IconGeometryDrawing.Brush = boardThemeForeground; boardHighlighter.Foreground = boardThemeForeground; }
-                        if (boardLaserPen != null) { boardLaserPen.Background = Brushes.Transparent; boardLaserPen.IconGeometryDrawing.Brush = boardThemeForeground; boardLaserPen.Foreground = boardThemeForeground; }
-                        if (boardSelect != null) { boardSelect.Background = Brushes.Transparent; boardSelect.IconGeometryDrawing.Brush = boardThemeForeground; boardSelect.Foreground = boardThemeForeground; }
-                        if (boardRoaming != null) { boardRoaming.Background = Brushes.Transparent; boardRoaming.IconGeometryDrawing.Brush = boardThemeForeground; boardRoaming.Foreground = boardThemeForeground; }
-                        if (boardEraser != null) { boardEraser.Background = Brushes.Transparent; boardEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardEraser.Foreground = boardThemeForeground; }
-                        if (boardStrokeEraser != null) { boardStrokeEraser.Background = Brushes.Transparent; boardStrokeEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardStrokeEraser.Foreground = boardThemeForeground; }
-                        if (boardShape != null) { boardShape.Background = Brushes.Transparent; boardShape.IconGeometryDrawing.Brush = boardThemeForeground; boardShape.Foreground = boardThemeForeground; }
-                    }
+                    ResetBoardToolbarButtonInactiveAppearance(boardPen, boardThemeForeground);
+                    ResetBoardToolbarButtonInactiveAppearance(boardHighlighter, boardThemeForeground);
+                    ResetBoardToolbarButtonInactiveAppearance(boardLaserPen, boardThemeForeground);
+                    ResetBoardToolbarButtonInactiveAppearance(boardSelect, boardThemeForeground);
+                    ResetBoardToolbarButtonInactiveAppearance(boardRoaming, boardThemeForeground);
+                    ResetBoardToolbarButtonInactiveAppearance(boardEraser, boardThemeForeground);
+                    ResetBoardToolbarButtonInactiveAppearance(boardStrokeEraser, boardThemeForeground);
+                    ResetBoardToolbarButtonInactiveAppearance(boardShape, boardThemeForeground);
                 }
 
                 // 根据主题选择高光颜色
@@ -942,12 +955,7 @@ namespace Ink_Canvas
                                     activePenButton.ClearIconInnerOutline();
                             }
                             var activeBoardPen = GetBoardPenToolbarButton(penType);
-                            if (activeBoardPen != null)
-                            {
-                                activeBoardPen.Background = boardThemeAccent;
-                                activeBoardPen.IconGeometryDrawing.Brush = Brushes.White;
-                                activeBoardPen.Foreground = Brushes.White;
-                            }
+                            SetBoardToolbarButtonActiveAppearance(activeBoardPen, boardThemeAccent);
 
                             SetFloatingBarHighlightPosition("pen");
                             break;
@@ -960,12 +968,9 @@ namespace Ink_Canvas
                                     Eraser_Icon.Icon.Brush = InkResourceCache.GetBrush(highlightColor);
                                 InkResourceCache.SetGeometry(Eraser_Icon.Icon, GetCorrectIcon("eraserCircle", true));
                             }
-                            if (boardEraser != null)
-                            {
-                                boardEraser.Background = boardThemeAccent;
-                                boardEraser.IconGeometryDrawing.Brush = Brushes.White;
-                                boardEraser.Foreground = Brushes.White;
-                            }
+                            if (boardEraser != null && ToolGroupViewProperties.GetIntegratedEraser(boardEraser))
+                                ApplyIntegratedBoardEraserIcon(boardEraser, strokeEraser: false);
+                            SetBoardToolbarButtonActiveAppearance(boardEraser, boardThemeAccent);
 
                             SetFloatingBarHighlightPosition("eraser");
                             break;
@@ -981,17 +986,14 @@ namespace Ink_Canvas
                                     floatingStrokeEraser.Icon.Brush = InkResourceCache.GetBrush(highlightColor);
                                 InkResourceCache.SetGeometry(
                                     floatingStrokeEraser.Icon,
-                                    GetCorrectIcon(integratedEraser ? "eraserCircle" : "eraserStroke", true));
+                                    GetCorrectIcon("eraserStroke", true));
                             }
                             var integratedBoardEraser = boardEraser != null
                                                         && ToolGroupViewProperties.GetIntegratedEraser(boardEraser);
                             var boardStrokeTarget = integratedBoardEraser ? boardEraser : boardStrokeEraser;
-                            if (boardStrokeTarget != null)
-                            {
-                                boardStrokeTarget.Background = boardThemeAccent;
-                                boardStrokeTarget.IconGeometryDrawing.Brush = Brushes.White;
-                                boardStrokeTarget.Foreground = Brushes.White;
-                            }
+                            if (integratedBoardEraser)
+                                ApplyIntegratedBoardEraserIcon(boardEraser, strokeEraser: true);
+                            SetBoardToolbarButtonActiveAppearance(boardStrokeTarget, boardThemeAccent);
 
                             SetFloatingBarHighlightPosition("eraserByStrokes");
                             break;
@@ -1004,12 +1006,7 @@ namespace Ink_Canvas
                                     SymbolIconSelect.Icon.Brush = InkResourceCache.GetBrush(highlightColor);
                                 InkResourceCache.SetGeometry(SymbolIconSelect.Icon, GetCorrectIcon("lassoSelect", true));
                             }
-                            if (boardSelect != null)
-                            {
-                                boardSelect.Background = boardThemeAccent;
-                                boardSelect.IconGeometryDrawing.Brush = Brushes.White;
-                                boardSelect.Foreground = Brushes.White;
-                            }
+                            SetBoardToolbarButtonActiveAppearance(boardSelect, boardThemeAccent);
 
                             SetFloatingBarHighlightPosition("select");
                             break;
@@ -1022,12 +1019,7 @@ namespace Ink_Canvas
                                     Roaming_Icon.Icon.Brush = InkResourceCache.GetBrush(highlightColor);
                                 InkResourceCache.SetGeometry(Roaming_Icon.Icon, GetCorrectIcon("roaming", true));
                             }
-                            if (boardRoaming != null)
-                            {
-                                boardRoaming.Background = boardThemeAccent;
-                                boardRoaming.IconGeometryDrawing.Brush = Brushes.White;
-                                boardRoaming.Foreground = Brushes.White;
-                            }
+                            SetBoardToolbarButtonActiveAppearance(boardRoaming, boardThemeAccent);
 
                             SetFloatingBarHighlightPosition("roaming");
                             break;
@@ -1040,58 +1032,23 @@ namespace Ink_Canvas
                                     Cursor_Icon.Icon.Brush = InkResourceCache.GetBrush(highlightColor);
                                 InkResourceCache.SetGeometry(Cursor_Icon.Icon, GetCorrectIcon("cursor", true));
                             }
-                            bool isDarkThemeForCursor = Settings.Appearance.Theme == 1 ||
-                                                        (Settings.Appearance.Theme == 2 && !ThemeHelper.IsSystemThemeLight());
-                            if (isDarkThemeForCursor)
-                            {
-                                if (boardPen != null) { boardPen.Background = Brushes.Transparent; boardPen.IconGeometryDrawing.Brush = boardThemeForeground; boardPen.Foreground = boardThemeForeground; }
-                                if (boardHighlighter != null) { boardHighlighter.Background = Brushes.Transparent; boardHighlighter.IconGeometryDrawing.Brush = boardThemeForeground; boardHighlighter.Foreground = boardThemeForeground; }
-                                if (boardLaserPen != null) { boardLaserPen.Background = Brushes.Transparent; boardLaserPen.IconGeometryDrawing.Brush = boardThemeForeground; boardLaserPen.Foreground = boardThemeForeground; }
-                                if (boardEraser != null) { boardEraser.Background = Brushes.Transparent; boardEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardEraser.Foreground = boardThemeForeground; }
-                                if (boardStrokeEraser != null) { boardStrokeEraser.Background = Brushes.Transparent; boardStrokeEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardStrokeEraser.Foreground = boardThemeForeground; }
-                                if (boardShape != null) { boardShape.Background = Brushes.Transparent; boardShape.IconGeometryDrawing.Brush = boardThemeForeground; boardShape.Foreground = boardThemeForeground; }
-                                if (boardSelect != null) { boardSelect.Background = Brushes.Transparent; boardSelect.IconGeometryDrawing.Brush = boardThemeForeground; boardSelect.Foreground = boardThemeForeground; }
-                                if (boardRoaming != null) { boardRoaming.Background = Brushes.Transparent; boardRoaming.IconGeometryDrawing.Brush = boardThemeForeground; boardRoaming.Foreground = boardThemeForeground; }
-                                if (Roaming_Icon != null) { if (!ToolbarRegistry.GetUseRedStyle(Roaming_Icon)) Roaming_Icon.Icon.Brush = InkResourceCache.GetBrush(FloatBarForegroundColor); InkResourceCache.SetGeometry(Roaming_Icon.Icon, GetCorrectIcon("roaming", false)); }
-
-                                if (BoardInkFreezeBtn != null)
-                                {
-                                    BoardInkFreezeBtn.Background = Brushes.Transparent;
-                                    BoardInkFreezeBtn.IconBrush = boardThemeForeground;
-                                    BoardInkFreezeBtn.Foreground = boardThemeForeground;
-                                }
-                            }
-                            else
-                            {
-                                if (boardPen != null) { boardPen.Background = Brushes.Transparent; boardPen.IconGeometryDrawing.Brush = boardThemeForeground; boardPen.Foreground = boardThemeForeground; }
-                                if (boardHighlighter != null) { boardHighlighter.Background = Brushes.Transparent; boardHighlighter.IconGeometryDrawing.Brush = boardThemeForeground; boardHighlighter.Foreground = boardThemeForeground; }
-                                if (boardLaserPen != null) { boardLaserPen.Background = Brushes.Transparent; boardLaserPen.IconGeometryDrawing.Brush = boardThemeForeground; boardLaserPen.Foreground = boardThemeForeground; }
-                                if (boardEraser != null) { boardEraser.Background = Brushes.Transparent; boardEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardEraser.Foreground = boardThemeForeground; }
-                                if (boardStrokeEraser != null) { boardStrokeEraser.Background = Brushes.Transparent; boardStrokeEraser.IconGeometryDrawing.Brush = boardThemeForeground; boardStrokeEraser.Foreground = boardThemeForeground; }
-                                if (boardShape != null) { boardShape.Background = Brushes.Transparent; boardShape.IconGeometryDrawing.Brush = boardThemeForeground; boardShape.Foreground = boardThemeForeground; }
-                                if (boardSelect != null) { boardSelect.Background = Brushes.Transparent; boardSelect.IconGeometryDrawing.Brush = boardThemeForeground; boardSelect.Foreground = boardThemeForeground; }
-                                if (boardRoaming != null) { boardRoaming.Background = Brushes.Transparent; boardRoaming.IconGeometryDrawing.Brush = boardThemeForeground; boardRoaming.Foreground = boardThemeForeground; }
-                                if (Roaming_Icon != null) { if (!ToolbarRegistry.GetUseRedStyle(Roaming_Icon)) Roaming_Icon.Icon.Brush = InkResourceCache.GetBrush(FloatBarForegroundColor); InkResourceCache.SetGeometry(Roaming_Icon.Icon, GetCorrectIcon("roaming", false)); }
-
-                                if (BoardInkFreezeBtn != null)
-                                {
-                                    BoardInkFreezeBtn.Background = Brushes.Transparent;
-                                    BoardInkFreezeBtn.IconBrush = boardThemeForeground;
-                                    BoardInkFreezeBtn.Foreground = boardThemeForeground;
-                                }
-                            }
+                            ResetBoardToolbarButtonInactiveAppearance(boardPen, boardThemeForeground);
+                            ResetBoardToolbarButtonInactiveAppearance(boardHighlighter, boardThemeForeground);
+                            ResetBoardToolbarButtonInactiveAppearance(boardLaserPen, boardThemeForeground);
+                            ResetBoardToolbarButtonInactiveAppearance(boardEraser, boardThemeForeground);
+                            ResetBoardToolbarButtonInactiveAppearance(boardStrokeEraser, boardThemeForeground);
+                            ResetBoardToolbarButtonInactiveAppearance(boardShape, boardThemeForeground);
+                            ResetBoardToolbarButtonInactiveAppearance(boardSelect, boardThemeForeground);
+                            ResetBoardToolbarButtonInactiveAppearance(boardRoaming, boardThemeForeground);
+                            if (Roaming_Icon != null) { if (!ToolbarRegistry.GetUseRedStyle(Roaming_Icon)) Roaming_Icon.Icon.Brush = InkResourceCache.GetBrush(FloatBarForegroundColor); InkResourceCache.SetGeometry(Roaming_Icon.Icon, GetCorrectIcon("roaming", false)); }
+                            ResetBoardToolbarButtonInactiveAppearance(BoardInkFreezeBtn, boardThemeForeground);
 
                             SetFloatingBarHighlightPosition("cursor");
                             break;
                         }
                     case "shape":
                         {
-                            if (boardShape != null)
-                            {
-                                boardShape.Background = boardThemeAccent;
-                                boardShape.IconGeometryDrawing.Brush = Brushes.White;
-                                boardShape.Foreground = Brushes.White;
-                            }
+                            SetBoardToolbarButtonActiveAppearance(boardShape, boardThemeAccent);
                             SetFloatingBarHighlightPosition("shape");
                             break;
                         }
@@ -4260,6 +4217,7 @@ namespace Ink_Canvas
 
             if (!IsAnnotating || inkCanvas.EditingMode != InkCanvasEditingMode.Ink)
             {
+                penType = variant;
                 suppressNextPenPaletteOpen = true;
                 PenIcon_Click(null, null);
                 suppressNextPenPaletteOpen = false;
@@ -4279,6 +4237,7 @@ namespace Ink_Canvas
                     PenPalette.PlacementTarget = button;
             }
             UpdateActivePenIconReference();
+            UpdateToolbarComponentVisibility();
             HideSubPanels("pen", true);
         }
 
@@ -4306,6 +4265,7 @@ namespace Ink_Canvas
             ApplyPenVariant(variant);
             if (sender != null && BoardPenPalette != null)
                 BoardPenPalette.PlacementTarget = sender;
+            UpdateToolbarComponentVisibility();
             HideSubPanels("pen", true);
         }
 
@@ -4416,6 +4376,7 @@ namespace Ink_Canvas
                     penType = 0;
                     drawingAttributes.IsHighlighter = false;
                     drawingAttributes.StylusTip = StylusTip.Ellipse;
+                    SyncDrawingAttributesIgnorePressure();
                     Settings.Canvas.EnableInkFade = false;
                     if (_inkFadeManager != null)
                         _inkFadeManager.IsEnabled = false;
@@ -4426,6 +4387,7 @@ namespace Ink_Canvas
                     drawingAttributes.StylusTip = StylusTip.Rectangle;
                     drawingAttributes.Width = Settings.Canvas.HighlighterWidth / 2;
                     drawingAttributes.Height = Settings.Canvas.HighlighterWidth;
+                    drawingAttributes.IgnorePressure = true;
                     Settings.Canvas.EnableInkFade = false;
                     if (_inkFadeManager != null)
                         _inkFadeManager.IsEnabled = false;
@@ -4456,6 +4418,7 @@ namespace Ink_Canvas
                             penType = 0;
                             drawingAttributes.IsHighlighter = false;
                             drawingAttributes.StylusTip = StylusTip.Ellipse;
+                            SyncDrawingAttributesIgnorePressure();
                             Settings.Canvas.EnableInkFade = false;
                             if (_inkFadeManager != null)
                                 _inkFadeManager.IsEnabled = false;
@@ -4466,6 +4429,7 @@ namespace Ink_Canvas
                             drawingAttributes.StylusTip = StylusTip.Rectangle;
                             drawingAttributes.Width = Settings.Canvas.HighlighterWidth / 2;
                             drawingAttributes.Height = Settings.Canvas.HighlighterWidth;
+                            drawingAttributes.IgnorePressure = true;
                             Settings.Canvas.EnableInkFade = false;
                             if (_inkFadeManager != null)
                                 _inkFadeManager.IsEnabled = false;
@@ -4532,6 +4496,7 @@ namespace Ink_Canvas
                         penType = 0;
                         drawingAttributes.IsHighlighter = false;
                         drawingAttributes.StylusTip = StylusTip.Ellipse;
+                        SyncDrawingAttributesIgnorePressure();
                         Settings.Canvas.EnableInkFade = false;
                         if (_inkFadeManager != null)
                             _inkFadeManager.IsEnabled = false;
@@ -4542,6 +4507,7 @@ namespace Ink_Canvas
                         drawingAttributes.StylusTip = StylusTip.Rectangle;
                         drawingAttributes.Width = Settings.Canvas.HighlighterWidth / 2;
                         drawingAttributes.Height = Settings.Canvas.HighlighterWidth;
+                        drawingAttributes.IgnorePressure = true;
                         Settings.Canvas.EnableInkFade = false;
                         if (_inkFadeManager != null)
                             _inkFadeManager.IsEnabled = false;
@@ -4553,6 +4519,7 @@ namespace Ink_Canvas
                         drawingAttributes.StylusTip = StylusTip.Ellipse;
                         drawingAttributes.Width = Settings.Canvas.LaserPenWidth;
                         drawingAttributes.Height = Settings.Canvas.LaserPenWidth;
+                        drawingAttributes.IgnorePressure = true;
                         Settings.Canvas.EnableInkFade = true;
                         if (_inkFadeManager != null)
                         {
@@ -4572,6 +4539,7 @@ namespace Ink_Canvas
             forcePointEraser = false;
             drawingShapeMode = 0;
             EnsureRealtimeStylusPipelineBinding();
+            SyncWinRTInkPipelineWithLogicalTool();
         }
 
         /// <summary>
@@ -4646,11 +4614,79 @@ namespace Ink_Canvas
             }
         }
 
+        private static void ApplyIntegratedBoardEraserIcon(BoardToolbarButton button, bool strokeEraser)
+        {
+            if (button == null) return;
+            var iconName = strokeEraser ? "board-stroke-eraser" : "board-eraser";
+            var glyph = ToolbarSvgIcons.GetOriginalGlyph(iconName);
+            if (!string.IsNullOrEmpty(glyph) && button.ButtonBorderControl?.Child is Grid grid)
+            {
+                foreach (var child in grid.Children)
+                {
+                    if (child is TextBlock tb && ToolbarGlyphVisual.IsGlyphElement(tb))
+                    {
+                        tb.Text = glyph;
+                        return;
+                    }
+                }
+            }
+
+            var geometry = ToolbarSvgIcons.Current(iconName);
+            if (!string.IsNullOrEmpty(geometry))
+                button.IconGeometry = geometry;
+        }
+
+        private bool IsEraserPopupIntegratedMode(FrameworkElement anchor)
+        {
+            if (anchor != null && ToolGroupViewProperties.GetIntegratedEraser(anchor))
+                return true;
+            if (currentMode == 0)
+                return Eraser_Icon != null && ToolGroupViewProperties.GetIntegratedEraser(Eraser_Icon);
+            return FindView("board.eraser") is BoardToolbarButton boardEraser
+                   && ToolGroupViewProperties.GetIntegratedEraser(boardEraser);
+        }
+
+        private void UpdateActiveEraserPopupPlacementTarget(int variant)
+        {
+            var floatingTarget = GetEraserToolbarButton(variant);
+            if (floatingTarget != null && EraserSizePanel != null)
+                EraserSizePanel.PlacementTarget = floatingTarget;
+
+            var boardTarget = GetBoardEraserToolbarButton(variant);
+            if (boardTarget != null && BoardEraserSizePanel != null)
+                BoardEraserSizePanel.PlacementTarget = boardTarget;
+        }
+
+        private void ToggleEraserPopupForVariant(int variant, FrameworkElement anchor)
+        {
+            var popup = currentMode == 0 ? EraserSizePanel : BoardEraserSizePanel;
+            var integrated = IsEraserPopupIntegratedMode(anchor);
+            ConfigureIntegratedEraserPopups(integrated, variant);
+            if (anchor != null && popup != null)
+                popup.PlacementTarget = anchor;
+            else
+                UpdateActiveEraserPopupPlacementTarget(variant);
+
+            if (AnimationsHelper.IsPopupTargetingOpen(EraserSizePanel)
+                || AnimationsHelper.IsPopupTargetingOpen(BoardEraserSizePanel))
+            {
+                AnimationsHelper.HidePopupWithSlideAndFade(EraserSizePanel);
+                AnimationsHelper.HidePopupWithSlideAndFade(BoardEraserSizePanel);
+                return;
+            }
+
+            HideSubPanels();
+            AnimationsHelper.ShowPopupWithSlideAndFade(popup);
+            _popupManager?.BringToFront(popup);
+        }
+
         private void OnIntegratedEraserTabSelectionChanged(EraserPopupContent content, int selectedIndex)
         {
-            if (_isUpdatingIntegratedEraserTabs || content == null || !content.IntegratedMode) return;
+            if (_isUpdatingIntegratedEraserTabs || content == null) return;
 
             var mode = ApplyIntegratedEraserTypeCore(selectedIndex);
+            UpdateActiveEraserPopupPlacementTarget(_integratedEraserType);
+            UpdateToolbarComponentVisibility();
             HideSubPanels(mode, autoAlignCenter: false, hidePopups: false);
             SyncIntegratedEraserPopupTab(_integratedEraserType);
         }
@@ -4660,24 +4696,12 @@ namespace Ink_Canvas
             if (IsModeTransitionToolMutationBlocked) return;
             if (TryBlockFrozenPageMutation("切换到橡皮擦")) return;
 
-            var popup = currentMode == 0 ? EraserSizePanel : BoardEraserSizePanel;
             var isEraserMode = inkCanvas.EditingMode == InkCanvasEditingMode.EraseByPoint
                                || inkCanvas.EditingMode == InkCanvasEditingMode.EraseByStroke;
             if (isEraserMode)
             {
-                if (AnimationsHelper.IsPopupTargetingOpen(popup))
-                {
-                    AnimationsHelper.HidePopupWithSlideAndFade(popup);
-                    return;
-                }
-
                 _integratedEraserType = inkCanvas.EditingMode == InkCanvasEditingMode.EraseByStroke ? 1 : 0;
-                ConfigureIntegratedEraserPopups(true, _integratedEraserType);
-                if (sender != null && popup != null)
-                    popup.PlacementTarget = sender;
-                HideSubPanels();
-                AnimationsHelper.ShowPopupWithSlideAndFade(popup);
-                _popupManager?.BringToFront(popup);
+                ToggleEraserPopupForVariant(_integratedEraserType, sender);
                 return;
             }
 
@@ -4686,6 +4710,88 @@ namespace Ink_Canvas
 
             var mode = ApplyIntegratedEraserTypeCore(_integratedEraserType);
             ConfigureIntegratedEraserPopups(true, _integratedEraserType);
+            var popup = currentMode == 0 ? EraserSizePanel : BoardEraserSizePanel;
+            if (sender != null && popup != null)
+                popup.PlacementTarget = sender;
+            else
+                UpdateActiveEraserPopupPlacementTarget(_integratedEraserType);
+            UpdateToolbarComponentVisibility();
+            HideSubPanels(mode, true);
+        }
+
+        /// <summary>
+        /// 拆分模式下点击具体的橡皮成员（0=面积擦，1=线擦）时直接切换到对应橡皮；
+        /// 再次点击已激活的橡皮成员时打开/关闭橡皮菜单（与画笔拆分模式逻辑一致）。
+        /// </summary>
+        internal void EraserVariantIcon_Click(int variant, FrameworkElement sender, MouseButtonEventArgs e)
+        {
+            if (IsModeTransitionToolMutationBlocked) return;
+            if (TryBlockFrozenPageMutation(variant == 1 ? "切换到线擦" : "切换到橡皮擦")) return;
+            if (sender is DependencyObject eraserView
+                && ToolGroupViewProperties.GetIntegratedEraser(eraserView))
+            {
+                HandleIntegratedEraserClick(sender, e);
+                return;
+            }
+
+            var targetEditingMode = variant == 1
+                ? InkCanvasEditingMode.EraseByStroke
+                : InkCanvasEditingMode.EraseByPoint;
+            bool sameVariantActive = IsAnnotating && inkCanvas.EditingMode == targetEditingMode;
+            if (sameVariantActive)
+            {
+                ToggleEraserPopupForVariant(variant, sender ?? GetEraserToolbarButton(variant));
+                return;
+            }
+
+            if (!IsAnnotating)
+            {
+                PenIcon_Click(sender, e);
+            }
+
+            if (variant == 0)
+            {
+                ResetTouchStates();
+            }
+
+            var mode = ApplyIntegratedEraserTypeCore(variant);
+            ConfigureIntegratedEraserPopups(integrated: false, selectedIndex: variant);
+            if (sender != null && EraserSizePanel != null)
+                EraserSizePanel.PlacementTarget = sender;
+            else
+                UpdateActiveEraserPopupPlacementTarget(variant);
+            UpdateToolbarComponentVisibility();
+            HideSubPanels(mode, true);
+        }
+
+        internal void SelectBoardEraserVariant(int variant, FrameworkElement sender)
+        {
+            if (IsModeTransitionToolMutationBlocked) return;
+            if (TryBlockFrozenPageMutation(variant == 1 ? "切换到线擦" : "切换到橡皮擦")) return;
+            if (sender is DependencyObject eraserView
+                && ToolGroupViewProperties.GetIntegratedEraser(eraserView))
+            {
+                HandleIntegratedEraserClick(sender, null);
+                return;
+            }
+
+            var targetEditingMode = variant == 1
+                ? InkCanvasEditingMode.EraseByStroke
+                : InkCanvasEditingMode.EraseByPoint;
+            bool sameVariantActive = inkCanvas.EditingMode == targetEditingMode;
+            if (sameVariantActive)
+            {
+                ToggleEraserPopupForVariant(variant, sender ?? GetBoardEraserToolbarButton(variant));
+                return;
+            }
+
+            var mode = ApplyIntegratedEraserTypeCore(variant);
+            ConfigureIntegratedEraserPopups(integrated: false, selectedIndex: variant);
+            if (sender != null && BoardEraserSizePanel != null)
+                BoardEraserSizePanel.PlacementTarget = sender;
+            else
+                UpdateActiveEraserPopupPlacementTarget(variant);
+            UpdateToolbarComponentVisibility();
             HideSubPanels(mode, true);
         }
 
@@ -4695,72 +4801,7 @@ namespace Ink_Canvas
         /// <param name="sender">发送者</param>
         /// <param name="e">路由事件参数</param>
         internal void EraserIcon_Click(object sender, MouseButtonEventArgs e)
-        {
-            if (IsModeTransitionToolMutationBlocked) return;
-            if (TryBlockFrozenPageMutation("切换到橡皮擦")) return;
-            if (sender is DependencyObject eraserView
-                && ToolGroupViewProperties.GetIntegratedEraser(eraserView))
-            {
-                HandleIntegratedEraserClick(sender as FrameworkElement, e);
-                return;
-            }
-
-            bool isAlreadyEraser = inkCanvas.EditingMode == InkCanvasEditingMode.EraseByPoint;
-            bool eraserSizePanelWasOpen =
-                AnimationsHelper.IsPopupTargetingOpen(EraserSizePanel)
-                || AnimationsHelper.IsPopupTargetingOpen(BoardEraserSizePanel);
-            _integratedEraserType = 0;
-            forceEraser = false;
-            forcePointEraser = true;
-            drawingShapeMode = 0;
-
-            // 如果当前不在批注模式，先切换到批注模式
-            if (!IsAnnotating)
-            {
-                PenIcon_Click(sender, e);
-            }
-
-            if (!isAlreadyEraser)
-            {
-                ResetTouchStates();
-            }
-
-            // 启用新的高级橡皮擦系统
-            EnableEraserOverlay();
-
-            // 使用新的高级橡皮擦系统
-            // 使用集中化的工具模式切换方法
-            SetCurrentToolMode(InkCanvasEditingMode.EraseByPoint);
-
-            // 更新模式缓存
-            UpdateCurrentToolMode("eraser");
-
-            ApplyAdvancedEraserShape(); // 使用新的橡皮擦形状应用方法
-            SetCursorBasedOnEditingMode(inkCanvas);
-            HideSubPanels("eraser"); // 高亮橡皮按钮
-            Trace.WriteLine($"Eraser: Eraser button clicked, current size: {eraserWidth}, circle: {isEraserCircleShape}");
-
-            // 如果启用了橡皮擦自动切换功能，停止之前的计时器（如果正在运行）
-            if (Settings.Canvas.EnableEraserAutoSwitchBack)
-            {
-                StopEraserAutoSwitchBackTimer();
-            }
-
-            if (isAlreadyEraser && !eraserSizePanelWasOpen)
-            {
-                ConfigureIntegratedEraserPopups(false, 0);
-                if (currentMode == 0)
-                {
-                    AnimationsHelper.ShowPopupWithSlideAndFade(EraserSizePanel);
-                    _popupManager?.BringToFront(EraserSizePanel);
-                }
-                else
-                {
-                    AnimationsHelper.ShowPopupWithSlideAndFade(BoardEraserSizePanel);
-                    _popupManager?.BringToFront(BoardEraserSizePanel);
-                }
-            }
-        }
+            => EraserVariantIcon_Click(0, sender as FrameworkElement, e);
 
         /// <summary>
         /// 白板模式下的橡皮擦图标点击事件处理
@@ -4768,131 +4809,23 @@ namespace Ink_Canvas
         /// <param name="sender">发送者</param>
         /// <param name="e">路由事件参数</param>
         private void BoardEraserIcon_Click(object sender, RoutedEventArgs e)
-        {
-            if (IsModeTransitionToolMutationBlocked) return;
-            if (TryBlockFrozenPageMutation("切换到橡皮擦")) return;
-
-            bool isAlreadyEraser = inkCanvas.EditingMode == InkCanvasEditingMode.EraseByPoint;
-            bool eraserSizePanelWasOpen =
-                AnimationsHelper.IsPopupTargetingOpen(BoardEraserSizePanel)
-                || AnimationsHelper.IsPopupTargetingOpen(EraserSizePanel);
-            _integratedEraserType = 0;
-            forceEraser = false;
-            forcePointEraser = true;
-            drawingShapeMode = 0;
-
-            // 启用新的高级橡皮擦系统
-            EnableEraserOverlay();
-
-            // 使用新的高级橡皮擦系统
-            // 使用集中化的工具模式切换方法
-            SetCurrentToolMode(InkCanvasEditingMode.EraseByPoint);
-
-            // 更新模式缓存
-            UpdateCurrentToolMode("eraser");
-
-            ApplyAdvancedEraserShape(); // 使用新的橡皮擦形状应用方法
-            SetCursorBasedOnEditingMode(inkCanvas);
-            HideSubPanels("eraser"); // 高亮橡皮按钮
-
-            // 如果启用了橡皮擦自动切换功能，停止之前的计时器（如果正在运行）
-            if (Settings.Canvas.EnableEraserAutoSwitchBack)
-            {
-                StopEraserAutoSwitchBackTimer();
-            }
-
-            if (isAlreadyEraser && !eraserSizePanelWasOpen)
-            {
-                ConfigureIntegratedEraserPopups(false, 0);
-                if (currentMode == 0)
-                {
-                    AnimationsHelper.ShowPopupWithSlideAndFade(EraserSizePanel);
-                    _popupManager?.BringToFront(EraserSizePanel);
-                }
-                else
-                {
-                    AnimationsHelper.ShowPopupWithSlideAndFade(BoardEraserSizePanel);
-                    _popupManager?.BringToFront(BoardEraserSizePanel);
-                }
-            }
-        }
+            => SelectBoardEraserVariant(0, sender as FrameworkElement);
 
         /// <summary>
-        /// 墨迹擦除图标点击事件处理，用于切换到按笔画擦除模式
+        /// 墨迹擦除图标点击事件处理，用于切换到按笔画擦除模式或打开橡皮菜单
         /// </summary>
         /// <param name="sender">发送者</param>
         /// <param name="e">路由事件参数</param>
         internal void EraserIconByStrokes_Click(object sender, MouseButtonEventArgs e)
-        {
-            if (IsModeTransitionToolMutationBlocked) return;
-            if (TryBlockFrozenPageMutation("切换到线擦")) return;
-
-            // 如果当前不在批注模式，先切换到批注模式
-            if (!IsAnnotating)
-            {
-                PenIcon_Click(sender, e);
-            }
-
-            // 禁用高级橡皮擦系统
-            DisableEraserOverlay();
-
-            _integratedEraserType = 1;
-            forceEraser = true;
-            forcePointEraser = false;
-
-            inkCanvas.EraserShape = new EllipseStylusShape(5, 5);
-            // 使用集中化的工具模式切换方法
-            SetCurrentToolMode(InkCanvasEditingMode.EraseByStroke);
-
-            // 更新模式缓存
-            UpdateCurrentToolMode("eraserByStrokes");
-
-            drawingShapeMode = 0;
-
-            // 这样从线擦切换回批注时，可以恢复之前的荧光笔状态
-            // penType 和 drawingAttributes 的状态将在 PenIcon_Click 中根据 wasHighlighter 来恢复
-
-            inkCanvas_EditingModeChanged(inkCanvas, null);
-            CancelSingleFingerDragMode();
-
-            HideSubPanels("eraserByStrokes");
-
-        }
+            => EraserVariantIcon_Click(1, sender as FrameworkElement, e);
 
         /// <summary>
-        /// 白板模式下的墨迹擦除图标点击事件处理，用于切换到按笔画擦除模式
+        /// 白板模式下的墨迹擦除图标点击事件处理，用于切换到按笔画擦除模式或打开橡皮菜单
         /// </summary>
         /// <param name="sender">发送者</param>
         /// <param name="e">路由事件参数</param>
         internal void BoardEraserIconByStrokes_Click(object sender, MouseButtonEventArgs e)
-        {
-            if (IsModeTransitionToolMutationBlocked) return;
-            if (TryBlockFrozenPageMutation("切换到线擦")) return;
-
-            // 禁用高级橡皮擦系统
-            DisableEraserOverlay();
-
-            _integratedEraserType = 1;
-            forceEraser = true;
-            forcePointEraser = false;
-
-            inkCanvas.EraserShape = new EllipseStylusShape(5, 5);
-            // 使用集中化的工具模式切换方法
-            SetCurrentToolMode(InkCanvasEditingMode.EraseByStroke);
-
-            // 更新模式缓存
-            UpdateCurrentToolMode("eraserByStrokes");
-
-            drawingShapeMode = 0;
-
-            // 这样从线擦切换回批注时，可以恢复之前的荧光笔状态
-            // penType 和 drawingAttributes 的状态将在 PenIcon_Click 中根据 wasHighlighter 来恢复
-
-            inkCanvas_EditingModeChanged(inkCanvas, null);
-            CancelSingleFingerDragMode();
-
-            HideSubPanels("eraserByStrokes");
-        }
+            => SelectBoardEraserVariant(1, sender as FrameworkElement);
 
         /// <summary>
         /// 光标删除图标点击事件处理，用于删除选中内容并切换到光标模式
@@ -5068,11 +5001,13 @@ namespace Ink_Canvas
                 drawingAttributes.Height = Settings.Canvas.HighlighterWidth;
                 drawingAttributes.StylusTip = StylusTip.Rectangle;
                 drawingAttributes.IsHighlighter = !Settings.Canvas.HighlighterOverlapEnabled;
+                drawingAttributes.IgnorePressure = true;
 
                 inkCanvas.DefaultDrawingAttributes.Width = Settings.Canvas.HighlighterWidth / 2;
                 inkCanvas.DefaultDrawingAttributes.Height = Settings.Canvas.HighlighterWidth;
                 inkCanvas.DefaultDrawingAttributes.StylusTip = StylusTip.Rectangle;
                 inkCanvas.DefaultDrawingAttributes.IsHighlighter = !Settings.Canvas.HighlighterOverlapEnabled;
+                inkCanvas.DefaultDrawingAttributes.IgnorePressure = true;
 
                 // 确保荧光笔颜色索引正确更新
                 inkCanvas.DefaultDrawingAttributes.Color = drawingAttributes.Color;
@@ -5221,9 +5156,12 @@ namespace Ink_Canvas
         private void BtnUndo_Click(object sender, RoutedEventArgs e)
         {
             if (TryPresentationAnnotationCommand("undo")) return;
+            CommitSelectionWheelGesture();
+            if (_isBoardTouchpadGesture) EndBoardTouchpadGesture();
             ClearAllSelection();
 
             var item = timeMachine.Undo();
+            if (item == null) return;
             ApplyHistoryToCanvas(item);
             if (IsBoardRoamingMode)
             {
@@ -5239,9 +5177,12 @@ namespace Ink_Canvas
         private void BtnRedo_Click(object sender, RoutedEventArgs e)
         {
             if (TryPresentationAnnotationCommand("redo")) return;
+            CommitSelectionWheelGesture();
+            if (_isBoardTouchpadGesture) EndBoardTouchpadGesture();
             ClearAllSelection();
 
             var item = timeMachine.Redo();
+            if (item == null) return;
             ApplyHistoryToCanvas(item);
             if (IsBoardRoamingMode)
             {
@@ -5571,8 +5512,8 @@ namespace Ink_Canvas
                 }
                 else if (string.Equals(state.ToolMode, "eraserByStrokes", StringComparison.OrdinalIgnoreCase))
                 {
-                    DisableEraserOverlay();
                     inkCanvas.EraserShape = new EllipseStylusShape(5, 5);
+                    SyncEraserOverlayForCurrentEditingMode();
                 }
                 else
                 {
@@ -6584,7 +6525,7 @@ namespace Ink_Canvas
                         if (Eraser_Icon != null && ToolGroupViewProperties.GetIntegratedEraser(Eraser_Icon))
                         {
                             targetButton = Eraser_Icon;
-                            targetIconType = "eraserCircle";
+                            targetIconType = "eraserStroke";
                         }
                         else
                         {
@@ -6733,7 +6674,7 @@ namespace Ink_Canvas
                 if (targetButton == null || !targetButton.IsVisible || !container.IsAncestorOf(targetButton)
                     || ToolbarRegistry.IsElementHiding(targetButton))
                 {
-                    if (ToolbarRegistry.IsExtentAnimating)
+                    if (ToolbarRegistry.IsExtentAnimating || ToolbarRegistry.IsMotionActive)
                     {
                         _floatingBarHighlightRefreshPending = true;
                         return;

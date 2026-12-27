@@ -92,15 +92,18 @@ namespace Ink_Canvas
 
         private static readonly object _cursorLock = new object();
         private static Cursor _cachedBuiltInPenCursor = null;
-        private static Cursor _cachedCustomCursor = null;
-        private static string _cachedCustomCursorPath = null;
+        private static readonly Dictionary<string, Cursor> _cachedCustomCursors =
+            new Dictionary<string, Cursor>(StringComparer.OrdinalIgnoreCase);
 
         public static void ClearCustomCursorCache()
         {
             lock (_cursorLock)
             {
-                _cachedCustomCursor = null;
-                _cachedCustomCursorPath = null;
+                foreach (var cursor in _cachedCustomCursors.Values)
+                {
+                    try { cursor?.Dispose(); } catch { }
+                }
+                _cachedCustomCursors.Clear();
             }
         }
 
@@ -302,10 +305,10 @@ namespace Ink_Canvas
             GeometryButton button,
             MouseButtonEventHandler clickHandler)
         {
-            if (button == null || clickHandler == null) return;
+            if (button == null) return;
             button.ButtonMouseDown += Image_MouseDown;
+            button.ButtonPressCanceled += Image_MousePressCanceled;
             button.ButtonMouseUp += ShapeButton_ButtonMouseUp;
-            button.ButtonMouseUp += clickHandler;
         }
 
         private bool _penPaletteEventsWired;
@@ -344,6 +347,7 @@ namespace Ink_Canvas
                 if (string.Equals(_currentToolMode, "pen", StringComparison.OrdinalIgnoreCase))
                 {
                     SetCurrentToolMode(InkCanvasEditingMode.Ink);
+                    UpdateToolbarComponentVisibility();
                     HideSubPanels("pen", autoAlignCenter: false, hidePopups: false);
                 }
             };
@@ -608,6 +612,12 @@ namespace Ink_Canvas
             StylusLeave += MainWindow_StylusLeaveForDrawingCursor;
             PreviewMouseMove += MainWindow_PreviewMouseMoveForDrawingCursor;
             PreviewMouseDown += MainWindow_PreviewMouseDownForDrawingCursor;
+            AddHandler(PreviewTouchDownEvent,
+                new EventHandler<TouchEventArgs>(MainWindow_PreviewTouchDownForDrawingCursor), true);
+            AddHandler(PreviewTouchMoveEvent,
+                new EventHandler<TouchEventArgs>(MainWindow_PreviewTouchMoveForDrawingCursor), true);
+            AddHandler(PreviewTouchUpEvent,
+                new EventHandler<TouchEventArgs>(MainWindow_PreviewTouchUpForDrawingCursor), true);
 
             // 菜单/弹层在外部按下的一刻就开始收起，不再等抬起；用 handledEventsToo 保证
             // 画布触摸已被 raw 接管（Handled）时也能触发。
@@ -1396,7 +1406,7 @@ namespace Ink_Canvas
             if (inkCanvas1.EditingMode == InkCanvasEditingMode.Ink) forcePointEraser = !forcePointEraser;
 
             // 处理橡皮擦覆盖层的启用/禁用（面积擦与线擦都需要接管指针输入）
-            var eraserOverlay = FindName("EraserOverlayCanvas") as Canvas;
+            var eraserOverlay = eraserOverlayCanvas ?? EraserOverlayCanvas ?? FindName("EraserOverlayCanvas") as System.Windows.Controls.Canvas;
             if (eraserOverlay != null)
             {
                 if (inkCanvas1.EditingMode == InkCanvasEditingMode.EraseByPoint
@@ -1491,10 +1501,11 @@ namespace Ink_Canvas
             SuppressNativeInkCanvasSelectionAdorners();
             InitializeGpuInkHost();
             loadPenCanvas();
-            // 先把工具栏窗口显示出来（不激活），再注入按钮：元素的 IsLoaded / 模板应用
-            // 都要依赖窗口已呈现，否则首帧拿不到真实宽高。
-            ShowFloatingToolbarWindow();
+            // 先呈现 ScreenChromeWindow（位于主窗口正上方），再呈现浮动工具栏窗口，
+            // 保证浮动工具栏与侧边栏永远位于 ScreenChromeWindow 之上，开启全屏橡皮覆盖层也不会挡住工具栏。
             ShowScreenChromeWindow();
+            ShowFloatingToolbarWindow();
+            EnsureChromeWindowZOrderStack();
             // 主窗口保留画布；在穿透态下仍可能可见的独立 chrome 控件搬到透明小窗，
             // 触摸/笔第一下就能命中（与 EasiNote5 的 DesktopBoardToolbarWindow 同构）。
             AdoptPassThroughChromeElements();
@@ -2021,6 +2032,8 @@ namespace Ink_Canvas
             LogHelper.WriteLogToFile("[Exit] 主窗口 Closed，开始释放资源", LogHelper.LogType.Info);
 
             // 先停输入栈：后续清理会让 inkCanvas/页面陆续失效，输入线程不应再投递新触点。
+            DisarmCloseShapeMenuAfterLongPressLift();
+            CancelScheduledShapeMenuClose();
             ShutdownRawInputStack();
             ShutdownGpuInkHost();
             DisposeWinRTInkOverlay();
@@ -2420,11 +2433,14 @@ namespace Ink_Canvas
                 _penCursorDotVisible = false;
                 _penCursorInContact = false;
                 _penSystemCursorHidden = false;
+                _touchCursorDotVisible = false;
                 HidePenCursorDotVisual();
             }
 
-            // 物理笔悬停/接触时由软件圆点接管，期间任何模式刷新都不能把系统箭头放回来。
-            if (_penSystemCursorHidden && (_penCursorDotVisible || _penCursorInContact)
+            // 物理笔在「随笔尖圆点」或「隐藏光标」模式下由软件接管，期间模式刷新不能把系统箭头放回来。
+            int activeStylusMode = ResolveStylusCursorMode(Settings);
+            if (_penSystemCursorHidden
+                && (activeStylusMode == 4 || (activeStylusMode == 0 && (_penCursorDotVisible || _penCursorInContact)))
                 && IsPenDrawingCursorEligible())
             {
                 canvas.UseCustomCursor = true;
@@ -2461,17 +2477,76 @@ namespace Ink_Canvas
                 return;
             }
 
-            // 普通画笔模式下，默认使用内置预设画笔图标（Pen.cur）。
+            // 普通画笔模式下按设备类型分别解析光标（鼠标 / 数位板笔 / 触摸屏）。
             if (IsPenDrawingCursorEligible())
             {
-                if (canvas == inkCanvas && _lastCanvasPointerSource != CanvasPointerCursorSource.Mouse)
+                if (canvas == inkCanvas && _lastCanvasPointerSource == CanvasPointerCursorSource.Pen)
                 {
-                    canvas.UseCustomCursor = true;
-                    canvas.ForceCursor = true;
-                    canvas.Cursor = Cursors.None;
-                    return;
+                    int stylusMode = ResolveStylusCursorMode(Settings);
+                    if (stylusMode == 0 || stylusMode == 4)
+                    {
+                        canvas.UseCustomCursor = true;
+                        canvas.ForceCursor = true;
+                        canvas.Cursor = Cursors.None;
+                        return;
+                    }
+                    if (stylusMode == 2)
+                    {
+                        Cursor builtInCursor = LoadBuiltInPenCursor();
+                        if (builtInCursor != null)
+                        {
+                            canvas.UseCustomCursor = true;
+                            canvas.ForceCursor = true;
+                            canvas.Cursor = builtInCursor;
+                            return;
+                        }
+                    }
+                    else if (ShouldUseCustomStylusCursor(Settings, out string customStylusPath))
+                    {
+                        Cursor customCursor = LoadCustomCursor(customStylusPath);
+                        if (customCursor != null)
+                        {
+                            canvas.UseCustomCursor = true;
+                            canvas.ForceCursor = true;
+                            canvas.Cursor = customCursor;
+                            return;
+                        }
+                    }
                 }
-                if (ShouldUseBuiltInPenMouseCursor(Settings))
+                else if (canvas == inkCanvas && _lastCanvasPointerSource == CanvasPointerCursorSource.Touch)
+                {
+                    int touchMode = ResolveTouchCursorMode(Settings);
+                    if (touchMode == 0 || touchMode == 1)
+                    {
+                        canvas.UseCustomCursor = true;
+                        canvas.ForceCursor = true;
+                        canvas.Cursor = Cursors.None;
+                        return;
+                    }
+                    if (touchMode == 3)
+                    {
+                        Cursor builtInCursor = LoadBuiltInPenCursor();
+                        if (builtInCursor != null)
+                        {
+                            canvas.UseCustomCursor = true;
+                            canvas.ForceCursor = true;
+                            canvas.Cursor = builtInCursor;
+                            return;
+                        }
+                    }
+                    else if (ShouldUseCustomTouchCursor(Settings, out string customTouchPath))
+                    {
+                        Cursor customCursor = LoadCustomCursor(customTouchPath);
+                        if (customCursor != null)
+                        {
+                            canvas.UseCustomCursor = true;
+                            canvas.ForceCursor = true;
+                            canvas.Cursor = customCursor;
+                            return;
+                        }
+                    }
+                }
+                else if (ShouldUseBuiltInPenMouseCursor(Settings))
                 {
                     Cursor builtInCursor = LoadBuiltInPenCursor();
                     if (builtInCursor != null)
@@ -2545,23 +2620,19 @@ namespace Ink_Canvas
 
             lock (_cursorLock)
             {
-                if (string.Equals(_cachedCustomCursorPath, path, StringComparison.OrdinalIgnoreCase) && _cachedCustomCursor != null)
-                    return _cachedCustomCursor;
+                if (_cachedCustomCursors.TryGetValue(path, out var existing) && existing != null)
+                    return existing;
 
                 try
                 {
-                    var oldCursor = _cachedCustomCursor;
-                    _cachedCustomCursor = new Cursor(path);
-                    _cachedCustomCursorPath = path;
-                    oldCursor?.Dispose();
-                    return _cachedCustomCursor;
+                    var cursor = new Cursor(path);
+                    _cachedCustomCursors[path] = cursor;
+                    return cursor;
                 }
                 catch (Exception ex)
                 {
                     LogHelper.WriteLogToFile($"加载自定义光标失败 ({path}): {ex.Message}", LogHelper.LogType.Error);
-                    _cachedCustomCursor?.Dispose();
-                    _cachedCustomCursor = null;
-                    _cachedCustomCursorPath = null;
+                    _cachedCustomCursors.Remove(path);
                     return null;
                 }
             }

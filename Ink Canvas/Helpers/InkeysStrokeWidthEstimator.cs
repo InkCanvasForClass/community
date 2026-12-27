@@ -318,23 +318,41 @@ namespace Ink_Canvas.Helpers
         }
 
         internal static void ApplyOfflineSimulatedPressure(Stroke stroke, double sampleRateHz = 120.0)
+            => ApplyOfflineSimulatedPressure(stroke, pointTimesSeconds: null, fallbackSampleRateHz: sampleRateHz);
+
+        internal static void ApplyOfflineSimulatedPressure(
+            Stroke stroke,
+            System.Collections.Generic.IReadOnlyList<double> pointTimesSeconds,
+            double fallbackSampleRateHz = 120.0)
         {
             if (stroke?.StylusPoints == null) return;
             var pts = stroke.StylusPoints;
             int count = pts.Count;
             if (count < 2) return;
 
+            bool useProvidedTimes = pointTimesSeconds != null && pointTimesSeconds.Count == count;
             float baseDiameter = (float)Math.Max(0.35, stroke.DrawingAttributes?.Width ?? 3.0);
-            double dt = 1.0 / Math.Max(30.0, sampleRateHz);
+            double dt = 1.0 / Math.Max(30.0, fallbackSampleRateHz);
             var estimator = new InkeysStrokeWidthEstimator();
             var updated = new StylusPointCollection(count);
 
-            float p0 = estimator.Begin(pts[0].ToPoint(), baseDiameter, 0.0, InkStrokeWidthMode.SimulatedPressure, 0.5f);
+            double t0 = useProvidedTimes && double.IsFinite(pointTimesSeconds[0]) ? pointTimesSeconds[0] : 0.0;
+            float p0 = estimator.Begin(pts[0].ToPoint(), baseDiameter, t0, InkStrokeWidthMode.SimulatedPressure, 0.5f);
             updated.Add(new StylusPoint(pts[0].X, pts[0].Y, p0));
 
+            double prevTime = t0;
             for (int i = 1; i < count; i++)
             {
-                double t = i * dt;
+                double t;
+                if (useProvidedTimes && double.IsFinite(pointTimesSeconds[i]) && pointTimesSeconds[i] >= prevTime)
+                {
+                    t = pointTimesSeconds[i];
+                }
+                else
+                {
+                    t = prevTime + dt;
+                }
+                prevTime = t;
                 var pt = pts[i].ToPoint();
                 estimator.ObserveRawInput(pt, 0.5f, t);
                 float pf = estimator.AppendModeledPoint(pt, 0.5f, t);

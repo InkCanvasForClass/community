@@ -17,7 +17,7 @@
                     <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
                         Text="画笔与输入" />
 
-                    <!-- 鼠标光标：默认系统指针，可选自定义皮肤；手写笔固定使用随笔尖圆点 -->
+                    <!-- 鼠标光标：默认内置画笔图标，可选系统指针或自定义光标 -->
                     <handy:SettingsExpander x:Name="ExpanderMouseCursor"
                             Header="{x:Static props:CanvasStrings.Canvas_ShowPenCursor}"
                             Description="{x:Static props:CanvasStrings.Canvas_PenCursorTypeHint}"
@@ -44,6 +44,74 @@
                                                TextTrimming="CharacterEllipsis" />
                                     <Button Content="{x:Static props:CanvasStrings.Canvas_SelectCustomPenCursor}"
                                             Click="SelectCustomMouseCursor_Click" />
+                                </handy:SimpleStackPanel>
+                            </handy:SettingsCard>
+                        </handy:SettingsExpander.Items>
+                    </handy:SettingsExpander>
+
+                    <!-- 数位板笔光标：默认随笔尖圆点，可选系统指针、内置光标、自定义光标或隐藏 -->
+                    <handy:SettingsExpander x:Name="ExpanderStylusCursor"
+                            Header="{x:Static props:CanvasStrings.Canvas_StylusCursor}"
+                            Description="{x:Static props:CanvasStrings.Canvas_StylusCursorHint}"
+                            IsExpanded="False"
+                            d:Visibility="Visible">
+                        <handy:SettingsExpander.HeaderIcon>
+                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.InkingTool}" />
+                        </handy:SettingsExpander.HeaderIcon>
+                        <handy:SettingsExpander.Items>
+                            <handy:SettingsCard Header="{x:Static props:CanvasStrings.Canvas_StylusCursorType}">
+                                <ComboBox x:Name="ComboBoxStylusCursorType" SelectedIndex="0"
+                                          SelectionChanged="ComboBoxStylusCursorType_SelectionChanged">
+                                    <ComboBoxItem Tag="0" Content="{x:Static props:CanvasStrings.Canvas_CursorType_PenDot}" />
+                                    <ComboBoxItem Tag="1" Content="{x:Static props:CanvasStrings.Canvas_PenCursorType_System}" />
+                                    <ComboBoxItem Tag="2" Content="{x:Static props:CanvasStrings.Canvas_PenCursorType_BuiltIn}" />
+                                    <ComboBoxItem Tag="3" Content="{x:Static props:CanvasStrings.Canvas_PenCursorType_Custom}" />
+                                    <ComboBoxItem Tag="4" Content="{x:Static props:CanvasStrings.Canvas_CursorType_Hidden}" />
+                                </ComboBox>
+                            </handy:SettingsCard>
+                            <handy:SettingsCard x:Name="CardCustomStylusCursorPath"
+                                    Header="{x:Static props:CanvasStrings.Canvas_CustomPenCursorPath}"
+                                    Description="{x:Static props:CanvasStrings.Canvas_CustomPenCursorPathHint}">
+                                <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock x:Name="CustomStylusCursorPathText"
+                                               VerticalAlignment="Center" MaxWidth="300"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <Button Content="{x:Static props:CanvasStrings.Canvas_SelectCustomPenCursor}"
+                                            Click="SelectCustomStylusCursor_Click" />
+                                </handy:SimpleStackPanel>
+                            </handy:SettingsCard>
+                        </handy:SettingsExpander.Items>
+                    </handy:SettingsExpander>
+
+                    <!-- 触摸屏光标：默认隐藏，可选随笔尖圆点、系统指针、内置光标或自定义光标 -->
+                    <handy:SettingsExpander x:Name="ExpanderTouchCursor"
+                            Header="{x:Static props:CanvasStrings.Canvas_TouchCursor}"
+                            Description="{x:Static props:CanvasStrings.Canvas_TouchCursorHint}"
+                            IsExpanded="False"
+                            d:Visibility="Visible">
+                        <handy:SettingsExpander.HeaderIcon>
+                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.Touch}" />
+                        </handy:SettingsExpander.HeaderIcon>
+                        <handy:SettingsExpander.Items>
+                            <handy:SettingsCard Header="{x:Static props:CanvasStrings.Canvas_TouchCursorType}">
+                                <ComboBox x:Name="ComboBoxTouchCursorType" SelectedIndex="0"
+                                          SelectionChanged="ComboBoxTouchCursorType_SelectionChanged">
+                                    <ComboBoxItem Tag="0" Content="{x:Static props:CanvasStrings.Canvas_CursorType_Hidden}" />
+                                    <ComboBoxItem Tag="1" Content="{x:Static props:CanvasStrings.Canvas_CursorType_PenDot}" />
+                                    <ComboBoxItem Tag="2" Content="{x:Static props:CanvasStrings.Canvas_PenCursorType_System}" />
+                                    <ComboBoxItem Tag="3" Content="{x:Static props:CanvasStrings.Canvas_PenCursorType_BuiltIn}" />
+                                    <ComboBoxItem Tag="4" Content="{x:Static props:CanvasStrings.Canvas_PenCursorType_Custom}" />
+                                </ComboBox>
+                            </handy:SettingsCard>
+                            <handy:SettingsCard x:Name="CardCustomTouchCursorPath"
+                                    Header="{x:Static props:CanvasStrings.Canvas_CustomPenCursorPath}"
+                                    Description="{x:Static props:CanvasStrings.Canvas_CustomPenCursorPathHint}">
+                                <handy:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock x:Name="CustomTouchCursorPathText"
+                                               VerticalAlignment="Center" MaxWidth="300"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <Button Content="{x:Static props:CanvasStrings.Canvas_SelectCustomPenCursor}"
+                                            Click="SelectCustomTouchCursor_Click" />
                                 </handy:SimpleStackPanel>
                             </handy:SettingsCard>
                         </handy:SettingsExpander.Items>

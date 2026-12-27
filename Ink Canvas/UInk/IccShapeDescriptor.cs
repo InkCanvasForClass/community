@@ -110,6 +110,31 @@ namespace Ink_Canvas.UInk
         internal bool CaptureStyle(Stroke s)
         {
             var da = s.DrawingAttributes;
+            if (Kind == Tool.Glyph)
+            {
+                Width = Math.Clamp(
+                    Math.Max(da.Width, da.Height),
+                    DrawingAttributes.MinWidth,
+                    DrawingAttributes.MaxWidth);
+                IgnorePressure = true;
+                Fit = false;
+                var gc = da.Color;
+                byte alpha = gc.A;
+                if (s.ContainsPropertyData(UInkConversion.ImportedOpacityGuid)
+                    && s.GetPropertyData(UInkConversion.ImportedOpacityGuid) is float imported
+                    && float.IsFinite(imported))
+                {
+                    alpha = (byte)Math.Clamp((int)Math.Round(imported * 255f), 0, 255);
+                }
+                else if (da.IsHighlighter && alpha == 255)
+                {
+                    alpha = 128;
+                }
+                Argb = ((uint)alpha << 24) | ((uint)gc.R << 16) | ((uint)gc.G << 8) | gc.B;
+                Pressure = s.StylusPoints.Count > 0 ? s.StylusPoints[0].PressureFactor : 0.5f;
+                Recognized = s.ContainsPropertyData(ModernInkAnalyzer.ShapeStrokePropertyGuid);
+                return true;
+            }
             if (da.Width != da.Height || da.StylusTip != StylusTip.Ellipse || da.IsHighlighter ||
                 !da.StylusTipTransform.IsIdentity || UInkConversion.IsLogicalHighlighter(s))
                 return false;
@@ -293,6 +318,8 @@ namespace Ink_Canvas.UInk
             ctx.BeginFigure(matrix.Transform(new Point(Data[0], Data[1])), true, true);
             for (int i = 2; i < Data.Length; i += 2)
                 ctx.LineTo(matrix.Transform(new Point(Data[i], Data[i + 1])), true, false);
+            ctx.Close();
+            if (g.CanFreeze) g.Freeze();
             return g;
         }
     }

@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows;
+using System.Windows.Ink;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Ink_Canvas.Helpers;
 
 namespace Ink_Canvas.UInk
 {
@@ -168,11 +170,34 @@ namespace Ink_Canvas.UInk
                     captured.DecodePending(decoded);
                     if (!captured.PendingMediaOnly) page.Strokes = decoded.FinalStrokes;
                     var imported = _pendingMediaCoordinates.GetValueOrDefault(captured) ?? coordinates;
-                    // 一个公共 Shape 可能展开成多条原生笔画，按实际撤回组填写每条笔画的创建序号。
+                    // 一个公共 Shape 可能展开成多条原生笔画；Erase 块也可能截断前序笔画，按回放后的创建组填写。
                     if (!captured.PendingMediaOnly)
+                    {
+                        var strokeOwners = new Dictionary<Stroke, int>();
                         for (int group = 0; group < decoded.History.Length; group++)
-                            for (int i = 0; i < (decoded.History[group].CurrentStroke?.Count ?? 0); i++)
-                                page.StrokeOwners.Add(group);
+                        {
+                            var h = decoded.History[group];
+                            if (h.CommitType == TimeMachineHistoryType.Clear && h.StrokeHasBeenCleared)
+                            {
+                                if (h.CurrentStroke != null)
+                                    foreach (Stroke removed in h.CurrentStroke)
+                                        strokeOwners.Remove(removed);
+                                if (h.ReplacedStroke != null)
+                                    foreach (Stroke added in h.ReplacedStroke)
+                                        strokeOwners[added] = group;
+                            }
+                            else if (h.CurrentStroke != null)
+                            {
+                                foreach (Stroke s in h.CurrentStroke)
+                                    strokeOwners[s] = group;
+                            }
+                        }
+                        if (decoded.FinalStrokes != null)
+                        {
+                            foreach (Stroke s in decoded.FinalStrokes)
+                                page.StrokeOwners.Add(strokeOwners.TryGetValue(s, out int owner) ? owner : -1);
+                        }
+                    }
                     foreach (var item in decoded.Items)
                     {
                         if (item.Block is UInkMedia original)

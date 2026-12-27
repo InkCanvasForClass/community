@@ -7,8 +7,10 @@ namespace Ink_Canvas.Ink.Gpu
     /// Minimal Direct3D9Ex shared-surface bridge for presenting a D3D11 BGRA8 texture
     /// inside a WPF <see cref="System.Windows.Interop.D3DImage"/> without CPU readback.
     /// Vtable slot indices verified against Windows SDK 10.0.26100.0 shared/d3d9.h:
-    /// - IDirect3DDevice9Ex::CheckDeviceState = 128
+    /// - IDirect3D9::GetAdapterCount = 4
     /// - IDirect3D9Ex::CreateDeviceEx = 20
+    /// - IDirect3D9Ex::GetAdapterLUID = 21
+    /// - IDirect3DDevice9Ex::CheckDeviceState = 128
     /// - IDirect3DDevice9Ex::CreateTexture = 23
     /// - IDirect3DTexture9::GetSurfaceLevel = 18
     /// </summary>
@@ -27,12 +29,23 @@ namespace Ink_Canvas.Ink.Gpu
         private const uint D3DPOOL_DEFAULT = 0;
 
         private const int SlotRelease = 2;
+        private const int SlotGetAdapterCount = 4;
         private const int SlotCheckDeviceState = 128;
         private const int SlotCreateDeviceEx = 20;
+        private const int SlotGetAdapterLUID = 21;
         private const int SlotCreateTexture = 23;
         private const int SlotGetSurfaceLevel = 18;
         private const int S_OK = 0;
         private const int S_PRESENT_OCCLUDED = 0x08760878;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct LUID
+        {
+            public uint LowPart;
+            public int HighPart;
+
+            public long AsInt64 => ((long)HighPart << 32) | LowPart;
+        }
 
         [StructLayout(LayoutKind.Sequential)]
         private struct D3DPRESENT_PARAMETERS
@@ -88,12 +101,12 @@ namespace Ink_Canvas.Ink.Gpu
             }
         }
 
-        public static D3D9ExSharedSurfaceBridge TryCreate()
+        public static D3D9ExSharedSurfaceBridge TryCreate(long? preferredAdapterLuid = null)
         {
             var bridge = new D3D9ExSharedSurfaceBridge();
             try
             {
-                if (!bridge.Initialize())
+                if (!bridge.Initialize(preferredAdapterLuid))
                 {
                     bridge.Dispose();
                     return null;
@@ -107,7 +120,31 @@ namespace Ink_Canvas.Ink.Gpu
             }
         }
 
-        private bool Initialize()
+        private uint ResolveAdapterOrdinal(IntPtr* vtbl, long? preferredAdapterLuid)
+        {
+            if (!preferredAdapterLuid.HasValue)
+                return D3DADAPTER_DEFAULT;
+            try
+            {
+                var getAdapterCount = (delegate* unmanaged[Stdcall]<IntPtr, uint>)vtbl[SlotGetAdapterCount];
+                var getAdapterLuid = (delegate* unmanaged[Stdcall]<IntPtr, uint, LUID*, int>)vtbl[SlotGetAdapterLUID];
+                uint count = getAdapterCount(_d3d9);
+                long targetLuid = preferredAdapterLuid.Value;
+                for (uint i = 0; i < count; i++)
+                {
+                    LUID luid;
+                    if (getAdapterLuid(_d3d9, i, &luid) >= 0 && luid.AsInt64 == targetLuid)
+                        return i;
+                }
+            }
+            catch
+            {
+                // Fall back to default adapter if LUID enumeration fails on older drivers.
+            }
+            return D3DADAPTER_DEFAULT;
+        }
+
+        private bool Initialize(long? preferredAdapterLuid)
         {
             int hr = Direct3DCreate9Ex(D3D_SDK_VERSION, out _d3d9);
             if (hr < 0 || _d3d9 == IntPtr.Zero) return false;
@@ -126,9 +163,14 @@ namespace Ink_Canvas.Ink.Gpu
 
             uint behavior = D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_MULTITHREADED | D3DCREATE_FPU_PRESERVE;
             IntPtr* vtbl = *(IntPtr**)_d3d9;
+            uint adapter = ResolveAdapterOrdinal(vtbl, preferredAdapterLuid);
             var createDeviceEx = (delegate* unmanaged[Stdcall]<IntPtr, uint, uint, IntPtr, uint, D3DPRESENT_PARAMETERS*, IntPtr, IntPtr*, int>)vtbl[SlotCreateDeviceEx];
             IntPtr dev = IntPtr.Zero;
-            hr = createDeviceEx(_d3d9, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hwnd, behavior, &pp, IntPtr.Zero, &dev);
+            hr = createDeviceEx(_d3d9, adapter, D3DDEVTYPE_HAL, hwnd, behavior, &pp, IntPtr.Zero, &dev);
+            if ((hr < 0 || dev == IntPtr.Zero) && adapter != D3DADAPTER_DEFAULT)
+            {
+                hr = createDeviceEx(_d3d9, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hwnd, behavior, &pp, IntPtr.Zero, &dev);
+            }
             if (hr < 0 || dev == IntPtr.Zero) return false;
             _device = dev;
             return true;

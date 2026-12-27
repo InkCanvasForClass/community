@@ -176,6 +176,7 @@ namespace Ink_Canvas.Ink.Gpu
         private readonly StrokeCollection _emptyRendererStrokes = new();
         private readonly GpuInkD3D11Engine _engine;
         private readonly Window _hostWindow;
+        private readonly bool _savedInkPresenterClipToBounds;
 
         private StrokeCollection _subscribedStrokes;
         private readonly Dictionary<Stroke, GpuStrokeCacheEntry> _strokeCache = new();
@@ -214,6 +215,11 @@ namespace Ink_Canvas.Ink.Gpu
         private Matrix _dcompTexturePreviewBaseMatrix = Matrix.Identity;
         private Matrix _dcompTexturePreviewModelMatrix = Matrix.Identity;
         private long _lastDcompPreviewTransformTick;
+        private long _lastDcompTileLoadTick;
+        private Matrix _lastRenderedDcompPreviewMatrix = Matrix.Identity;
+        private bool _hasLastRenderedDcompPreviewMatrix;
+        private Rect _dcompViewportSnapshotBounds = Rect.Empty;
+        private long _dcompViewportSnapshotSceneVersion = -1;
         private bool _dcompTexturePreviewResumedFromHeld;
         private bool _heldDcompTexturePreview;
         private Matrix _heldDcompPreviewBaseMatrix = Matrix.Identity;
@@ -226,6 +232,8 @@ namespace Ink_Canvas.Ink.Gpu
         private bool _lastPresentationAvailable;
         private bool _dcompSuppressedForWpfPreview;
         private bool _dcompSelectionPreviewActive;
+        private bool _dcompSelectionGpuDirectActive;
+        private bool _dcompHadExclusions;
         private long _selectionSurfaceGeneration;
         private long _dcompSelectionUploadGeneration = -1;
         private bool _dcompExactPreviewActive;
@@ -233,12 +241,17 @@ namespace Ink_Canvas.Ink.Gpu
         private RawRect _dcompExactPreviewDirtyPx;
         private RawRect _dcompExactPreviewLastBoundsPx;
         private bool _dcompLiveOverlayActive;
+        private bool _liveEraserOverlayActive;
+        private readonly HashSet<Stroke> _lineEraseDimmedStrokes = new();
+        private float _lineErasePreviewOpacity = 0.42f;
         private Func<IReadOnlyList<Int32Rect>> _dcompExclusionProvider;
         // Small scenes stay on the vector D3D path so repeated zoom never magnifies a
         // low-resolution cache. Bitmap preview is reserved for genuinely dense scenes.
         private const int VisualPreviewMinimumSegments = 4096;
         private const int VisualPreviewMinimumStrokes = 64;
         private const int DcompTileRefineLoadBudget = 24;
+        private const int DcompTileActiveDragLoadBudget = 4;
+        private const double DcompTileActiveDragTimeBudgetMs = 3.5;
         // Repeated zoom magnifies this cache by several times. A 1024px cache makes dense
         // pages visibly jump when the exact surface settles; 2048 keeps 1080p content stable.
         private const int WorldPreviewMaxDimension = 2048;
@@ -300,10 +313,65 @@ namespace Ink_Canvas.Ink.Gpu
         private Rect _sceneBounds = Rect.Empty;
         private DispatcherTimer _idleReleaseTimer;
         private DispatcherTimer _heldPreviewSettleTimer;
-        // Keep the cached gesture bitmap visible long enough that a quick follow-up
-        // move/zoom/rotate reuses it instead of forcing a full-resolution settle between gestures.
-        private static readonly TimeSpan HeldPreviewSettleDelay = TimeSpan.FromMilliseconds(650);
+        // Adaptive delay bounds: fast hardware with light scenes settles promptly, while
+        // low-end/software GPUs or dense pages keep the full continuous-zoom grace window.
+        private static readonly TimeSpan MinHeldPreviewSettleDelay = TimeSpan.FromMilliseconds(380);
+        private static readonly TimeSpan MaxHeldPreviewSettleDelay = TimeSpan.FromMilliseconds(650);
+        private static readonly TimeSpan MinWheelGestureIdleDelay = TimeSpan.FromMilliseconds(320);
+        private static readonly TimeSpan MaxWheelGestureIdleDelay = TimeSpan.FromMilliseconds(950);
         private static readonly TimeSpan IdleSurfaceReleaseDelay = TimeSpan.FromSeconds(15);
+
+        internal static TimeSpan ComputeAdaptiveHeldPreviewSettleDelay(
+            bool isHardware,
+            double exactRenderMsEma,
+            int sourceSegments)
+        {
+            if (!isHardware)
+                return MaxHeldPreviewSettleDelay;
+            double costScore = Math.Clamp((exactRenderMsEma - 10.0) / 35.0, 0.0, 1.0);
+            double segScore = Math.Clamp((sourceSegments - 25_000.0) / 95_000.0, 0.0, 1.0);
+            double load = Math.Max(costScore, segScore);
+            double minMs = MinHeldPreviewSettleDelay.TotalMilliseconds;
+            double maxMs = MaxHeldPreviewSettleDelay.TotalMilliseconds;
+            return TimeSpan.FromMilliseconds(Math.Round(minMs + load * (maxMs - minMs)));
+        }
+
+        internal static TimeSpan ComputeAdaptiveWheelGestureIdleDelay(
+            bool isHardware,
+            double exactRenderMsEma,
+            int sourceSegments)
+        {
+            if (!isHardware)
+                return MaxWheelGestureIdleDelay;
+            double costScore = Math.Clamp((exactRenderMsEma - 10.0) / 35.0, 0.0, 1.0);
+            double segScore = Math.Clamp((sourceSegments - 25_000.0) / 95_000.0, 0.0, 1.0);
+            double load = Math.Max(costScore, segScore);
+            double minMs = MinWheelGestureIdleDelay.TotalMilliseconds;
+            double maxMs = MaxWheelGestureIdleDelay.TotalMilliseconds;
+            return TimeSpan.FromMilliseconds(Math.Round(minMs + load * (maxMs - minMs)));
+        }
+
+        internal TimeSpan GetAdaptiveHeldPreviewSettleDelay()
+        {
+            if (_engine == null)
+                return MaxHeldPreviewSettleDelay;
+            int segments = Math.Max(_engine.SceneSourceSegmentCount, _strokeCache.Count * 16);
+            return ComputeAdaptiveHeldPreviewSettleDelay(
+                _engine.IsHardware,
+                _engine.ExactRenderMillisecondsEma,
+                segments);
+        }
+
+        internal TimeSpan GetAdaptiveWheelGestureIdleDelay()
+        {
+            if (_engine == null)
+                return MaxWheelGestureIdleDelay;
+            int segments = Math.Max(_engine.SceneSourceSegmentCount, _strokeCache.Count * 16);
+            return ComputeAdaptiveWheelGestureIdleDelay(
+                _engine.IsHardware,
+                _engine.ExactRenderMillisecondsEma,
+                segments);
+        }
 
         internal static string LastAttachFailureReason { get; private set; }
         internal string FallbackReason { get; private set; }
@@ -389,6 +457,175 @@ namespace Ink_Canvas.Ink.Gpu
             NotifyPresentationStateIfChanged();
         }
 
+        internal bool HasActiveLiveOverlay =>
+            _dcompLiveOverlayActive || _liveEraserOverlayActive || _engine?.HasActiveLiveOverlay == true;
+
+        /// <summary>
+        /// Renders live area/palm eraser strokes onto the presentation surface using GPU
+        /// premultiplied destination-out without mutating <c>_l2WorkTexture</c> or splitting
+        /// strokes during drag. Works across DirectComposition, D3DImage, and WriteableBitmap.
+        /// </summary>
+        internal bool UpdateLiveEraserStrokes(IReadOnlyList<Stroke> eraserStrokes)
+        {
+            if (_disposed || !IsActive
+                || _hasPreviewTransform || _dcompVisualPreviewActive || _dcompTexturePreviewActive
+                || _heldDcompTexturePreview || _dcompExactPreviewActive
+                || _selectionPreviewActive || _selectionPreviewHeld
+                || _dcompSelectionPreviewActive || _visualPreviewActive)
+            {
+                ClearLiveEraserStrokes(presentRestore: true);
+                return false;
+            }
+            if (eraserStrokes == null || eraserStrokes.Count == 0)
+            {
+                ClearLiveEraserStrokes(presentRestore: true);
+                return false;
+            }
+
+            if (_batchDepth == 0 && (_fullRedrawNeeded || _hasDirtyRect || _dirtyStrokes.Count > 0
+                || _pendingAppend.Count > 0 || _surfaceResizeNeeded))
+            {
+                FlushNow();
+            }
+            if (!IsActive || _engine.PixelWidth <= 0 || _engine.PixelHeight <= 0)
+            {
+                ClearLiveEraserStrokes(presentRestore: false);
+                return false;
+            }
+
+            var items = new List<(Stroke, GpuStrokeCacheEntry)>(eraserStrokes.Count);
+            for (int i = 0; i < eraserStrokes.Count; i++)
+            {
+                Stroke stroke = eraserStrokes[i];
+                if (stroke == null || stroke.StylusPoints == null || stroke.StylusPoints.Count == 0)
+                    continue;
+                var entry = GpuStrokeCacheEntry.Build(stroke, realtimeRawPoints: true);
+                if (entry == null || entry.IsEmpty || entry.Kind == GpuStrokeKind.D2DFallback)
+                    continue;
+                entry.IsErase = true;
+                entry.Opacity = 1f;
+                items.Add((stroke, entry));
+            }
+            if (items.Count == 0)
+            {
+                ClearLiveEraserStrokes(presentRestore: true);
+                return false;
+            }
+
+            bool rendered = _engine.RenderLiveOverlayStrokes(items, _dpiX, _dpiY);
+            NotifyPresentationStateIfChanged();
+            if (rendered)
+            {
+                _liveEraserOverlayActive = true;
+                return true;
+            }
+
+            ClearLiveEraserStrokes(presentRestore: true);
+            return false;
+        }
+
+        internal void ClearLiveEraserStrokes(bool presentRestore = true)
+        {
+            if (!_liveEraserOverlayActive && _engine?.HasActiveLiveOverlay != true)
+                return;
+            _liveEraserOverlayActive = false;
+            _engine?.ClearLiveOverlay(presentRestore);
+            if (presentRestore)
+                NotifyPresentationStateIfChanged();
+        }
+
+        /// <summary>
+        /// Marks strokes crossed by the line eraser so GPU renders them in-place at reduced
+        /// opacity in their exact Z-order until pointer release deletes them in one batch.
+        /// </summary>
+        internal bool SetLineErasePreviewStrokes(
+            IReadOnlyCollection<Stroke> strokes,
+            float previewOpacity = 0.42f,
+            bool flushImmediately = true)
+        {
+            if (_disposed || !IsActive)
+                return false;
+
+            float clampedOpacity = Math.Clamp(previewOpacity, 0.05f, 1f);
+            bool opacityChanged = Math.Abs(_lineErasePreviewOpacity - clampedOpacity) > 1e-4f;
+            _lineErasePreviewOpacity = clampedOpacity;
+
+            var targetSet = strokes == null || strokes.Count == 0
+                ? null
+                : new HashSet<Stroke>(strokes);
+
+            bool changed = false;
+            if (_lineEraseDimmedStrokes.Count > 0)
+            {
+                var toRestore = new List<Stroke>();
+                foreach (Stroke existing in _lineEraseDimmedStrokes)
+                {
+                    if (targetSet == null || !targetSet.Contains(existing))
+                        toRestore.Add(existing);
+                }
+                for (int i = 0; i < toRestore.Count; i++)
+                {
+                    Stroke stroke = toRestore[i];
+                    _lineEraseDimmedStrokes.Remove(stroke);
+                    if (_strokeCache.TryGetValue(stroke, out var entry))
+                    {
+                        entry.OpacityMultiplier = 1f;
+                        UnionDirtyDip(entry.DipBounds);
+                        changed = true;
+                    }
+                }
+            }
+
+            if (targetSet != null)
+            {
+                foreach (Stroke stroke in targetSet)
+                {
+                    if (stroke == null) continue;
+                    bool added = _lineEraseDimmedStrokes.Add(stroke);
+                    if (!_strokeCache.TryGetValue(stroke, out var entry)
+                        && _inkCanvas?.Strokes?.Contains(stroke) == true)
+                    {
+                        entry = GpuStrokeCacheEntry.Build(stroke);
+                        _strokeCache[stroke] = entry;
+                        stroke.Invalidated += OnStrokeInvalidated;
+                    }
+                    if (entry != null && (added || opacityChanged || Math.Abs(entry.OpacityMultiplier - clampedOpacity) > 1e-4f))
+                    {
+                        entry.OpacityMultiplier = clampedOpacity;
+                        UnionDirtyDip(entry.DipBounds);
+                        changed = true;
+                    }
+                }
+            }
+
+            if (changed)
+            {
+                InvalidateOrderedPreviewItemCache();
+                InvalidateViewportPreview();
+                if (_worldPreviewValid) InvalidateWorldPreview();
+                PromotePendingAppendToDirtyRect();
+                _sceneVersion++;
+                if (flushImmediately && _batchDepth == 0)
+                    FlushNow();
+                else
+                    ScheduleFlush();
+            }
+            return true;
+        }
+
+        internal void ClearLineErasePreviewStrokes(bool flushImmediately = true)
+        {
+            if (_lineEraseDimmedStrokes.Count == 0)
+                return;
+            SetLineErasePreviewStrokes(null, _lineErasePreviewOpacity, flushImmediately);
+        }
+
+        private void ApplyLineEraseDimming(Stroke stroke, GpuStrokeCacheEntry entry)
+        {
+            if (stroke != null && entry != null && _lineEraseDimmedStrokes.Contains(stroke))
+                entry.OpacityMultiplier = _lineErasePreviewOpacity;
+        }
+
         internal string DescribeZoomPreviewState()
         {
             int pixelWidth = _engine?.PixelWidth ?? 0;
@@ -466,6 +703,7 @@ namespace Ink_Canvas.Ink.Gpu
             _hostWindow = hostWindow;
 
             _gpuVisual = new DrawingVisual();
+            _savedInkPresenterClipToBounds = _inkPresenter.ClipToBounds;
             _inkPresenter.ClipToBounds = false;
             _rootVisual.Children.Insert(0, _gpuVisual);
 
@@ -585,6 +823,17 @@ namespace Ink_Canvas.Ink.Gpu
             _batchDepth--;
             if (_batchDepth == 0 && HasPendingWork)
             {
+                if (_dcompSelectionFramePending
+                    && UsingDirectComposition
+                    && _dcompSelectionPreviewActive
+                    && (_selectionPreviewBitmap != null || _dcompSelectionGpuDirectActive))
+                {
+                    HookPreviewRendering();
+                }
+                if (_previewRenderPending && _hasPreviewTransform)
+                {
+                    HookPreviewRendering();
+                }
                 bool dcompHeldNeedsSettlement =
                     _heldDcompTexturePreview && _heldDcompPreviewNeedsSettlement;
                 if (_heldWorldPreview || _heldDcompTexturePreview
@@ -648,7 +897,7 @@ namespace Ink_Canvas.Ink.Gpu
             else
                 CancelHeldPreviewSettlement();
 
-            if (_selectionPreviewBitmap != null
+            if ((_selectionPreviewBitmap != null || _dcompSelectionGpuDirectActive)
                 && _selectionPreviewSources.Count == selected.Count)
             {
                 bool same = true;
@@ -701,7 +950,7 @@ namespace Ink_Canvas.Ink.Gpu
                 DescribeZoomPreviewState());
             _selectionPreviewActive = false;
             if (_selectionPreviewStartedHeld && _selectionPreviewDisplayed
-                && _selectionPreviewBitmap != null)
+                && (_selectionPreviewBitmap != null || _dcompSelectionGpuDirectActive))
             {
                 _selectionPreviewHeld = true;
                 _selectionPreviewMatrix = _selectionTransformBaseline;
@@ -727,7 +976,8 @@ namespace Ink_Canvas.Ink.Gpu
         public void UpdateSelectionPreview(Matrix deltaFromGestureStart)
         {
             if (_disposed || (!_selectionPreviewActive && !_selectionPreviewHeld)
-                || !_selectionPreviewDisplayed || _selectionPreviewBitmap == null)
+                || !_selectionPreviewDisplayed
+                || (_selectionPreviewBitmap == null && !_dcompSelectionGpuDirectActive))
                 return;
             long started = GpuInkZoomDiagnostics.StartTiming();
             long frame = ++_zoomDiagSelectionFrames;
@@ -836,6 +1086,7 @@ namespace Ink_Canvas.Ink.Gpu
             _selectionPreviewStartedHeld = false;
             _selectionPreviewEngineWasCurrent = false;
             _dcompSelectionFramePending = false;
+            _dcompSelectionGpuDirectActive = false;
         }
 
         private void BeginZoomDiagTransformSession()
@@ -1505,12 +1756,22 @@ namespace Ink_Canvas.Ink.Gpu
             if (wasDcompTexturePreview)
             {
                 // Keep the already-presented preview frame on the composition swap chain.
-                // The exact vector pass rebuilds the next bitmap at the committed scale;
-                // waiting avoids a bitmap -> exact -> bitmap flash during rapid gestures.
+                // Pure pan only skips settlement when the entire scene already fits inside
+                // the snapshot viewport; once zoomed in (or with off-screen ink), panning
+                // exposes new exterior ink that must settle into the next viewport bitmap.
                 bool translationOnly = IsTranslationOnlyMatrix(previewMatrix);
+                bool snapshotCoversWholeScene =
+                    CanViewportTextureCoverWholeScene(_dcompViewportSnapshotBounds);
+                bool exposedOutsideViewport = !ViewportTextureCoversTransform(previewMatrix)
+                    && !snapshotCoversWholeScene;
+                bool hasOffscreenTiles = !snapshotCoversWholeScene
+                    && (_engine.DirectCompositionResidentTileCount > 0
+                        || _engine.DirectCompositionPendingTileCount > 0);
                 bool needsSettlement = wasDcompTextureUsesWorld
                     || wasDcompTextureNeedsSettlement
-                    || !translationOnly;
+                    || !translationOnly
+                    || exposedOutsideViewport
+                    || hasOffscreenTiles;
                 _heldDcompTexturePreview = true;
                 _heldDcompPreviewBaseMatrix = previewMatrix;
                 _heldDcompPreviewUsesWorld = wasDcompTextureUsesWorld;
@@ -1666,6 +1927,8 @@ namespace Ink_Canvas.Ink.Gpu
             InvalidateOrderedPreviewItemCache();
             _idleReleaseTimer?.Stop();
             ClearDirectCompositionLiveOverlay();
+            ClearLiveEraserStrokes(presentRestore: false);
+            _lineEraseDimmedStrokes.Clear();
             CancelSelectionPreview(restoreEngineVisual: false);
             ClearSelectionPreviewData();
             CancelVisualPreview(restoreEngineVisual: false);
@@ -1754,6 +2017,32 @@ namespace Ink_Canvas.Ink.Gpu
                 else if (_dcompTexturePreviewFramePending)
                 {
                     _dcompTexturePreviewFramePending = false;
+                    long now = Environment.TickCount64;
+                    bool pausedForRefine =
+                        now - _lastDcompPreviewTransformTick >= 40;
+                    bool exposedOffscreen = !ViewportTextureCoversTransform(_previewMatrix)
+                        && !CanViewportTextureCoverWholeScene(_dcompViewportSnapshotBounds);
+                    bool activeDragTileReady = !pausedForRefine
+                        && exposedOffscreen
+                        && _lastDcompTileLoadTick > 0
+                        && now - _lastDcompTileLoadTick >= 40;
+
+                    // Avoid redundant full-screen GPU re-composites while waiting for
+                    // the 40 ms tile-load cadence when the transform has not changed.
+                    if (!pausedForRefine && !activeDragTileReady
+                        && _hasLastRenderedDcompPreviewMatrix
+                        && _previewMatrix == _lastRenderedDcompPreviewMatrix
+                        && _engine.LastDirectCompositionPreviewMetrics.PresentSkipped == 0)
+                    {
+                        _flushScheduled = false;
+                        if (_engine.DirectCompositionPendingTileCount > 0)
+                        {
+                            _dcompTexturePreviewFramePending = true;
+                            QueuePreviewRender(immediateIfIdle: false);
+                        }
+                        return;
+                    }
+
                     Rect? worldTextureBounds = _dcompTexturePreviewUsesWorld
                         ? _dcompTexturePreviewWorldBounds
                         : null;
@@ -1761,15 +2050,25 @@ namespace Ink_Canvas.Ink.Gpu
                         GpuInkZoomDiagnostics.StartTiming();
                     long strokeCacheStarted =
                         GpuInkZoomDiagnostics.StartTiming();
-                    var tileItems =
-                        GetCachedOrderedPreviewItemList(_inkCanvas.Strokes);
+                    bool skipTilesForCoveredPan = !_dcompTexturePreviewUsesWorld
+                        && IsTranslationOnlyMatrix(_previewMatrix)
+                        && CanViewportTextureCoverWholeScene(_dcompViewportSnapshotBounds);
+                    var tileItems = skipTilesForCoveredPan
+                        ? null
+                        : GetCachedOrderedPreviewItemList(_inkCanvas.Strokes);
                     double strokeCacheMs =
                         GpuInkZoomDiagnostics.ElapsedMilliseconds(
                             strokeCacheStarted);
-                    int tileLoadBudget =
-                        Environment.TickCount64 - _lastDcompPreviewTransformTick >= 40
-                            ? DcompTileRefineLoadBudget
+                    int tileLoadBudget = pausedForRefine
+                        ? DcompTileRefineLoadBudget
+                        : activeDragTileReady
+                            ? DcompTileActiveDragLoadBudget
                             : 0;
+                    double tileTimeBudgetMs = pausedForRefine
+                        ? 8.0
+                        : DcompTileActiveDragTimeBudgetMs;
+                    if (tileLoadBudget > 0)
+                        _lastDcompTileLoadTick = now;
                     long inputCount = Math.Max(
                         0,
                         _zoomDiagTransformAttempts
@@ -1785,7 +2084,8 @@ namespace Ink_Canvas.Ink.Gpu
                             tileItems,
                             _dcompTexturePreviewModelMatrix,
                             _sceneVersion,
-                            tileLoadBudget);
+                            tileLoadBudget,
+                            tileTimeBudgetMs);
                     NotifyPresentationStateIfChanged();
                     double previewHostMs =
                         GpuInkZoomDiagnostics.ElapsedMilliseconds(
@@ -1801,6 +2101,11 @@ namespace Ink_Canvas.Ink.Gpu
                     }
                     if (previewRendered)
                     {
+                        if (_engine.LastDirectCompositionPreviewMetrics.PresentSkipped == 0)
+                        {
+                            _lastRenderedDcompPreviewMatrix = _previewMatrix;
+                            _hasLastRenderedDcompPreviewMatrix = true;
+                        }
                         _flushScheduled = false;
                         HudDiagnosticsRuntime.NotifyCanvasActivity();
                         if (_dcompTexturePreviewActive
@@ -1905,7 +2210,8 @@ namespace Ink_Canvas.Ink.Gpu
             if (_selectionPreviewActive
                 || (_visualPreviewActive
                     && (_showingWorldPreview || _showingViewportPreview || _selectionPreviewDisplayed))
-                || (!settleHeldPreview && (_heldWorldPreview || _selectionPreviewHeld
+                || (!settleHeldPreview && (_heldWorldPreview || _heldDcompTexturePreview
+                    || _selectionPreviewHeld
                     || _showingWorldPreview || _showingViewportPreview || _selectionPreviewDisplayed)))
             {
                 _flushScheduled = false;
@@ -1976,8 +2282,7 @@ namespace Ink_Canvas.Ink.Gpu
                         if (_strokeCache.ContainsKey(s))
                             dirtyList.Add(s);
                     }
-                    var rebuiltArr = new GpuStrokeCacheEntry[dirtyList.Count];
-                    Parallel.For(0, dirtyList.Count, i => rebuiltArr[i] = GpuStrokeCacheEntry.Build(dirtyList[i]));
+                    var rebuiltArr = BuildStrokeCacheEntries(dirtyList);
                     for (int i = 0; i < dirtyList.Count; i++)
                     {
                         var stroke = dirtyList[i];
@@ -1988,6 +2293,7 @@ namespace Ink_Canvas.Ink.Gpu
                         else
                         {
                             UnionDirtyDip(_strokeCache[stroke].DipBounds);
+                            ApplyLineEraseDimming(stroke, rebuiltArr[i]);
                             _strokeCache[stroke] = rebuiltArr[i];
                             UnionDirtyDip(rebuiltArr[i].DipBounds);
                         }
@@ -1999,6 +2305,7 @@ namespace Ink_Canvas.Ink.Gpu
                     {
                         if (!_strokeCache.TryGetValue(stroke, out var oldEntry)) continue;
                         var rebuilt = GpuStrokeCacheEntry.Build(stroke);
+                        ApplyLineEraseDimming(stroke, rebuilt);
                         if (_pendingAppendSet.Contains(stroke))
                         {
                             _strokeCache[stroke] = rebuilt;
@@ -2044,6 +2351,8 @@ namespace Ink_Canvas.Ink.Gpu
                 else
                 {
                     _engine.RenderFull(items, new System.Numerics.Vector4((float)_dpiX, (float)_dpiY, 0f, 0f), System.Numerics.Vector4.Zero, _sceneVersion);
+                    _dcompViewportSnapshotBounds = GetCachedSceneBounds();
+                    _dcompViewportSnapshotSceneVersion = _sceneVersion;
                 }
                 didFullRedraw = true;
                 renderedFrame = true;
@@ -2081,23 +2390,33 @@ namespace Ink_Canvas.Ink.Gpu
             }
             else if (_hasDirtyRect)
             {
+                // Any unrendered tail-appended strokes must be included in the dirty region
+                // before clearing _pendingAppend, otherwise they are silently skipped.
+                PromotePendingAppendToDirtyRect();
                 RawRect dirtyPx = DipRectToPixelRect(_dirtyDipRect, pxW, pxH);
                 long dirtyArea = (long)Math.Max(0, dirtyPx.Right - dirtyPx.Left) * Math.Max(0, dirtyPx.Bottom - dirtyPx.Top);
                 long fullArea = (long)pxW * pxH;
                 var items = BuildOrderedItemList(strokes);
                 _hasDirtyRect = false;
                 _dirtyDipRect = Rect.Empty;
-                ClearPendingAppend();
 
                 if (dirtyArea > fullArea * 6 / 10)
                 {
-                    _engine.RenderFull(items, (float)_dpiX, (float)_dpiY);
+                    _engine.RenderFull(
+                        items,
+                        new System.Numerics.Vector4((float)_dpiX, (float)_dpiY, 0f, 0f),
+                        System.Numerics.Vector4.Zero,
+                        _sceneVersion);
+                    _dcompViewportSnapshotBounds = GetCachedSceneBounds();
+                    _dcompViewportSnapshotSceneVersion = _sceneVersion;
                     didFullRedraw = true;
                     renderedFrame = true;
                 }
                 else if (dirtyArea > 0)
                 {
                     _engine.RenderDirtyRect(items, dirtyPx, (float)_dpiX, (float)_dpiY);
+                    _dcompViewportSnapshotBounds = GetCachedSceneBounds();
+                    _dcompViewportSnapshotSceneVersion = _sceneVersion;
                     renderedFrame = true;
                 }
             }
@@ -2112,6 +2431,8 @@ namespace Ink_Canvas.Ink.Gpu
                 }
                 ClearPendingAppend();
                 _engine.RenderIncrementalAppend(appendItems, (float)_dpiX, (float)_dpiY);
+                _dcompViewportSnapshotBounds = GetCachedSceneBounds();
+                _dcompViewportSnapshotSceneVersion = _sceneVersion;
                 renderedFrame = true;
             }
 
@@ -2119,6 +2440,8 @@ namespace Ink_Canvas.Ink.Gpu
             {
                 var recoveryItems = BuildOrderedItemList(strokes);
                 _engine.RenderFull(recoveryItems, new System.Numerics.Vector4((float)_dpiX, (float)_dpiY, 0f, 0f), System.Numerics.Vector4.Zero, _sceneVersion);
+                _dcompViewportSnapshotBounds = GetCachedSceneBounds();
+                _dcompViewportSnapshotSceneVersion = _sceneVersion;
                 didFullRedraw = true;
                 renderedFrame = true;
             }
@@ -2137,6 +2460,7 @@ namespace Ink_Canvas.Ink.Gpu
             if (_dcompSelectionPreviewActive && renderedFrame)
             {
                 _dcompSelectionPreviewActive = false;
+                _dcompSelectionGpuDirectActive = false;
                 _dcompSelectionUploadGeneration = -1;
             }
             if (settlingDiag)
@@ -2258,10 +2582,10 @@ namespace Ink_Canvas.Ink.Gpu
 
             if (missing.Count >= 64)
             {
-                var built = new GpuStrokeCacheEntry[missing.Count];
-                Parallel.For(0, missing.Count, i => built[i] = GpuStrokeCacheEntry.Build(missing[i]));
+                var built = BuildStrokeCacheEntries(missing);
                 for (int i = 0; i < missing.Count; i++)
                 {
+                    ApplyLineEraseDimming(missing[i], built[i]);
                     _strokeCache[missing[i]] = built[i];
                     missing[i].Invalidated += OnStrokeInvalidated;
                 }
@@ -2270,7 +2594,9 @@ namespace Ink_Canvas.Ink.Gpu
             {
                 for (int i = 0; i < missing.Count; i++)
                 {
-                    _strokeCache[missing[i]] = GpuStrokeCacheEntry.Build(missing[i]);
+                    var builtEntry = GpuStrokeCacheEntry.Build(missing[i]);
+                    ApplyLineEraseDimming(missing[i], builtEntry);
+                    _strokeCache[missing[i]] = builtEntry;
                     missing[i].Invalidated += OnStrokeInvalidated;
                 }
             }
@@ -2282,6 +2608,51 @@ namespace Ink_Canvas.Ink.Gpu
                 items.Add((s, _strokeCache[s]));
             }
             return items;
+        }
+
+        /// <summary>
+        /// Builds stroke cache entries in parallel for plain <see cref="Stroke"/> instances
+        /// while keeping custom <see cref="Stroke"/> subclasses (which may hold unfrozen WPF
+        /// DispatcherObjects such as Geometry) on the UI thread.
+        /// </summary>
+        private static GpuStrokeCacheEntry[] BuildStrokeCacheEntries(IReadOnlyList<Stroke> strokes)
+        {
+            int count = strokes.Count;
+            var entries = new GpuStrokeCacheEntry[count];
+            if (count < 64)
+            {
+                for (int i = 0; i < count; i++)
+                    entries[i] = GpuStrokeCacheEntry.Build(strokes[i]);
+                return entries;
+            }
+
+            var parallelIndices = new List<int>(count);
+            for (int i = 0; i < count; i++)
+            {
+                Stroke s = strokes[i];
+                if (s != null && s.GetType() == typeof(Stroke))
+                    parallelIndices.Add(i);
+                else
+                    entries[i] = GpuStrokeCacheEntry.Build(s);
+            }
+
+            if (parallelIndices.Count >= 64)
+            {
+                Parallel.For(0, parallelIndices.Count, idx =>
+                {
+                    int strokeIndex = parallelIndices[idx];
+                    entries[strokeIndex] = GpuStrokeCacheEntry.Build(strokes[strokeIndex]);
+                });
+            }
+            else
+            {
+                for (int idx = 0; idx < parallelIndices.Count; idx++)
+                {
+                    int strokeIndex = parallelIndices[idx];
+                    entries[strokeIndex] = GpuStrokeCacheEntry.Build(strokes[strokeIndex]);
+                }
+            }
+            return entries;
         }
 
         private void RebuildCache()
@@ -2304,14 +2675,11 @@ namespace Ink_Canvas.Ink.Gpu
                 int count = strokes.Count;
                 var arr = new Stroke[count];
                 strokes.CopyTo(arr, 0);
-                var entries = new GpuStrokeCacheEntry[count];
-                if (count >= 64)
-                    Parallel.For(0, count, i => entries[i] = GpuStrokeCacheEntry.Build(arr[i]));
-                else
-                    for (int i = 0; i < count; i++) entries[i] = GpuStrokeCacheEntry.Build(arr[i]);
+                var entries = BuildStrokeCacheEntries(arr);
 
                 for (int i = 0; i < count; i++)
                 {
+                    ApplyLineEraseDimming(arr[i], entries[i]);
                     _strokeCache[arr[i]] = entries[i];
                     arr[i].Invalidated += OnStrokeInvalidated;
                 }
@@ -2340,6 +2708,8 @@ namespace Ink_Canvas.Ink.Gpu
             CancelSelectionPreview(restoreEngineVisual: false);
             ClearSelectionPreviewData();
             CancelVisualPreview(restoreEngineVisual: false);
+            ClearLiveEraserStrokes(presentRestore: false);
+            _lineEraseDimmedStrokes.Clear();
             try { _rendererStrokesProp.SetValue(_renderer, _emptyRendererStrokes); } catch { }
             SubscribeStrokes(e.NewStrokes);
             RebuildCache();
@@ -2410,6 +2780,7 @@ namespace Ink_Canvas.Ink.Gpu
                     var s = e.Removed[i];
                     s.Invalidated -= OnStrokeInvalidated;
                     _dirtyStrokes.Remove(s);
+                    _lineEraseDimmedStrokes.Remove(s);
                     bool wasPending = _pendingAppendSet.Remove(s);
                     if (wasPending)
                         _pendingAppend.Remove(s);
@@ -2421,7 +2792,7 @@ namespace Ink_Canvas.Ink.Gpu
                 }
 
                 if (removedRenderedStroke)
-                    ClearPendingAppend();
+                    PromotePendingAppendToDirtyRect();
 
                 if (_inkCanvas.Strokes.Count == 0)
                 {
@@ -2436,28 +2807,33 @@ namespace Ink_Canvas.Ink.Gpu
                 bool canCheckTailAppend = removedCount == 0 && !_fullRedrawNeeded && !_hasDirtyRect && _dirtyStrokes.Count == 0;
                 int total = _inkCanvas.Strokes.Count;
                 bool isTailAppend = canCheckTailAppend && addedCount <= total;
+                if (isTailAppend)
+                {
+                    for (int i = 0; i < addedCount; i++)
+                    {
+                        if (!ReferenceEquals(_inkCanvas.Strokes[total - addedCount + i], e.Added[i]))
+                        {
+                            isTailAppend = false;
+                            break;
+                        }
+                    }
+                }
 
                 if (addedCount >= 64)
                 {
                     var arr = new Stroke[addedCount];
                     e.Added.CopyTo(arr, 0);
-                    var built = new GpuStrokeCacheEntry[addedCount];
-                    Parallel.For(0, addedCount, i => built[i] = GpuStrokeCacheEntry.Build(arr[i]));
+                    var built = BuildStrokeCacheEntries(arr);
                     for (int i = 0; i < addedCount; i++)
                     {
                         var s = arr[i];
                         var entry = built[i];
                         _strokeCache[s] = entry;
                         s.Invalidated += OnStrokeInvalidated;
-                        if (isTailAppend && !ReferenceEquals(_inkCanvas.Strokes[total - addedCount + i], s))
-                            isTailAppend = false;
-                        if (!isTailAppend)
+                        if (isTailAppend)
+                            AddPendingAppend(s);
+                        else
                             UnionDirtyDip(entry.DipBounds);
-                    }
-                    if (isTailAppend)
-                    {
-                        for (int i = 0; i < arr.Length; i++)
-                            AddPendingAppend(arr[i]);
                     }
                 }
                 else
@@ -2468,8 +2844,6 @@ namespace Ink_Canvas.Ink.Gpu
                         var entry = GpuStrokeCacheEntry.Build(s);
                         _strokeCache[s] = entry;
                         s.Invalidated += OnStrokeInvalidated;
-                        if (isTailAppend && !ReferenceEquals(_inkCanvas.Strokes[total - addedCount + i], s))
-                            isTailAppend = false;
                         if (isTailAppend)
                             AddPendingAppend(s);
                         else
@@ -2478,7 +2852,7 @@ namespace Ink_Canvas.Ink.Gpu
                 }
 
                 if (!isTailAppend)
-                    ClearPendingAppend();
+                    PromotePendingAppendToDirtyRect();
                 else if (addedCount <= 4)
                     syncAppendEligible = true;
             }
@@ -2520,10 +2894,16 @@ namespace Ink_Canvas.Ink.Gpu
                 _sceneVersion++;
                 _sceneBoundsVersion = -1;
                 if (!_pendingAppendSet.Contains(stroke))
-                    ClearPendingAppend();
+                    PromotePendingAppendToDirtyRect();
                 _fullRedrawNeeded = true;
                 _flushScheduled = false;
                 return;
+            }
+            if (_heldDcompTexturePreview)
+            {
+                ClearHeldDcompPreviewState();
+                CancelHeldPreviewSettlement();
+                _fullRedrawNeeded = true;
             }
             InvalidateViewportPreview();
 
@@ -2552,7 +2932,7 @@ namespace Ink_Canvas.Ink.Gpu
             _sceneVersion++;
             _sceneBoundsVersion = -1;
             if (!_pendingAppendSet.Contains(stroke))
-                ClearPendingAppend();
+                PromotePendingAppendToDirtyRect();
             bool heldPreviewVisible = _selectionPreviewHeld
                 || (_heldWorldPreview && (_showingWorldPreview || _showingViewportPreview));
             if (heldPreviewVisible)
@@ -2656,24 +3036,51 @@ namespace Ink_Canvas.Ink.Gpu
             if (!baseBounds.IsEmpty) baseBounds.Inflate(2, 2);
             selectedBounds.Inflate(2, 2);
 
-            _engine.InvalidateSceneCache();
+            bool gpuDirectDcomp = false;
             BitmapSource baseBitmap = null;
-            if (baseItems.Count > 0 && !baseBounds.IsEmpty)
+            BitmapSource selectedBitmap = null;
+            float preferredScale = (float)Math.Max(_dpiX, _dpiY);
+            if (UsingDirectComposition && _worldPreviewOverlaySources.Count == 0)
             {
-                baseBitmap = _engine.RenderScenePreviewToBitmap(
-                    baseItems, baseBounds, SelectionBasePreviewMaxDimension, _sceneVersion,
-                    (float)Math.Max(_dpiX, _dpiY));
-                _engine.InvalidateSceneCache();
-                if (baseBitmap == null) return false;
+                int basePxW = 0, basePxH = 0;
+                if (baseItems.Count > 0 && !baseBounds.IsEmpty)
+                {
+                    double baseScale = Math.Min(preferredScale,
+                        SelectionBasePreviewMaxDimension / Math.Max(baseBounds.Width, baseBounds.Height));
+                    basePxW = Math.Clamp((int)Math.Ceiling(baseBounds.Width * baseScale), 1, SelectionBasePreviewMaxDimension);
+                    basePxH = Math.Clamp((int)Math.Ceiling(baseBounds.Height * baseScale), 1, SelectionBasePreviewMaxDimension);
+                }
+                double selScale = Math.Min(preferredScale,
+                    SelectionPreviewMaxDimension / Math.Max(selectedBounds.Width, selectedBounds.Height));
+                int selPxW = Math.Clamp((int)Math.Ceiling(selectedBounds.Width * selScale), 1, SelectionPreviewMaxDimension);
+                int selPxH = Math.Clamp((int)Math.Ceiling(selectedBounds.Height * selScale), 1, SelectionPreviewMaxDimension);
+
+                gpuDirectDcomp = _engine.BeginDirectCompositionSelectionPreviewFromItems(
+                    baseItems, baseBounds, basePxW, basePxH,
+                    selectedItems, selectedBounds, selPxW, selPxH,
+                    Matrix.Identity, _dpiX, _dpiY);
             }
-            BitmapSource selectedBitmap = _engine.RenderScenePreviewToBitmap(
-                selectedItems, selectedBounds, SelectionPreviewMaxDimension, _sceneVersion,
-                (float)Math.Max(_dpiX, _dpiY));
-            _engine.InvalidateSceneCache();
-            if (selectedBitmap == null)
+
+            if (!gpuDirectDcomp)
             {
-                baseBitmap = null;
-                return false;
+                _engine.InvalidateSceneCache();
+                if (baseItems.Count > 0 && !baseBounds.IsEmpty)
+                {
+                    baseBitmap = _engine.RenderScenePreviewToBitmap(
+                        baseItems, baseBounds, SelectionBasePreviewMaxDimension, _sceneVersion,
+                        preferredScale);
+                    _engine.InvalidateSceneCache();
+                    if (baseBitmap == null) return false;
+                }
+                selectedBitmap = _engine.RenderScenePreviewToBitmap(
+                    selectedItems, selectedBounds, SelectionPreviewMaxDimension, _sceneVersion,
+                    preferredScale);
+                _engine.InvalidateSceneCache();
+                if (selectedBitmap == null)
+                {
+                    baseBitmap = null;
+                    return false;
+                }
             }
 
             _visualPreviewActive = false;
@@ -2691,7 +3098,7 @@ namespace Ink_Canvas.Ink.Gpu
             _worldPreviewOverlayPointCount = 0;
 
             _selectionBaseBitmap = baseBitmap;
-            _selectionBaseBounds = baseBitmap == null ? Rect.Empty : baseBounds;
+            _selectionBaseBounds = (baseBitmap == null && !gpuDirectDcomp) ? Rect.Empty : baseBounds;
             _selectionPreviewBitmap = selectedBitmap;
             _selectionPreviewBounds = selectedBounds;
             _selectionPreviewSources.Clear();
@@ -2707,7 +3114,9 @@ namespace Ink_Canvas.Ink.Gpu
             _gpuVisual.Transform = null;
             _fullRedrawNeeded = true;
             _selectionSurfaceGeneration++;
-            _dcompSelectionUploadGeneration = -1;
+            _dcompSelectionGpuDirectActive = gpuDirectDcomp;
+            _dcompSelectionPreviewActive = gpuDirectDcomp;
+            _dcompSelectionUploadGeneration = gpuDirectDcomp ? _selectionSurfaceGeneration : -1;
             return true;
         }
 
@@ -2718,11 +3127,7 @@ namespace Ink_Canvas.Ink.Gpu
                 var dirty = new List<Stroke>(_dirtyStrokes.Count);
                 foreach (var stroke in _dirtyStrokes)
                     if (_strokeCache.ContainsKey(stroke)) dirty.Add(stroke);
-                var rebuilt = new GpuStrokeCacheEntry[dirty.Count];
-                if (dirty.Count >= 64)
-                    Parallel.For(0, dirty.Count, i => rebuilt[i] = GpuStrokeCacheEntry.Build(dirty[i]));
-                else
-                    for (int i = 0; i < dirty.Count; i++) rebuilt[i] = GpuStrokeCacheEntry.Build(dirty[i]);
+                var rebuilt = BuildStrokeCacheEntries(dirty);
                 for (int i = 0; i < dirty.Count; i++) _strokeCache[dirty[i]] = rebuilt[i];
                 _dirtyStrokes.Clear();
             }
@@ -2739,7 +3144,7 @@ namespace Ink_Canvas.Ink.Gpu
 
         private void DrawSelectionPreview()
         {
-            if (_selectionBaseBitmap == null && _selectionPreviewBitmap == null) return;
+            if (_selectionBaseBitmap == null && _selectionPreviewBitmap == null && !_dcompSelectionGpuDirectActive) return;
             long started = GpuInkZoomDiagnostics.StartTiming();
             bool dcompDrawn = UsingDirectComposition
                 && _worldPreviewOverlaySources.Count == 0
@@ -2793,7 +3198,7 @@ namespace Ink_Canvas.Ink.Gpu
 
         private bool TryDrawDirectCompositionSelectionPreview()
         {
-            if (!UsingDirectComposition || _selectionPreviewBitmap == null)
+            if (!UsingDirectComposition || (_selectionPreviewBitmap == null && !_dcompSelectionGpuDirectActive))
                 return false;
 
             bool needsUpload = !_dcompSelectionPreviewActive
@@ -2801,6 +3206,8 @@ namespace Ink_Canvas.Ink.Gpu
             bool ok;
             if (needsUpload)
             {
+                if (_selectionPreviewBitmap == null)
+                    return false;
                 ok = _engine.BeginDirectCompositionSelectionPreview(
                     _selectionBaseBitmap,
                     _selectionBaseBounds,
@@ -3189,9 +3596,9 @@ namespace Ink_Canvas.Ink.Gpu
             Matrix combined = Matrix.Multiply(_heldDcompPreviewBaseMatrix, dipTransform);
             if (!IsFiniteMatrix(combined))
                 return false;
+            bool snapshotCoversWholeScene = CanViewportTextureCoverWholeScene(_dcompViewportSnapshotBounds);
             if (!_heldDcompPreviewUsesWorld
-                && !IsTranslationOnlyMatrix(combined)
-                && !CanViewportTextureCoverWholeScene(GetCachedSceneBounds())
+                && !snapshotCoversWholeScene
                 && !ViewportTextureCoversTransform(combined))
                 return false;
 
@@ -3322,8 +3729,11 @@ namespace Ink_Canvas.Ink.Gpu
             double bottom = Math.Max(Math.Max(p0.Y, p1.Y), Math.Max(p2.Y, p3.Y));
             // Small rotations around an arbitrary two-finger pivot move the far screen
             // corners a few DIPs outside the previous viewport raster. Keep resampling that
-            // bitmap instead of paying for a whole-scene preview build on frame one.
-            double tolerance = Math.Clamp(Math.Min(width, height) * 0.012, 0.75, 12.0);
+            // bitmap instead of paying for a whole-scene preview build on frame one, while
+            // pure translation keeps a tight tolerance so panning loads off-screen ink promptly.
+            double tolerance = IsTranslationOnlyMatrix(dipTransform)
+                ? 0.5
+                : Math.Clamp(Math.Min(width, height) * 0.012, 0.75, 12.0);
             return left >= -tolerance
                 && top >= -tolerance
                 && right <= width + tolerance
@@ -3429,6 +3839,21 @@ namespace Ink_Canvas.Ink.Gpu
             _pendingAppendSet.Clear();
         }
 
+        private void PromotePendingAppendToDirtyRect()
+        {
+            if (_pendingAppend.Count == 0)
+                return;
+            for (int i = 0; i < _pendingAppend.Count; i++)
+            {
+                if (_strokeCache.TryGetValue(_pendingAppend[i], out var entry)
+                    && entry != null && !entry.DipBounds.IsEmpty)
+                {
+                    UnionDirtyDip(entry.DipBounds);
+                }
+            }
+            ClearPendingAppend();
+        }
+
         private void OnInkCanvasSizeChanged(object sender, SizeChangedEventArgs e)
         {
             if (_disposed) return;
@@ -3479,6 +3904,11 @@ namespace Ink_Canvas.Ink.Gpu
             {
                 CancelHeldPreviewSettlement();
                 ClearHeldDcompPreviewState();
+                CancelSelectionPreview(restoreEngineVisual: false);
+                ClearSelectionPreviewData();
+                CancelVisualPreview(restoreEngineVisual: false);
+                InvalidateWorldPreview();
+                InvalidateViewportPreview();
                 _surfaceResizeNeeded = true;
                 _fullRedrawNeeded = true;
                 ScheduleFlush();
@@ -3524,11 +3954,23 @@ namespace Ink_Canvas.Ink.Gpu
                 int y = (int)Math.Round(topLeft.Y);
                 int width = Math.Max(1, (int)Math.Round(topRight.X - topLeft.X));
                 int height = Math.Max(1, (int)Math.Round(bottomLeft.Y - topLeft.Y));
-                _engine.UpdateDirectCompositionBounds(x, y, width, height);
+                int clientOffsetX = 0;
+                int clientOffsetY = 0;
+                if (_hostWindow != null)
+                {
+                    Point windowOrigin = _hostWindow.PointToScreen(new Point(0, 0));
+                    clientOffsetX = (int)Math.Round(topLeft.X - windowOrigin.X);
+                    clientOffsetY = (int)Math.Round(topLeft.Y - windowOrigin.Y);
+                }
+                _engine.UpdateDirectCompositionBounds(x, y, width, height, clientOffsetX, clientOffsetY);
                 var exclusions = _dcompExclusionProvider?.Invoke();
                 if (exclusions == null || exclusions.Count == 0)
                 {
-                    _engine.UpdateDirectCompositionExclusions(Array.Empty<RawRect>());
+                    if (_dcompHadExclusions)
+                    {
+                        _engine.UpdateDirectCompositionExclusions(Array.Empty<RawRect>());
+                        _dcompHadExclusions = false;
+                    }
                 }
                 else
                 {
@@ -3543,6 +3985,7 @@ namespace Ink_Canvas.Ink.Gpu
                             rect.Y + rect.Height);
                     }
                     _engine.UpdateDirectCompositionExclusions(rects);
+                    _dcompHadExclusions = true;
                 }
                 _engine.SetDirectCompositionVisible(!_dcompSuppressedForWpfPreview);
                 NotifyPresentationStateIfChanged();
@@ -3600,13 +4043,21 @@ namespace Ink_Canvas.Ink.Gpu
             }
         }
 
+        private static int ClampDoubleToInt(double value, int min, int max)
+        {
+            if (double.IsNaN(value)) return min;
+            if (value <= min) return min;
+            if (value >= max) return max;
+            return (int)value;
+        }
+
         private RawRect DipRectToPixelRect(Rect dip, int maxW, int maxH)
         {
             if (dip.IsEmpty) return default;
-            int left = Math.Clamp((int)Math.Floor(dip.Left * _dpiX) - 4, 0, maxW);
-            int top = Math.Clamp((int)Math.Floor(dip.Top * _dpiY) - 4, 0, maxH);
-            int right = Math.Clamp((int)Math.Ceiling(dip.Right * _dpiX) + 4, 0, maxW);
-            int bottom = Math.Clamp((int)Math.Ceiling(dip.Bottom * _dpiY) + 4, 0, maxH);
+            int left = ClampDoubleToInt(Math.Floor(dip.Left * _dpiX) - 4.0, 0, maxW);
+            int top = ClampDoubleToInt(Math.Floor(dip.Top * _dpiY) - 4.0, 0, maxH);
+            int right = ClampDoubleToInt(Math.Ceiling(dip.Right * _dpiX) + 4.0, 0, maxW);
+            int bottom = ClampDoubleToInt(Math.Ceiling(dip.Bottom * _dpiY) + 4.0, 0, maxH);
             return new RawRect(left, top, right, bottom);
         }
 
@@ -3627,10 +4078,10 @@ namespace Ink_Canvas.Ink.Gpu
             double maxX = Math.Max(Math.Max(p0.X, p1.X), Math.Max(p2.X, p3.X));
             double minY = Math.Min(Math.Min(p0.Y, p1.Y), Math.Min(p2.Y, p3.Y));
             double maxY = Math.Max(Math.Max(p0.Y, p1.Y), Math.Max(p2.Y, p3.Y));
-            int left = Math.Clamp((int)Math.Floor(minX * _dpiX) - 6, 0, maxW);
-            int top = Math.Clamp((int)Math.Floor(minY * _dpiY) - 6, 0, maxH);
-            int right = Math.Clamp((int)Math.Ceiling(maxX * _dpiX) + 6, 0, maxW);
-            int bottom = Math.Clamp((int)Math.Ceiling(maxY * _dpiY) + 6, 0, maxH);
+            int left = ClampDoubleToInt(Math.Floor(minX * _dpiX) - 6.0, 0, maxW);
+            int top = ClampDoubleToInt(Math.Floor(minY * _dpiY) - 6.0, 0, maxH);
+            int right = ClampDoubleToInt(Math.Ceiling(maxX * _dpiX) + 6.0, 0, maxW);
+            int bottom = ClampDoubleToInt(Math.Ceiling(maxY * _dpiY) + 6.0, 0, maxH);
             if (right <= left || bottom <= top)
                 return default;
             return new RawRect(left, top, right, bottom);
@@ -3736,20 +4187,25 @@ namespace Ink_Canvas.Ink.Gpu
             if (_heldDcompTexturePreview && !_heldDcompPreviewNeedsSettlement
                 && !_heldWorldPreview && !_selectionPreviewHeld)
                 return;
+            TimeSpan delay = GetAdaptiveHeldPreviewSettleDelay();
             if (_heldPreviewSettleTimer == null)
             {
                 _heldPreviewSettleTimer = new DispatcherTimer(
                     DispatcherPriority.Background, _inkCanvas.Dispatcher)
                 {
-                    Interval = HeldPreviewSettleDelay
+                    Interval = delay
                 };
                 _heldPreviewSettleTimer.Tick += OnHeldPreviewSettleTimerTick;
+            }
+            else
+            {
+                _heldPreviewSettleTimer.Interval = delay;
             }
             _heldPreviewSettleTimer.Stop();
             _heldPreviewSettleTimer.Start();
             GpuInkZoomDiagnostics.TraceThrottled("host-held-schedule",
                 "host-held-schedule",
-                $"delayMs={HeldPreviewSettleDelay.TotalMilliseconds:F0} " +
+                $"delayMs={delay.TotalMilliseconds:F0} " +
                 DescribeZoomPreviewState(),
                 80);
         }
@@ -3800,7 +4256,10 @@ namespace Ink_Canvas.Ink.Gpu
             if (_disposed)
                 return;
             _dcompTexturePreviewModelMatrix = modelTransform;
-            _lastDcompPreviewTransformTick = Environment.TickCount64;
+            long now = Environment.TickCount64;
+            _lastDcompPreviewTransformTick = now;
+            _lastDcompTileLoadTick = now;
+            _hasLastRenderedDcompPreviewMatrix = false;
         }
 
         private void UpdateDirectCompositionPreviewRefineTransform(Matrix modelTransform)
@@ -3815,6 +4274,8 @@ namespace Ink_Canvas.Ink.Gpu
         {
             _dcompTexturePreviewModelMatrix = Matrix.Identity;
             _lastDcompPreviewTransformTick = 0;
+            _lastDcompTileLoadTick = 0;
+            _hasLastRenderedDcompPreviewMatrix = false;
         }
 
         private void OnIdleReleaseTimerTick(object sender, EventArgs e)
@@ -3859,9 +4320,9 @@ namespace Ink_Canvas.Ink.Gpu
         private void QueuePreviewRender(bool immediateIfIdle)
         {
             _previewRenderPending = true;
-            if (_disposed || _batchDepth > 0) return;
+            if (_disposed) return;
 
-            if (immediateIfIdle)
+            if (_batchDepth == 0 && immediateIfIdle)
                 ScheduleFlush();
             HookPreviewRendering();
         }
@@ -3870,8 +4331,6 @@ namespace Ink_Canvas.Ink.Gpu
         {
             if (_disposed) return;
             _dcompSelectionFramePending = true;
-            if (_batchDepth > 0)
-                return;
             HookPreviewRendering();
         }
 
@@ -3895,7 +4354,7 @@ namespace Ink_Canvas.Ink.Gpu
             bool selectionActive = _dcompSelectionFramePending
                 && UsingDirectComposition
                 && _dcompSelectionPreviewActive
-                && _selectionPreviewBitmap != null;
+                && (_selectionPreviewBitmap != null || _dcompSelectionGpuDirectActive);
             bool boardActive = _previewRenderPending && _hasPreviewTransform;
             if (!selectionActive && !boardActive)
             {
@@ -4024,6 +4483,7 @@ namespace Ink_Canvas.Ink.Gpu
             {
                 if (_inkPresenter != null)
                 {
+                    _inkPresenter.ClipToBounds = _savedInkPresenterClipToBounds;
                     _inkPresenter.Opacity = 1;
                     _inkPresenter.InvalidateVisual();
                 }
@@ -4032,6 +4492,11 @@ namespace Ink_Canvas.Ink.Gpu
             catch { }
 
             _engine?.Dispose();
+            if (_lastPresentationAvailable)
+            {
+                _lastPresentationAvailable = false;
+                try { PresentationStateChanged?.Invoke(); } catch { }
+            }
         }
     }
 }

@@ -82,6 +82,16 @@ namespace Ink_Canvas
         internal GeometryButton BoardImageDrawRectangle => BoardShapeDrawPopupContent?.DrawRectangleBtn;
         internal GeometryButton BoardImageDrawCylinder => BoardShapeDrawPopupContent?.DrawCylinderBtn;
         internal GeometryButton BoardImageDrawCone => BoardShapeDrawPopupContent?.DrawConeBtn;
+        internal GeometryButton BoardImageDrawCoordinate1 => BoardShapeDrawPopupContent?.DrawCoordinate1Btn;
+        internal GeometryButton BoardImageDrawCoordinate2 => BoardShapeDrawPopupContent?.DrawCoordinate2Btn;
+        internal GeometryButton BoardImageDrawCoordinate3 => BoardShapeDrawPopupContent?.DrawCoordinate3Btn;
+        internal GeometryButton BoardImageDrawCoordinate4 => BoardShapeDrawPopupContent?.DrawCoordinate4Btn;
+        internal GeometryButton BoardImageDrawCoordinate5 => BoardShapeDrawPopupContent?.DrawCoordinate5Btn;
+        internal GeometryButton BoardImageDrawHyperbola => BoardShapeDrawPopupContent?.DrawHyperbolaBtn;
+        internal GeometryButton BoardImageDrawHyperbolaWithFocalPoint => BoardShapeDrawPopupContent?.DrawHyperbolaWithFocalPointBtn;
+        internal GeometryButton BoardImageDrawParabola1 => BoardShapeDrawPopupContent?.DrawParabola1Btn;
+        internal GeometryButton BoardImageDrawParabolaWithFocalPoint => BoardShapeDrawPopupContent?.DrawParabolaWithFocalPointBtn;
+        internal GeometryButton BoardImageDrawParabola2 => BoardShapeDrawPopupContent?.DrawParabola2Btn;
 
         internal void AttachCursorIconView(ToolbarImageButton btn) => Cursor_Icon = btn;
         internal void AttachPenIconView(ToolbarImageButton btn)
@@ -137,7 +147,25 @@ namespace Ink_Canvas
             if (EraserSizePanel != null)
                 EraserSizePanel.PlacementTarget = btn;
         }
-        internal void AttachEraserByStrokesIcon(ToolbarImageButton btn) => EraserByStrokes_Icon = btn;
+        internal void AttachEraserByStrokesIcon(ToolbarImageButton btn)
+        {
+            EraserByStrokes_Icon = btn;
+            if (EraserSizePanel != null
+                && (Eraser_Icon == null || ToolGroupViewProperties.GetTemporaryWhenActive(Eraser_Icon)))
+            {
+                EraserSizePanel.PlacementTarget = btn;
+            }
+        }
+        internal ToolbarImageButton GetEraserToolbarButton(int variant)
+        {
+            if (Eraser_Icon != null && ToolGroupViewProperties.GetIntegratedEraser(Eraser_Icon))
+                return Eraser_Icon;
+            if (variant == 1 && EraserByStrokes_Icon != null)
+                return EraserByStrokes_Icon;
+            if (variant == 0 && Eraser_Icon != null)
+                return Eraser_Icon;
+            return Eraser_Icon ?? EraserByStrokes_Icon;
+        }
         internal void AttachSymbolIconSelect(ToolbarImageButton btn)
         {
             SymbolIconSelect = btn;
@@ -808,6 +836,8 @@ namespace Ink_Canvas
 
         internal bool IsAnnotating => _currentToolMode != "cursor";
         internal bool HasCanvasInk => inkCanvas?.Strokes?.Count > 0;
+        internal string CurrentToolModeForToolbar => _currentToolMode;
+        internal int CurrentPenTypeForToolbar => penType;
 
         /// <summary>
         /// 模式切换（进出白板/展台）期间临时关闭工具栏组件的显隐动画。
@@ -849,7 +879,9 @@ namespace Ink_Canvas
                 IsAnnotating,
                 isPPT,
                 FloatingBarHeadAtEnd,
-                HasCanvasInk);
+                HasCanvasInk,
+                _currentToolMode,
+                penType);
             RefreshBoardToolbarRuleVisibility();
             RefreshFloatingBarHighlightPosition();
         }

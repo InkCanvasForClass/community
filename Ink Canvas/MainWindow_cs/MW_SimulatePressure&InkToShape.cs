@@ -290,7 +290,8 @@ namespace Ink_Canvas
                 var startPoint = e.Stroke.StylusPoints.Count > 0 ? e.Stroke.StylusPoints[0].ToPoint() : new Point();
                 var endPoint = e.Stroke.StylusPoints.Count > 0 ? e.Stroke.StylusPoints[e.Stroke.StylusPoints.Count - 1].ToPoint() : new Point();
 
-                if (inkCanvas.EditingMode != InkCanvasEditingMode.Ink)
+                if (!ShouldKeepWpfEditingModeNoneForManualInk()
+                    && inkCanvas.EditingMode != InkCanvasEditingMode.Ink)
                 {
                     inkCanvas.EditingMode = InkCanvasEditingMode.Ink;
                 }
@@ -317,25 +318,23 @@ namespace Ink_Canvas
                     LogHelper.WriteLogToFile("StrokeCollected: 墨迹渐隐管理器为空，无法添加墨迹", LogHelper.LogType.Error);
                 }
 
-                Dispatcher.BeginInvoke(new Action(() =>
+                if (inkCanvas.Strokes.Contains(e.Stroke))
                 {
+                    var prevCommitType = _currentCommitType;
+                    _currentCommitType = CommitReason.CodeInput;
                     try
                     {
-                        if (inkCanvas.EditingMode != InkCanvasEditingMode.Ink)
-                        {
-                            inkCanvas.EditingMode = InkCanvasEditingMode.Ink;
-                        }
-
-                        if (inkCanvas.Strokes.Contains(e.Stroke))
-                        {
-                            inkCanvas.Strokes.Remove(e.Stroke);
-                        }
+                        inkCanvas.Strokes.Remove(e.Stroke);
                     }
                     catch (Exception ex)
                     {
-                        LogHelper.WriteLogToFile($"延迟移除墨迹时出错: {ex}", LogHelper.LogType.Error);
+                        LogHelper.WriteLogToFile($"立即移除渐隐墨迹时出错: {ex}", LogHelper.LogType.Error);
                     }
-                }), DispatcherPriority.Background);
+                    finally
+                    {
+                        _currentCommitType = prevCommitType;
+                    }
+                }
 
                 return;
             }
@@ -352,17 +351,18 @@ namespace Ink_Canvas
                     || e.Stroke?.DrawingAttributes?.IsHighlighter == true
                     || e.Stroke?.DrawingAttributes?.StylusTip == StylusTip.Rectangle;
 
-                if (Settings.Canvas.DisablePressure || isPauseStraightened)
+                if (Settings.Canvas.DisablePressure || isPauseStraightened || isHighlighterStroke)
                 {
-                    var uniformPoints = new StylusPointCollection();
+                    var uniformPoints = new StylusPointCollection(e.Stroke.StylusPoints.Count);
                     foreach (StylusPoint point in e.Stroke.StylusPoints)
                     {
                         uniformPoints.Add(new StylusPoint(point.X, point.Y, 0.5f));
                     }
                     e.Stroke.StylusPoints = uniformPoints;
+                    if (e.Stroke.DrawingAttributes != null)
+                        e.Stroke.DrawingAttributes.IgnorePressure = true;
                 }
-                else if (!isHighlighterStroke
-                    && e.Stroke?.StylusPoints != null
+                else if (e.Stroke?.StylusPoints != null
                     && e.Stroke.StylusPoints.Count >= 2
                     && !e.Stroke.ContainsPropertyData(RealtimeVelocityBrushTipAppliedGuid))
                 {
@@ -375,6 +375,10 @@ namespace Ink_Canvas
                         }
                         else
                         {
+                            var flat = new StylusPointCollection(e.Stroke.StylusPoints.Count);
+                            foreach (StylusPoint pt in e.Stroke.StylusPoints)
+                                flat.Add(new StylusPoint(pt.X, pt.Y, 0.5f));
+                            e.Stroke.StylusPoints = flat;
                             e.Stroke.DrawingAttributes.IgnorePressure = true;
                         }
                     }

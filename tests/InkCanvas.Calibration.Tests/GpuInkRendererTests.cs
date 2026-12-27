@@ -29,31 +29,47 @@ namespace InkCanvas.Calibration.Tests
 
         public static void RunAll()
         {
-            // 像素级用例只验证着色器与调度逻辑，WARP 是符合规范的实现，
-            // 所以测试允许在没有硬件 D3D11 设备的机器上用软件光栅化跑完。
-            GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
-            // 第一轮按显卡能力建设备：Feature Level 11_0+ 用 SM 5.0 着色器。
-            RunEngineTests();
-            // 第二轮只请求 Feature Level 10_0：着色器改走 SM 4.0 StructuredBuffer 变体；
-            // 第三轮强制启用 Typed Buffer（Buffer<float4>/Buffer<uint4>）回退路径，
-            // 覆盖不支持 SM 4.x 结构化缓冲区的真实 Win7 FL10.0 老显卡。
-            GpuInkD3D11Engine.FeatureLevelsOverride = new[] { Vortice.Direct3D.FeatureLevel.Level_10_0 };
+            var previousShutdown = Application.Current?.ShutdownMode;
+            if (Application.Current != null)
+                Application.Current.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             try
             {
+                // 像素级用例只验证着色器与调度逻辑，WARP 是符合规范的实现，
+                // 所以测试允许在没有硬件 D3D11 设备的机器上用软件光栅化跑完。
+                GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+                // 第一轮按显卡能力建设备：Feature Level 11_0+ 用 SM 5.0 着色器。
                 RunEngineTests();
-                GpuInkD3D11Engine.ForceTypedBuffers = true;
-                RunEngineTests();
+                // 第二轮只请求 Feature Level 10_0：着色器改走 SM 4.0 StructuredBuffer 变体；
+                // 第三轮强制启用 Typed Buffer（Buffer<float4>/Buffer<uint4>）回退路径，
+                // 覆盖不支持 SM 4.x 结构化缓冲区的真实 Win7 FL10.0 老显卡。
+                GpuInkD3D11Engine.FeatureLevelsOverride = new[] { Vortice.Direct3D.FeatureLevel.Level_10_0 };
+                try
+                {
+                    RunEngineTests();
+                    GpuInkD3D11Engine.ForceTypedBuffers = true;
+                    RunEngineTests();
+                }
+                finally
+                {
+                    GpuInkD3D11Engine.ForceTypedBuffers = false;
+                    GpuInkD3D11Engine.FeatureLevelsOverride = null;
+                }
+                TestPresentationPolicy();
+                TestParallelBuildWithUnfrozenFilledGlyphStroke();
+                TestPendingAppendNotDroppedOnUnrelatedRemovalOrInvalidation();
+                TestDestinationOutEraseAndLineEraseDimming();
+                TestZoomedInPanLoadsOffscreenInkWithoutZoomOut();
+                TestTileBoundaryHasNoSeamAlphaDrop();
+                TestDirectCompositionHostPresent();
+                TestD3D11MultiMouseCursorOverlay();
+                TestWin32LayeredMultiMouseCursorOverlay();
+                TestRealUInkBenchmark();
             }
             finally
             {
-                GpuInkD3D11Engine.ForceTypedBuffers = false;
-                GpuInkD3D11Engine.FeatureLevelsOverride = null;
+                if (Application.Current != null && previousShutdown.HasValue)
+                    Application.Current.ShutdownMode = previousShutdown.Value;
             }
-            TestPresentationPolicy();
-            TestDirectCompositionHostPresent();
-            TestD3D11MultiMouseCursorOverlay();
-            TestWin32LayeredMultiMouseCursorOverlay();
-            TestRealUInkBenchmark();
         }
 
         public static void RunPresentationBenchmark()
@@ -1302,10 +1318,14 @@ namespace InkCanvas.Calibration.Tests
                 host.FlushNow();
                 PumpDispatcher(TimeSpan.FromMilliseconds(40));
                 Check(Field<bool>(host, "_dcompTexturePreviewActive")
-                      && !Field<bool>(host, "_dcompTexturePreviewUsesWorld"),
+                      && !Field<bool>(host, "_dcompTexturePreviewUsesWorld")
+                      && host.Engine.DirectCompositionCoveredTileSkipCount > 0
+                      && host.Engine.DirectCompositionResidentTileCount == 0,
                     "Dense zoom-in replaced the full-resolution viewport raster with a low-resolution world texture " +
-                    $"or dropped DComp: active={Field<bool>(host, "_dcompTexturePreviewActive")} " +
+                    $"or loaded unnecessary tiles: active={Field<bool>(host, "_dcompTexturePreviewActive")} " +
                     $"world={Field<bool>(host, "_dcompTexturePreviewUsesWorld")} " +
+                    $"coveredSkips={host.Engine.DirectCompositionCoveredTileSkipCount} " +
+                    $"residents={host.Engine.DirectCompositionResidentTileCount} " +
                     $"dcomp={host.UsingDirectComposition} " +
                     $"reason={host.Engine.LastDirectCompositionFailure}");
 
@@ -1327,12 +1347,23 @@ namespace InkCanvas.Calibration.Tests
                     $"dcomp={host.UsingDirectComposition} " +
                     $"presentSkipped={host.Engine.LastDirectCompositionPreviewMetrics.PresentSkipped} " +
                     $"reason={host.Engine.LastDirectCompositionFailure}");
+                bool viewportLargerThanHalfScaleTile =
+                    host.Engine.PixelWidth >= host.Engine.DirectCompositionTilePixelSize * 2
+                    && host.Engine.PixelHeight >= host.Engine.DirectCompositionTilePixelSize * 2;
                 Check(host.Engine.SceneCacheBuildCount == buildsBeforeWorld
                       && host.Engine.PreviewSceneSegmentCount == 0
                       && host.Engine.DirectCompositionWorldPreviewBuildCount == worldBuildsBefore
-                      && host.Engine.DirectCompositionCoveredTileSkipCount > 0
+                      && (!viewportLargerThanHalfScaleTile
+                          || host.Engine.DirectCompositionCoveredTileSkipCount > 0)
                       && host.Engine.DirectCompositionResidentTileCount > 0,
-                    "Dense DComp zoom-out did not stay on cached LOD0 plus exterior tiles");
+                    "Dense DComp zoom-out did not stay on cached LOD0 plus exterior tiles: " +
+                    $"builds={host.Engine.SceneCacheBuildCount}/{buildsBeforeWorld} " +
+                    $"previewSegs={host.Engine.PreviewSceneSegmentCount} " +
+                    $"worldBuilds={host.Engine.DirectCompositionWorldPreviewBuildCount}/{worldBuildsBefore} " +
+                    $"coveredSkips={host.Engine.DirectCompositionCoveredTileSkipCount} " +
+                    $"residents={host.Engine.DirectCompositionResidentTileCount} " +
+                    $"pending={host.Engine.DirectCompositionPendingTileCount} " +
+                    $"size={host.Engine.PixelWidth}x{host.Engine.PixelHeight}");
                 byte[] viewportBitmapAfterWorld = host.ReadBackPixels();
                 Check(viewportBitmapBeforeWorld != null
                       && viewportBitmapAfterWorld != null
@@ -1403,14 +1434,24 @@ namespace InkCanvas.Calibration.Tests
                 selectionDelta.RotateAt(15, 240, 160);
                 selectionDelta.ScaleAt(1.08, 1.08, 240, 160);
                 selectionDelta.Translate(24, -12);
-                host.UpdateSelectionPreview(selectionDelta);
+                // Exercise the exact BeginBatchUpdate/EndBatchUpdate wrapping used by
+                // MoveCompositeSelection / ResizeCompositeSelectionByCorner / RotateCompositeSelection.
+                host.BeginBatchUpdate();
+                try
+                {
+                    host.UpdateSelectionPreview(selectionDelta);
+                }
+                finally
+                {
+                    host.EndBatchUpdate(flushImmediately: true);
+                }
                 PumpDispatcher(TimeSpan.FromMilliseconds(80));
                 Check(Field<bool>(host, "_dcompSelectionPreviewActive")
                       && host.Engine.DirectCompositionPresentCount > presentsBeforeSelectionMove
                       && host.Engine.DirectCompositionVisualTransform == System.Numerics.Matrix3x2.Identity
                       && host.Engine.DirectCompositionSelectionPreviewActive
                       && host.VisualTransform == null,
-                    "DComp selection move/scale/rotate must resample on the app GPU without a DWM transform");
+                    "DComp selection move/scale/rotate inside a batch must render live frames on the app GPU without stalling until pointer up");
                 Point movedSelection = new Point(180 + 36, 120 - 18);
                 movedSelection = selectionDelta.Transform(movedSelection);
                 if (verifyDesktopCompositing)
@@ -1988,6 +2029,564 @@ namespace InkCanvas.Calibration.Tests
                 "ClearCursors must destroy all layered cursor sprites");
 
             Console.WriteLine("  [PASS] TestWin32LayeredMultiMouseCursorOverlay");
+        }
+
+        private static void TestParallelBuildWithUnfrozenFilledGlyphStroke()
+        {
+            var inkCanvas = new System.Windows.Controls.InkCanvas
+            {
+                Width = 400,
+                Height = 240,
+                Background = Brushes.Transparent
+            };
+            var window = new Window
+            {
+                Width = 400,
+                Height = 240,
+                WindowStyle = WindowStyle.None,
+                ShowInTaskbar = false,
+                ShowActivated = false,
+                Left = -10000,
+                Top = -10000,
+                Content = inkCanvas
+            };
+            GpuInkCanvasHost host = null;
+            try
+            {
+                window.Show();
+                inkCanvas.UpdateLayout();
+                PumpDispatcher(TimeSpan.FromMilliseconds(30));
+
+                // Mix >= 64 strokes (crossing the Parallel.For threshold) with custom
+                // FilledGlyphStroke subclasses created from unfrozen StreamGeometry.
+                var batch = new StrokeCollection();
+                for (int i = 0; i < 72; i++)
+                {
+                    if (i % 12 == 0)
+                    {
+                        var sg = new StreamGeometry { FillRule = FillRule.Nonzero };
+                        using (var ctx = sg.Open())
+                        {
+                            double x = 40 + (i / 12) * 45;
+                            ctx.BeginFigure(new Point(x, 60), true, true);
+                            ctx.LineTo(new Point(x + 28, 60), true, false);
+                            ctx.LineTo(new Point(x + 28, 88), true, false);
+                            ctx.LineTo(new Point(x, 88), true, false);
+                        }
+                        // Intentionally leave sg unfrozen before passing to FromPolygon.
+                        var glyph = FilledGlyphStroke.FromPolygon(
+                            sg,
+                            new DrawingAttributes { Color = Colors.Red, Width = 6, Height = 6, IgnorePressure = true });
+                        Check(glyph != null && glyph.GlyphGeometry != null && glyph.GlyphGeometry.IsFrozen,
+                            "FilledGlyphStroke must freeze its Geometry on construction for thread-safe GPU fallback");
+                        batch.Add(glyph);
+                    }
+                    else
+                    {
+                        batch.Add(new Stroke(
+                            new StylusPointCollection
+                            {
+                                new StylusPoint(20, 140 + (i % 8) * 6, 0.5f),
+                                new StylusPoint(360, 140 + (i % 8) * 6, 0.5f)
+                            },
+                            new DrawingAttributes { Color = Colors.Blue, Width = 4, Height = 4, IgnorePressure = true }));
+                    }
+                }
+                inkCanvas.Strokes.Add(batch);
+
+                host = GpuInkCanvasHost.TryAttach(inkCanvas);
+                Check(host != null && host.IsActive, "Parallel glyph test failed to attach GpuInkCanvasHost");
+                host.FlushNow();
+
+                byte[] pixels = host.ReadBackPixels();
+                Check(pixels != null, "Parallel glyph test failed to read back pixels");
+                int w = host.Engine.PixelWidth;
+                double dpiX = w / 400.0;
+                double dpiY = host.Engine.PixelHeight / 240.0;
+                var glyphPx = SamplePixel(pixels, w, (int)Math.Round(54 * dpiX), (int)Math.Round(74 * dpiY));
+                var strokePx = SamplePixel(pixels, w, (int)Math.Round(180 * dpiX), (int)Math.Round(140 * dpiY));
+                Check(glyphPx.A >= 200 && glyphPx.R >= 180,
+                    $"FilledGlyphStroke did not render after parallel cache build: BGRA=({glyphPx.B},{glyphPx.G},{glyphPx.R},{glyphPx.A})");
+                Check(strokePx.A >= 200 && strokePx.B >= 180,
+                    $"Plain stroke did not render after parallel cache build: BGRA=({strokePx.B},{strokePx.G},{strokePx.R},{strokePx.A})");
+
+                Console.WriteLine("  [PASS] TestParallelBuildWithUnfrozenFilledGlyphStroke");
+            }
+            finally
+            {
+                host?.Dispose();
+                try { window.Close(); } catch { }
+            }
+        }
+
+        private static void TestPendingAppendNotDroppedOnUnrelatedRemovalOrInvalidation()
+        {
+            var inkCanvas = new System.Windows.Controls.InkCanvas
+            {
+                Width = 400,
+                Height = 200,
+                Background = Brushes.Transparent
+            };
+            var window = new Window
+            {
+                Width = 400,
+                Height = 200,
+                WindowStyle = WindowStyle.None,
+                ShowInTaskbar = false,
+                ShowActivated = false,
+                Left = -10000,
+                Top = -10000,
+                Content = inkCanvas
+            };
+            GpuInkCanvasHost host = null;
+            try
+            {
+                window.Show();
+                inkCanvas.UpdateLayout();
+                PumpDispatcher(TimeSpan.FromMilliseconds(30));
+
+                var strokeA = new Stroke(
+                    new StylusPointCollection { new StylusPoint(40, 60, 0.5f), new StylusPoint(120, 60, 0.5f) },
+                    new DrawingAttributes { Color = Colors.Blue, Width = 10, Height = 10, IgnorePressure = true });
+                var strokeC = new Stroke(
+                    new StylusPointCollection { new StylusPoint(40, 140, 0.5f), new StylusPoint(120, 140, 0.5f) },
+                    new DrawingAttributes { Color = Colors.Green, Width = 10, Height = 10, IgnorePressure = true });
+                inkCanvas.Strokes.Add(strokeA);
+                inkCanvas.Strokes.Add(strokeC);
+
+                host = GpuInkCanvasHost.TryAttach(inkCanvas);
+                Check(host != null && host.IsActive, "PendingAppend test failed to attach host");
+                host.FlushNow();
+
+                // 1. Append strokeB then remove unrelated strokeA inside one batch.
+                var strokeB = new Stroke(
+                    new StylusPointCollection { new StylusPoint(220, 60, 0.5f), new StylusPoint(340, 60, 0.5f) },
+                    new DrawingAttributes { Color = Colors.Red, Width = 10, Height = 10, IgnorePressure = true });
+                host.BeginBatchUpdate();
+                inkCanvas.Strokes.Add(strokeB);
+                inkCanvas.Strokes.Remove(strokeA);
+                host.EndBatchUpdate(flushImmediately: true);
+
+                byte[] pixels = host.ReadBackPixels();
+                int w = host.Engine.PixelWidth;
+                double dpiX = w / 400.0;
+                double dpiY = host.Engine.PixelHeight / 200.0;
+                var pxA = SamplePixel(pixels, w, (int)Math.Round(80 * dpiX), (int)Math.Round(60 * dpiY));
+                var pxB = SamplePixel(pixels, w, (int)Math.Round(280 * dpiX), (int)Math.Round(60 * dpiY));
+                Check(pxA.A == 0, $"Removed stroke A remained visible: A={pxA.A}");
+                Check(pxB.A >= 200 && pxB.R >= 180,
+                    $"Tail-appended stroke B was dropped when stroke A was removed: BGRA=({pxB.B},{pxB.G},{pxB.R},{pxB.A})");
+
+                // 2. Append strokeD then invalidate unrelated strokeC inside one batch.
+                var strokeD = new Stroke(
+                    new StylusPointCollection { new StylusPoint(220, 140, 0.5f), new StylusPoint(340, 140, 0.5f) },
+                    new DrawingAttributes { Color = Colors.Magenta, Width = 10, Height = 10, IgnorePressure = true });
+                host.BeginBatchUpdate();
+                inkCanvas.Strokes.Add(strokeD);
+                strokeC.DrawingAttributes.Color = Colors.Orange;
+                host.EndBatchUpdate(flushImmediately: true);
+
+                pixels = host.ReadBackPixels();
+                var pxC = SamplePixel(pixels, w, (int)Math.Round(80 * dpiX), (int)Math.Round(140 * dpiY));
+                var pxD = SamplePixel(pixels, w, (int)Math.Round(280 * dpiX), (int)Math.Round(140 * dpiY));
+                Check(pxC.A >= 200 && pxC.R >= 180 && pxC.G >= 100,
+                    $"Invalidated stroke C did not update color: BGRA=({pxC.B},{pxC.G},{pxC.R},{pxC.A})");
+                Check(pxD.A >= 200 && pxD.R >= 180 && pxD.B >= 180,
+                    $"Tail-appended stroke D was dropped when stroke C invalidated: BGRA=({pxD.B},{pxD.G},{pxD.R},{pxD.A})");
+
+                Console.WriteLine("  [PASS] TestPendingAppendNotDroppedOnUnrelatedRemovalOrInvalidation");
+            }
+            finally
+            {
+                host?.Dispose();
+                try { window.Close(); } catch { }
+            }
+        }
+
+        private static void TestZoomedInPanLoadsOffscreenInkWithoutZoomOut()
+        {
+            bool savedDComp = GpuInkD3D11Engine.PreferDirectCompositionPresent;
+            bool savedBitmap = GpuInkD3D11Engine.PreferWriteableBitmapPresent;
+            GpuInkD3D11Engine.PreferDirectCompositionPresent = true;
+            GpuInkD3D11Engine.PreferWriteableBitmapPresent = false;
+            var inkCanvas = new System.Windows.Controls.InkCanvas
+            {
+                Width = 800,
+                Height = 450,
+                Background = Brushes.Transparent
+            };
+            var window = new PerformanceTransparentWin
+            {
+                Width = 800,
+                Height = 450,
+                WindowStyle = WindowStyle.None,
+                ShowInTaskbar = false,
+                ShowActivated = false,
+                Left = -10000,
+                Top = -10000,
+                Content = inkCanvas
+            };
+            GpuInkCanvasHost host = null;
+            try
+            {
+                window.Show();
+                inkCanvas.UpdateLayout();
+                PumpDispatcher(TimeSpan.FromMilliseconds(40));
+
+                // Dense anchor stroke (>= 5000 points) to activate DComp texture preview.
+                var densePts = new StylusPointCollection();
+                for (int i = 0; i < 5000; i++)
+                    densePts.Add(new StylusPoint(120 + (i % 160), 180 + (i % 80), 0.5f));
+                inkCanvas.Strokes.Add(new Stroke(densePts,
+                    new DrawingAttributes { Color = Colors.Blue, Width = 4, Height = 4, IgnorePressure = true }));
+
+                // Distinct red stroke that will move completely off-screen after 2x zoom-in.
+                inkCanvas.Strokes.Add(new Stroke(
+                    new StylusPointCollection { new StylusPoint(650, 225, 0.5f), new StylusPoint(760, 225, 0.5f) },
+                    new DrawingAttributes { Color = Colors.Red, Width = 14, Height = 14, IgnorePressure = true }));
+
+                host = GpuInkCanvasHost.TryAttach(inkCanvas);
+                Check(host != null && host.IsActive,
+                    $"Zoomed-in pan test failed to attach GPU host: {GpuInkCanvasHost.LastAttachFailureReason}");
+                host.FlushNow();
+                Check(host.UsingDirectComposition,
+                    "Zoomed-in pan test requires active DirectComposition host: " +
+                    $"hw={host.Engine.IsHardware} layout={host.UsesDirectCompositionLayout} " +
+                    $"d3dImg={host.UsingD3DImage} fallback={host.FallbackReason} " +
+                    $"fail={host.Engine.LastFailureReason} dcompFail={host.Engine.LastDirectCompositionFailure} " +
+                    $"hwnd=0x{new System.Windows.Interop.WindowInteropHelper(window).Handle.ToInt64():X} " +
+                    $"chrome={window.IsUsingWindowChromeRendering} allowsTrans={window.AllowsTransparency}");
+
+                // Step 1: Zoom in 2x around (160, 225) and settle — red stroke moves to x = [1140, 1360] (off-screen!).
+                var zoomIn = Matrix.Identity;
+                zoomIn.ScaleAt(2.0, 2.0, 160, 225);
+                host.SetPreviewTransform(zoomIn);
+                host.FlushNow();
+                host.BeginBatchUpdate();
+                inkCanvas.Strokes.Transform(zoomIn, false);
+                host.ClearPreviewTransform();
+                host.EndBatchUpdate(flushImmediately: true);
+                host.SettleHeldPreviewNow();
+                host.FlushNow();
+
+                // Step 2: Pure pan LEFT by -750 DIPs (NO zoom-out!) to bring red stroke to x = [390, 610].
+                long buildsBeforePan = host.Engine.DirectCompositionTileBuildCount;
+                var pan = Matrix.Identity;
+                pan.Translate(-750, 0);
+                host.SetPreviewTransform(pan);
+                host.FlushNow();
+                for (int attempt = 0; attempt < 60 && host.Engine.DirectCompositionPendingTileCount > 0; attempt++)
+                    PumpDispatcher(TimeSpan.FromMilliseconds(40));
+
+                Check(host.Engine.DirectCompositionTileBuildCount > buildsBeforePan
+                      && host.Engine.DirectCompositionResidentTileCount > 0,
+                    "Pure pan after zoom-in did not load off-screen DComp tiles without zooming out: " +
+                    $"builds={buildsBeforePan}->{host.Engine.DirectCompositionTileBuildCount} " +
+                    $"residents={host.Engine.DirectCompositionResidentTileCount}");
+
+                // Verify the loaded tile actually contains the red off-screen stroke.
+                byte[] tilePx = host.Engine.ReadBackDirectCompositionTilePixelsAt(new Point(1250, 225), out Rect tileBounds);
+                Check(tilePx != null && !tileBounds.IsEmpty,
+                    "Off-screen red stroke tile was not loaded during pure pan");
+
+                // Step 3: Commit pan and verify it settles (does NOT stay stuck on translation-only snapshot).
+                host.BeginBatchUpdate();
+                inkCanvas.Strokes.Transform(pan, false);
+                host.ClearPreviewTransform();
+                host.EndBatchUpdate(flushImmediately: true);
+                Check(Field<bool>(host, "_heldDcompPreviewNeedsSettlement"),
+                    "Pure pan exposing off-screen ink must schedule exact settlement instead of keeping the cropped snapshot");
+
+                TimeSpan settleDelay = host.GetAdaptiveHeldPreviewSettleDelay();
+                PumpDispatcher(settleDelay + TimeSpan.FromMilliseconds(220));
+                Check(!Field<bool>(host, "_heldDcompTexturePreview"),
+                    "Off-screen pan did not settle into the fresh viewport bitmap");
+
+                byte[] settledPixels = host.ReadBackPixels();
+                int w = host.Engine.PixelWidth;
+                double dpiX = w / 800.0;
+                double dpiY = host.Engine.PixelHeight / 450.0;
+                var redPx = SamplePixel(settledPixels, w, (int)Math.Round(500 * dpiX), (int)Math.Round(225 * dpiY));
+                Check(redPx.A >= 200 && redPx.R >= 180 && redPx.R > redPx.B + 100,
+                    $"Off-screen red stroke did not render after pure pan settle: BGRA=({redPx.B},{redPx.G},{redPx.R},{redPx.A})");
+
+                Console.WriteLine("  [PASS] TestZoomedInPanLoadsOffscreenInkWithoutZoomOut");
+            }
+            finally
+            {
+                host?.Dispose();
+                try { window.Close(); } catch { }
+                GpuInkD3D11Engine.PreferDirectCompositionPresent = savedDComp;
+                GpuInkD3D11Engine.PreferWriteableBitmapPresent = savedBitmap;
+            }
+        }
+
+        private static void TestDestinationOutEraseAndLineEraseDimming()
+        {
+            // Verify persistent Z-order Erase Ink (Destination-Out), live non-destructive
+            // eraser overlay, and GPU in-place semi-transparent line-erase dimming.
+            bool savedDComp = GpuInkD3D11Engine.PreferDirectCompositionPresent;
+            bool savedBitmap = GpuInkD3D11Engine.PreferWriteableBitmapPresent;
+            GpuInkD3D11Engine.PreferDirectCompositionPresent = false;
+            GpuInkD3D11Engine.PreferWriteableBitmapPresent = true;
+            var inkCanvas = new System.Windows.Controls.InkCanvas
+            {
+                Width = 400,
+                Height = 280,
+                Background = Brushes.Transparent
+            };
+            var window = new Window
+            {
+                Width = 400,
+                Height = 280,
+                WindowStyle = WindowStyle.None,
+                ShowInTaskbar = false,
+                ShowActivated = false,
+                Left = -2000,
+                Top = -2000,
+                Content = inkCanvas
+            };
+            GpuInkCanvasHost host = null;
+            try
+            {
+                window.Show();
+                inkCanvas.UpdateLayout();
+                PumpDispatcher(TimeSpan.FromMilliseconds(40));
+
+                var red = new Stroke(
+                    new StylusPointCollection { new StylusPoint(40, 100, 0.5f), new StylusPoint(340, 100, 0.5f) },
+                    new DrawingAttributes { Color = Colors.Red, Width = 20, Height = 20, IgnorePressure = true });
+                var green = new Stroke(
+                    new StylusPointCollection { new StylusPoint(40, 190, 0.5f), new StylusPoint(340, 190, 0.5f) },
+                    new DrawingAttributes { Color = Colors.Lime, Width = 20, Height = 20, IgnorePressure = true });
+                inkCanvas.Strokes.Add(red);
+                inkCanvas.Strokes.Add(green);
+
+                host = GpuInkCanvasHost.TryAttach(inkCanvas);
+                Check(host != null && host.IsActive, "Destination-Out test failed to attach GPU host");
+                host.FlushNow();
+
+                int w = host.Engine.PixelWidth;
+                int h = host.Engine.PixelHeight;
+                double scaleX = w / inkCanvas.Width;
+                double scaleY = h / inkCanvas.Height;
+                int PxX(double dip) => Math.Clamp((int)Math.Round(dip * scaleX), 0, w - 1);
+                int PxY(double dip) => Math.Clamp((int)Math.Round(dip * scaleY), 0, h - 1);
+
+                // 1. Live GPU eraser overlay (rectangle nib) punches transparent hole in presented
+                //    WriteableBitmap while leaving dry _l2WorkTexture untouched.
+                var liveErase = Ink_Canvas.Ink.StrokeEraseHelper.BuildLiveEraserStrokes(
+                    new[]
+                    {
+                        new Ink_Canvas.Ink.EraserSample(new Point(190, 60), 36, 54),
+                        new Ink_Canvas.Ink.EraserSample(new Point(190, 140), 36, 54)
+                    },
+                    isCircle: false);
+                Check(host.UpdateLiveEraserStrokes(liveErase) && host.HasActiveLiveOverlay,
+                    "UpdateLiveEraserStrokes must activate live Destination-Out overlay");
+
+                var wb = host.Engine.OutputImageSource as System.Windows.Media.Imaging.WriteableBitmap;
+                Check(wb != null, "Expected WriteableBitmap output for live overlay pixel inspection");
+                byte[] wbPixels = new byte[wb.PixelWidth * wb.PixelHeight * 4];
+                wb.CopyPixels(wbPixels, wb.PixelWidth * 4, 0);
+                var liveErasedPx = SamplePixel(wbPixels, wb.PixelWidth, PxX(190), PxY(100));
+                var liveUntouchedPx = SamplePixel(wbPixels, wb.PixelWidth, PxX(80), PxY(100));
+                Check(liveErasedPx.A == 0,
+                    $"Live Destination-Out eraser did not punch transparent hole: BGRA=({liveErasedPx.B},{liveErasedPx.G},{liveErasedPx.R},{liveErasedPx.A})");
+                Check(liveUntouchedPx.A >= 245 && liveUntouchedPx.R >= 240,
+                    $"Live eraser corrupted untouched red ink: BGRA=({liveUntouchedPx.B},{liveUntouchedPx.G},{liveUntouchedPx.R},{liveUntouchedPx.A})");
+
+                byte[] l2Pixels = host.ReadBackPixels();
+                var l2CenterPx = SamplePixel(l2Pixels, w, PxX(190), PxY(100));
+                Check(l2CenterPx.A >= 245 && l2CenterPx.R >= 240,
+                    "Live eraser overlay must NOT destructively mutate _l2WorkTexture before release");
+
+                host.ClearLiveEraserStrokes(presentRestore: true);
+                wb.CopyPixels(wbPixels, wb.PixelWidth * 4, 0);
+                var restoredPx = SamplePixel(wbPixels, wb.PixelWidth, PxX(190), PxY(100));
+                Check(restoredPx.A >= 245 && restoredPx.R >= 240,
+                    "Clearing live eraser overlay must restore clean dry ink");
+
+                // 2. Persistent Z-order Erase stroke: erases Red below it, does NOT erase Blue added after it.
+                var circleErase = Ink_Canvas.Ink.StrokeEraseHelper.BuildLiveEraserStrokes(
+                    new[]
+                    {
+                        new Ink_Canvas.Ink.EraserSample(new Point(190, 60), 40, 40),
+                        new Ink_Canvas.Ink.EraserSample(new Point(190, 140), 40, 40)
+                    },
+                    isCircle: true)[0];
+                var blueAfter = new Stroke(
+                    new StylusPointCollection { new StylusPoint(190, 70, 0.5f), new StylusPoint(190, 130, 0.5f) },
+                    new DrawingAttributes { Color = Colors.Blue, Width = 14, Height = 14, IgnorePressure = true });
+                inkCanvas.Strokes.Add(circleErase);
+                inkCanvas.Strokes.Add(blueAfter);
+                host.FlushNow();
+
+                l2Pixels = host.ReadBackPixels();
+                var erasedGapPx = SamplePixel(l2Pixels, w, PxX(176), PxY(100));
+                var afterBluePx = SamplePixel(l2Pixels, w, PxX(190), PxY(100));
+                Check(erasedGapPx.A == 0,
+                    $"Persistent circle Erase stroke must punch Z-order hole in Red: BGRA=({erasedGapPx.B},{erasedGapPx.G},{erasedGapPx.R},{erasedGapPx.A})");
+                Check(afterBluePx.A >= 245 && afterBluePx.B >= 240,
+                    $"Stroke drawn after Erase must stay opaque: BGRA=({afterBluePx.B},{afterBluePx.G},{afterBluePx.R},{afterBluePx.A})");
+                inkCanvas.Strokes.Remove(blueAfter);
+                inkCanvas.Strokes.Remove(circleErase);
+                host.FlushNow();
+
+                // 3. GPU in-place semi-transparent line-erase dimming (0.42f opacity).
+                Check(host.SetLineErasePreviewStrokes(new[] { red }, 0.42f, flushImmediately: true),
+                    "SetLineErasePreviewStrokes must succeed on active GPU host");
+                l2Pixels = host.ReadBackPixels();
+                var dimmedRedPx = SamplePixel(l2Pixels, w, PxX(80), PxY(100));
+                var fullGreenPx = SamplePixel(l2Pixels, w, PxX(80), PxY(190));
+                Check(dimmedRedPx.A >= 90 && dimmedRedPx.A <= 125,
+                    $"Line-erase dimmed stroke expected alpha ~107 (42%), got A={dimmedRedPx.A}");
+                Check(fullGreenPx.A >= 245 && fullGreenPx.G >= 240,
+                    $"Unmarked stroke must remain opaque during line-erase preview: A={fullGreenPx.A}");
+
+                host.ClearLineErasePreviewStrokes(flushImmediately: true);
+                l2Pixels = host.ReadBackPixels();
+                var restoredRedPx = SamplePixel(l2Pixels, w, PxX(80), PxY(100));
+                Check(restoredRedPx.A >= 245 && restoredRedPx.R >= 240,
+                    $"Clearing line-erase dimming must restore full alpha, got A={restoredRedPx.A}");
+
+                Console.WriteLine("  [PASS] TestDestinationOutEraseAndLineEraseDimming");
+            }
+            finally
+            {
+                host?.Dispose();
+                try { window.Close(); } catch { }
+                GpuInkD3D11Engine.PreferDirectCompositionPresent = savedDComp;
+                GpuInkD3D11Engine.PreferWriteableBitmapPresent = savedBitmap;
+            }
+        }
+
+        private static void TestTileBoundaryHasNoSeamAlphaDrop()
+        {
+            bool savedDComp = GpuInkD3D11Engine.PreferDirectCompositionPresent;
+            bool savedBitmap = GpuInkD3D11Engine.PreferWriteableBitmapPresent;
+            GpuInkD3D11Engine.PreferDirectCompositionPresent = true;
+            GpuInkD3D11Engine.PreferWriteableBitmapPresent = false;
+            var inkCanvas = new System.Windows.Controls.InkCanvas
+            {
+                Width = 600,
+                Height = 360,
+                Background = Brushes.Transparent
+            };
+            var window = new PerformanceTransparentWin
+            {
+                Width = 600,
+                Height = 360,
+                WindowStyle = WindowStyle.None,
+                ResizeMode = ResizeMode.NoResize,
+                ShowInTaskbar = false,
+                ShowActivated = false,
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                Topmost = true,
+                Left = 100,
+                Top = 100,
+                Content = inkCanvas
+            };
+            GpuInkCanvasHost host = null;
+            try
+            {
+                window.Show();
+                inkCanvas.UpdateLayout();
+                PumpDispatcher(TimeSpan.FromMilliseconds(60));
+
+                var densePts = new StylusPointCollection();
+                for (int i = 0; i < 5000; i++)
+                    densePts.Add(new StylusPoint(200 + (i % 100), 260 + (i % 40), 0.5f));
+                inkCanvas.Strokes.Add(new Stroke(densePts,
+                    new DrawingAttributes { Color = Colors.Blue, Width = 4, Height = 4, IgnorePressure = true }));
+
+                // Thick solid red horizontal band spanning x = -600..400 at y = 120,
+                // crossing both the viewport boundary (x = 0) and interior tile boundaries.
+                inkCanvas.Strokes.Add(new Stroke(
+                    new StylusPointCollection { new StylusPoint(-600, 120, 0.5f), new StylusPoint(400, 120, 0.5f) },
+                    new DrawingAttributes { Color = Colors.Red, Width = 28, Height = 28, IgnorePressure = true }));
+
+                host = GpuInkCanvasHost.TryAttach(inkCanvas);
+                Check(host != null && host.IsActive,
+                    $"Tile seam test failed to attach GPU host: {GpuInkCanvasHost.LastAttachFailureReason}");
+                host.FlushNow();
+                Check(host.UsingDirectComposition,
+                    "Tile seam test requires active DirectComposition host: " +
+                    $"hw={host.Engine.IsHardware} layout={host.UsesDirectCompositionLayout} " +
+                    $"d3dImg={host.UsingD3DImage} fallback={host.FallbackReason} " +
+                    $"fail={host.Engine.LastFailureReason} dcompFail={host.Engine.LastDirectCompositionFailure}");
+
+                // Verify dedicated clamp sampler exists for tile / viewport quads.
+                var clampSampler = Field<Vortice.Direct3D11.ID3D11SamplerState>(host.Engine, "_tileClampSampler");
+                Check(clampSampler != null, "D3D11 engine must create a Clamp sampler for tile compositing");
+
+                // Pan right by +420 DIPs at 1.0x so exterior tiles at x < 0 (including a tile-to-tile boundary
+                // and the x = 0 viewport-to-tile seam) are loaded and composited on screen.
+                var pan = Matrix.Identity;
+                pan.Translate(420, 0);
+                host.SetPreviewTransform(pan);
+                host.FlushNow();
+                byte[] rightTilePx = null;
+                Rect rightTileBounds = Rect.Empty;
+                for (int attempt = 0; attempt < 80; attempt++)
+                {
+                    rightTilePx = host.Engine.ReadBackDirectCompositionTilePixelsAt(
+                        new Point(-10, 120), out rightTileBounds);
+                    if (host.Engine.DirectCompositionPendingTileCount == 0
+                        && rightTilePx != null && !rightTileBounds.IsEmpty)
+                        break;
+                    PumpDispatcher(TimeSpan.FromMilliseconds(40));
+                    if (host.Engine.DirectCompositionResidentTileCount == 0)
+                        host.FlushNow();
+                }
+
+                // Read back two adjacent tiles that share a vertical tile boundary inside [-420, 0].
+                Check(rightTilePx != null && !rightTileBounds.IsEmpty,
+                    $"Expected resident tile immediately left of x=0 (residents={host.Engine.DirectCompositionResidentTileCount}, pending={host.Engine.DirectCompositionPendingTileCount})");
+                double seamWorldX = rightTileBounds.Left;
+                byte[] leftTilePx = host.Engine.ReadBackDirectCompositionTilePixelsAt(
+                    new Point(seamWorldX - 4, 120), out Rect leftTileBounds);
+                Check(leftTilePx != null && !leftTileBounds.IsEmpty
+                      && Math.Abs(leftTileBounds.Right - rightTileBounds.Left) < 1e-6,
+                    $"Adjacent tiles must share an exact boundary: leftRight={leftTileBounds.Right}, rightLeft={rightTileBounds.Left}");
+
+                int tileSize = host.Engine.DirectCompositionTilePixelSize;
+                int localY = Math.Clamp(
+                    (int)Math.Round((120.0 - rightTileBounds.Top) / rightTileBounds.Height * tileSize),
+                    0, tileSize - 1);
+                var leftEdgePx = SamplePixel(leftTilePx, tileSize, tileSize - 1, localY);
+                var rightEdgePx = SamplePixel(rightTilePx, tileSize, 0, localY);
+                Check(leftEdgePx.A >= 245 && leftEdgePx.R >= 240
+                      && rightEdgePx.A >= 245 && rightEdgePx.R >= 240,
+                    "Tile boundary pixels dropped alpha/color across seam: " +
+                    $"leftEdge=({leftEdgePx.B},{leftEdgePx.G},{leftEdgePx.R},{leftEdgePx.A}) " +
+                    $"rightEdge=({rightEdgePx.B},{rightEdgePx.G},{rightEdgePx.R},{rightEdgePx.A})");
+
+                // Also verify composited desktop output across both seams when desktop capture works.
+                bool verifyDesktop = ProbeDesktopCapture(window, inkCanvas.PointToScreen(new Point(420, 120)));
+                if (verifyDesktop)
+                {
+                    foreach (double seamScreenX in new[] { seamWorldX + 420.0, 420.0 })
+                    {
+                        for (int dx = -3; dx <= 3; dx++)
+                        {
+                            var px = SampleDesktopPixel(inkCanvas.PointToScreen(new Point(seamScreenX + dx, 120)));
+                            Check(px.R >= 180 && px.R > px.G + 100,
+                                $"Visible seam drop detected at screen x={seamScreenX + dx:F1}: RGB=({px.R},{px.G},{px.B})");
+                        }
+                    }
+                }
+
+                host.ClearPreviewTransform(flushIfNeeded: true);
+                Console.WriteLine("  [PASS] TestTileBoundaryHasNoSeamAlphaDrop");
+            }
+            finally
+            {
+                host?.Dispose();
+                try { window.Close(); } catch { }
+                GpuInkD3D11Engine.PreferDirectCompositionPresent = savedDComp;
+                GpuInkD3D11Engine.PreferWriteableBitmapPresent = savedBitmap;
+            }
         }
     }
 }

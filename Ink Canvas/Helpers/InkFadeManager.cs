@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Ink;
@@ -50,6 +51,32 @@ namespace Ink_Canvas.Helpers
             public bool CleanedUp;
         }
 
+        private sealed class LaserVisualBundle
+        {
+            public System.Windows.Controls.Canvas Container;
+            public Path GlowPath;
+            public Path BodyPath;
+            public Path CorePath;
+            public long StartTimestampTicks;
+            public double Width;
+            public Color Color;
+        }
+
+        private sealed class LaserProgressiveAnimationState
+        {
+            public Stroke Stroke;
+            public UIElement Visual;
+            public LaserVisualBundle Bundle;
+            public Point[] Points;
+            public double[] CumulativeLengths;
+            public double TotalLength;
+            public double InitialOpacity;
+            public long StartTicks;
+            public double DurationMs;
+            public EventHandler RenderingHandler;
+            public bool CleanedUp;
+        }
+
         private readonly Dictionary<Stroke, DispatcherTimer> _fadeTimers;
         private readonly Dictionary<Stroke, EventHandler> _fadeTimerHandlers;
         private readonly Dictionary<Stroke, SegmentedAnimationState> _segmentedAnimations;
@@ -57,6 +84,10 @@ namespace Ink_Canvas.Helpers
         private readonly Dictionary<Stroke, Point> _strokeStartPoints;
         private readonly Dictionary<Stroke, Point> _strokeEndPoints;
         private readonly Dictionary<Stroke, int> _strokeAnimationDurations;
+        private readonly Dictionary<Stroke, long> _strokeRawDurations;
+        private readonly Dictionary<Stroke, LaserVisualBundle> _liveLaserVisuals;
+        private readonly Dictionary<Stroke, LaserVisualBundle> _laserVisualBundles;
+        private readonly Dictionary<Stroke, LaserProgressiveAnimationState> _laserProgressiveAnimations;
         #endregion
 
         #region Constructor
@@ -71,10 +102,224 @@ namespace Ink_Canvas.Helpers
             _strokeStartPoints = new Dictionary<Stroke, Point>();
             _strokeEndPoints = new Dictionary<Stroke, Point>();
             _strokeAnimationDurations = new Dictionary<Stroke, int>();
+            _strokeRawDurations = new Dictionary<Stroke, long>();
+            _liveLaserVisuals = new Dictionary<Stroke, LaserVisualBundle>();
+            _laserVisualBundles = new Dictionary<Stroke, LaserVisualBundle>();
+            _laserProgressiveAnimations = new Dictionary<Stroke, LaserProgressiveAnimationState>();
         }
         #endregion
 
         #region Public Methods
+        internal int LiveLaserStrokeCount => _liveLaserVisuals.Count;
+        internal int ActiveLaserProgressiveAnimationCount => _laserProgressiveAnimations.Count;
+        internal bool HasLiveLaserStroke(Stroke stroke) => stroke != null && _liveLaserVisuals.ContainsKey(stroke);
+
+        internal static int ComputeLaserFadeDurationMs(long strokeDurationMs, double fadeSpeedMultiplier, int defaultAnimationDuration)
+        {
+            double speed = fadeSpeedMultiplier > 0 && !double.IsNaN(fadeSpeedMultiplier) && !double.IsInfinity(fadeSpeedMultiplier)
+                ? fadeSpeedMultiplier
+                : 1.0;
+            double fallbackBase = Math.Max(1000.0, defaultAnimationDuration);
+            double baseDurationMs = strokeDurationMs > 0
+                ? Math.Max(1000.0, strokeDurationMs)
+                : fallbackBase;
+            return Math.Max(120, (int)Math.Round(baseDurationMs / speed));
+        }
+
+        internal static double[] ComputeCumulativeArcLengths(IReadOnlyList<Point> points)
+        {
+            if (points == null || points.Count == 0)
+                return Array.Empty<double>();
+
+            var lengths = new double[points.Count];
+            double total = 0.0;
+            lengths[0] = 0.0;
+            for (int i = 1; i < points.Count; i++)
+            {
+                double dx = points[i].X - points[i - 1].X;
+                double dy = points[i].Y - points[i - 1].Y;
+                total += Math.Sqrt(dx * dx + dy * dy);
+                lengths[i] = total;
+            }
+            return lengths;
+        }
+
+        internal static Point[] BuildTrimmedPolylineFromDistance(
+            IReadOnlyList<Point> points,
+            double[] cumulativeLengths,
+            double startDistance)
+        {
+            if (points == null || points.Count == 0 || cumulativeLengths == null || cumulativeLengths.Length != points.Count)
+                return Array.Empty<Point>();
+
+            double totalLength = cumulativeLengths[cumulativeLengths.Length - 1];
+            if (points.Count == 1 || totalLength <= 1e-6)
+                return new[] { points[points.Count - 1] };
+
+            if (startDistance <= 0.0)
+            {
+                var full = new Point[points.Count];
+                for (int i = 0; i < points.Count; i++) full[i] = points[i];
+                return full;
+            }
+
+            if (startDistance >= totalLength)
+                return Array.Empty<Point>();
+
+            int segEnd = Array.BinarySearch(cumulativeLengths, startDistance);
+            if (segEnd < 0)
+                segEnd = ~segEnd;
+            else
+                segEnd = Math.Min(points.Count - 1, segEnd + 1);
+
+            if (segEnd <= 0) segEnd = 1;
+            if (segEnd >= points.Count)
+                return Array.Empty<Point>();
+
+            int segStart = segEnd - 1;
+            double segStartDist = cumulativeLengths[segStart];
+            double segEndDist = cumulativeLengths[segEnd];
+            double segLen = segEndDist - segStartDist;
+            double t = segLen > 1e-9 ? Math.Clamp((startDistance - segStartDist) / segLen, 0.0, 1.0) : 0.0;
+
+            var p0 = points[segStart];
+            var p1 = points[segEnd];
+            var trimmedHead = new Point(
+                p0.X + (p1.X - p0.X) * t,
+                p0.Y + (p1.Y - p0.Y) * t);
+
+            int remainingCount = points.Count - segEnd;
+            var result = new Point[remainingCount + 1];
+            result[0] = trimmedHead;
+            for (int i = 0; i < remainingCount; i++)
+                result[i + 1] = points[segEnd + i];
+            return result;
+        }
+
+        internal static StreamGeometry BuildLaserStreamGeometry(IReadOnlyList<Point> points)
+        {
+            if (points == null || points.Count == 0)
+                return null;
+
+            var geometry = new StreamGeometry();
+            using (var ctx = geometry.Open())
+            {
+                ctx.BeginFigure(points[0], isFilled: false, isClosed: false);
+                if (points.Count == 1)
+                {
+                    ctx.LineTo(new Point(points[0].X + 0.01, points[0].Y), isStroked: true, isSmoothJoin: true);
+                }
+                else
+                {
+                    var rest = new List<Point>(points.Count - 1);
+                    for (int i = 1; i < points.Count; i++)
+                        rest.Add(points[i]);
+                    ctx.PolyLineTo(rest, isStroked: true, isSmoothJoin: true);
+                }
+            }
+            if (geometry.CanFreeze)
+                geometry.Freeze();
+            return geometry;
+        }
+
+        /// <summary>
+        /// 实时更新正在绘制的激光笔霓虹视觉，使落笔拖动过程即时呈现 3 层外发光 + 白芯激光效果。
+        /// 支持附加曲率预测尾段（仅用于实时视觉，不写入提交笔画）。
+        /// </summary>
+        internal void UpdateLiveLaserStroke(Stroke stroke, IReadOnlyList<Point> predictionPoints = null)
+        {
+            if (!IsEnabled || stroke?.StylusPoints == null || stroke.StylusPoints.Count == 0)
+                return;
+
+            Point[] predictionSnapshot = null;
+            if (predictionPoints != null && predictionPoints.Count > 0)
+            {
+                predictionSnapshot = new Point[predictionPoints.Count];
+                for (int i = 0; i < predictionPoints.Count; i++)
+                    predictionSnapshot[i] = predictionPoints[i];
+            }
+
+            void Apply()
+            {
+                try
+                {
+                    if (!stroke.ContainsPropertyData(LaserRenderModeGuid))
+                        stroke.AddPropertyData(LaserRenderModeGuid, true);
+
+                    var points = ExtractPointsWithPrediction(stroke.StylusPoints, predictionSnapshot);
+                    var geometry = BuildLaserStreamGeometry(points);
+                    if (geometry == null)
+                        return;
+
+                    if (!_liveLaserVisuals.TryGetValue(stroke, out var bundle))
+                    {
+                        bundle = CreateLaserVisualBundle(geometry, stroke.DrawingAttributes);
+                        if (bundle == null)
+                            return;
+                        bundle.StartTimestampTicks = Stopwatch.GetTimestamp();
+                        _liveLaserVisuals[stroke] = bundle;
+                        AttachVisualToHostPanel(bundle.Container);
+                    }
+                    else
+                    {
+                        UpdateLaserBundleAppearanceIfNeeded(bundle, stroke.DrawingAttributes);
+                        ApplyLaserBundleGeometry(bundle, geometry);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    LogHelper.WriteLogToFile($"更新实时激光笔视觉失败: {ex}", LogHelper.LogType.Error);
+                }
+            }
+
+            if (_dispatcher.CheckAccess()) Apply();
+            else _dispatcher.InvokeAsync(Apply);
+        }
+
+        private static Point[] ExtractPointsWithPrediction(StylusPointCollection stylusPoints, Point[] predictionPoints)
+        {
+            if (predictionPoints == null || predictionPoints.Length == 0)
+                return ExtractPoints(stylusPoints);
+
+            int baseCount = stylusPoints?.Count ?? 0;
+            if (baseCount == 0)
+                return Array.Empty<Point>();
+
+            Point lastBase = stylusPoints[baseCount - 1].ToPoint();
+            int startPred = 0;
+            while (startPred < predictionPoints.Length)
+            {
+                var p = predictionPoints[startPred];
+                if (Math.Abs(p.X - lastBase.X) <= 0.05 && Math.Abs(p.Y - lastBase.Y) <= 0.05)
+                    startPred++;
+                else
+                    break;
+            }
+
+            int extraCount = predictionPoints.Length - startPred;
+            if (extraCount <= 0)
+                return ExtractPoints(stylusPoints);
+
+            var pts = new Point[baseCount + extraCount];
+            for (int i = 0; i < baseCount; i++)
+                pts[i] = stylusPoints[i].ToPoint();
+            for (int i = 0; i < extraCount; i++)
+                pts[baseCount + i] = predictionPoints[startPred + i];
+            return pts;
+        }
+
+        /// <summary>
+        /// 取消尚未提交的实时激光笔视觉（如双指手势打断、窗口失活、触点被取消）。
+        /// </summary>
+        internal void CancelLiveLaserStroke(Stroke stroke)
+        {
+            if (stroke == null) return;
+            if (!_liveLaserVisuals.TryGetValue(stroke, out var bundle))
+                return;
+            _liveLaserVisuals.Remove(stroke);
+            RemoveVisualFromHostPanel(bundle.Container);
+        }
+
         /// <summary>
         /// 添加需要渐隐的墨迹
         /// </summary>
@@ -90,22 +335,67 @@ namespace Ink_Canvas.Helpers
 
             try
             {
-                if (_mainWindow.inkCanvas.EditingMode != InkCanvasEditingMode.Ink)
+                if (!_mainWindow.ShouldKeepWpfEditingModeNoneForManualInk()
+                    && _mainWindow.inkCanvas.EditingMode != InkCanvasEditingMode.Ink)
                 {
                     _mainWindow.inkCanvas.EditingMode = InkCanvasEditingMode.Ink;
                 }
 
-                var strokeVisual = CreateStrokeVisual(stroke);
-                if (strokeVisual == null) return;
+                bool isLaser = IsLaserStroke(stroke);
+                UIElement strokeVisual;
+                bool alreadyAttached = false;
+                long effectiveStrokeDurationMs = strokeDurationMs;
+
+                if (isLaser)
+                {
+                    var points = ExtractPoints(stroke.StylusPoints);
+                    var geometry = BuildLaserStreamGeometry(points);
+                    if (geometry == null)
+                        return;
+
+                    if (_liveLaserVisuals.TryGetValue(stroke, out var liveBundle))
+                    {
+                        _liveLaserVisuals.Remove(stroke);
+                        if (effectiveStrokeDurationMs <= 0 && liveBundle.StartTimestampTicks > 0)
+                        {
+                            effectiveStrokeDurationMs = Math.Max(
+                                1L,
+                                (long)Math.Round((Stopwatch.GetTimestamp() - liveBundle.StartTimestampTicks) * 1000.0 / Stopwatch.Frequency));
+                        }
+                        UpdateLaserBundleAppearanceIfNeeded(liveBundle, stroke.DrawingAttributes);
+                        ApplyLaserBundleGeometry(liveBundle, geometry);
+                        _laserVisualBundles[stroke] = liveBundle;
+                        strokeVisual = liveBundle.Container;
+                        alreadyAttached = true;
+                    }
+                    else
+                    {
+                        var bundle = CreateLaserVisualBundle(geometry, stroke.DrawingAttributes);
+                        if (bundle == null)
+                            return;
+                        _laserVisualBundles[stroke] = bundle;
+                        strokeVisual = bundle.Container;
+                    }
+                }
+                else
+                {
+                    strokeVisual = CreateStrokeVisual(stroke);
+                    if (strokeVisual == null) return;
+                }
 
                 _strokeStartPoints[stroke] = startPoint;
                 _strokeEndPoints[stroke] = endPoint;
+                _strokeRawDurations[stroke] = effectiveStrokeDurationMs;
 
                 int animationDuration;
-                if (strokeDurationMs > 0)
+                if (isLaser)
+                {
+                    animationDuration = ComputeLaserFadeDurationMs(effectiveStrokeDurationMs, FadeSpeedMultiplier, AnimationDuration);
+                }
+                else if (effectiveStrokeDurationMs > 0)
                 {
                     if (FadeSpeedMultiplier <= 0) FadeSpeedMultiplier = 1.0;
-                    animationDuration = Math.Max(20, (int)(strokeDurationMs / FadeSpeedMultiplier));
+                    animationDuration = Math.Max(20, (int)(effectiveStrokeDurationMs / FadeSpeedMultiplier));
                 }
                 else
                 {
@@ -116,12 +406,13 @@ namespace Ink_Canvas.Helpers
 
                 StopAndRemoveFadeTimer(stroke);
                 CancelSegmentedAnimation(stroke);
+                CancelLaserProgressiveAnimation(stroke);
 
                 _strokeVisuals[stroke] = strokeVisual;
 
                 var timer = new DispatcherTimer
                 {
-                    Interval = TimeSpan.FromMilliseconds(FadeTime)
+                    Interval = TimeSpan.FromMilliseconds(Math.Max(0, FadeTime))
                 };
 
                 EventHandler tickHandler = null;
@@ -139,37 +430,105 @@ namespace Ink_Canvas.Helpers
                 _fadeTimerHandlers[stroke] = tickHandler;
                 timer.Start();
 
-                // 将视觉元素添加到画布上
-                _dispatcher.InvokeAsync(() =>
+                if (!alreadyAttached)
                 {
-                    try
+                    if (_dispatcher.CheckAccess())
                     {
-                        if (_mainWindow.inkCanvas != null)
-                        {
-                            // 将墨迹添加到 inkCanvas 的父容器中，而不是 inkCanvas.Children
-                            // 这样可以避免坐标系统问题
-                            var parent = _mainWindow.inkCanvas.Parent as Panel;
-                            if (parent != null)
-                            {
-                                parent.Children.Add(strokeVisual);
-                            }
-                            else
-                            {
-                                // 如果无法获取父容器，则添加到 inkCanvas.Children
-                                _mainWindow.inkCanvas.Children.Add(strokeVisual);
-                            }
-                        }
+                        AttachVisualToHostPanel(strokeVisual);
                     }
-                    catch (Exception ex)
+                    else
                     {
-                        LogHelper.WriteLogToFile($"添加墨迹视觉元素到画布失败: {ex}", LogHelper.LogType.Error);
+                        _dispatcher.InvokeAsync(() => AttachVisualToHostPanel(strokeVisual));
                     }
-                });
+                }
             }
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"添加渐隐墨迹失败: {ex}", LogHelper.LogType.Error);
             }
+        }
+
+        private void AttachVisualToHostPanel(UIElement visual)
+        {
+            if (visual == null) return;
+            try
+            {
+                var hostPanel = _mainWindow.GetFadeOverlayHostPanel(out var origin);
+                if (hostPanel == null)
+                {
+                    if (_mainWindow.inkCanvas != null && !_mainWindow.inkCanvas.Children.Contains(visual))
+                        _mainWindow.inkCanvas.Children.Add(visual);
+                    return;
+                }
+
+                if (hostPanel is System.Windows.Controls.Canvas)
+                {
+                    System.Windows.Controls.Canvas.SetLeft(visual, Math.Abs(origin.X) > 1e-3 ? origin.X : 0.0);
+                    System.Windows.Controls.Canvas.SetTop(visual, Math.Abs(origin.Y) > 1e-3 ? origin.Y : 0.0);
+                }
+
+                var currentParent = (visual as FrameworkElement)?.Parent as Panel
+                    ?? VisualTreeHelper.GetParent(visual) as Panel;
+                if (currentParent != null && !ReferenceEquals(currentParent, hostPanel))
+                {
+                    currentParent.Children.Remove(visual);
+                }
+                else if (_mainWindow.inkCanvas != null && _mainWindow.inkCanvas.Children.Contains(visual))
+                {
+                    _mainWindow.inkCanvas.Children.Remove(visual);
+                }
+
+                if (!hostPanel.Children.Contains(visual))
+                {
+                    hostPanel.Children.Add(visual);
+                }
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"添加墨迹视觉元素到画布失败: {ex}", LogHelper.LogType.Error);
+            }
+        }
+
+        private void RemoveVisualFromHostPanel(UIElement visual)
+        {
+            if (visual == null) return;
+            void RemoveCore()
+            {
+                try
+                {
+                    var actualParent = (visual as FrameworkElement)?.Parent as Panel
+                        ?? VisualTreeHelper.GetParent(visual) as Panel;
+                    if (actualParent != null && actualParent.Children.Contains(visual))
+                    {
+                        actualParent.Children.Remove(visual);
+                        return;
+                    }
+
+                    var laserLayer = _mainWindow.ScreenChromeWindowInstance?.LaserOverlayHost;
+                    if (laserLayer != null && laserLayer.Children.Contains(visual))
+                    {
+                        laserLayer.Children.Remove(visual);
+                        return;
+                    }
+
+                    var parent = _mainWindow.inkCanvas?.Parent as Panel;
+                    if (parent != null && parent.Children.Contains(visual))
+                    {
+                        parent.Children.Remove(visual);
+                    }
+                    else if (_mainWindow.inkCanvas != null && _mainWindow.inkCanvas.Children.Contains(visual))
+                    {
+                        _mainWindow.inkCanvas.Children.Remove(visual);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    LogHelper.WriteLogToFile($"从画布移除墨迹视觉元素失败: {ex}", LogHelper.LogType.Error);
+                }
+            }
+
+            if (_dispatcher.CheckAccess()) RemoveCore();
+            else _dispatcher.InvokeAsync(RemoveCore);
         }
 
         private void StopAndRemoveFadeTimer(Stroke stroke)
@@ -191,6 +550,25 @@ namespace Ink_Canvas.Helpers
             if (!_segmentedAnimations.TryGetValue(stroke, out var state)) return;
             _segmentedAnimations.Remove(stroke);
             CleanupSegmentedState(state);
+        }
+
+        private void CancelLaserProgressiveAnimation(Stroke stroke)
+        {
+            if (stroke == null || !_laserProgressiveAnimations.TryGetValue(stroke, out var state))
+                return;
+            _laserProgressiveAnimations.Remove(stroke);
+            CleanupLaserProgressiveState(state);
+        }
+
+        private static void CleanupLaserProgressiveState(LaserProgressiveAnimationState state)
+        {
+            if (state == null || state.CleanedUp) return;
+            state.CleanedUp = true;
+            if (state.RenderingHandler != null)
+            {
+                CompositionTarget.Rendering -= state.RenderingHandler;
+                state.RenderingHandler = null;
+            }
         }
 
         private void CleanupSegmentedState(SegmentedAnimationState state)
@@ -217,25 +595,7 @@ namespace Ink_Canvas.Helpers
             {
                 var container = state.Container;
                 state.Container = null;
-                void RemoveContainer()
-                {
-                    try
-                    {
-                        var parent = _mainWindow.inkCanvas?.Parent as Panel;
-                        if (parent != null && parent.Children.Contains(container))
-                        {
-                            parent.Children.Remove(container);
-                        }
-                        else if (_mainWindow.inkCanvas != null && _mainWindow.inkCanvas.Children.Contains(container))
-                        {
-                            _mainWindow.inkCanvas.Children.Remove(container);
-                        }
-                    }
-                    catch { }
-                }
-
-                if (_dispatcher.CheckAccess()) RemoveContainer();
-                else _dispatcher.InvokeAsync(RemoveContainer);
+                RemoveVisualFromHostPanel(container);
             }
         }
 
@@ -251,36 +611,20 @@ namespace Ink_Canvas.Helpers
             {
                 StopAndRemoveFadeTimer(stroke);
                 CancelSegmentedAnimation(stroke);
+                CancelLaserProgressiveAnimation(stroke);
+                CancelLiveLaserStroke(stroke);
 
                 if (_strokeVisuals.TryGetValue(stroke, out var visual))
                 {
-                    _dispatcher.InvokeAsync(() =>
-                    {
-                        try
-                        {
-                            // 从父容器中移除墨迹
-                            var parent = _mainWindow.inkCanvas?.Parent as Panel;
-                            if (parent != null && parent.Children.Contains(visual))
-                            {
-                                parent.Children.Remove(visual);
-                            }
-                            else if (_mainWindow.inkCanvas != null && _mainWindow.inkCanvas.Children.Contains(visual))
-                            {
-                                _mainWindow.inkCanvas.Children.Remove(visual);
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            LogHelper.WriteLogToFile($"从画布移除墨迹视觉元素失败: {ex}", LogHelper.LogType.Error);
-                        }
-                    });
-
+                    RemoveVisualFromHostPanel(visual);
                     _strokeVisuals.Remove(stroke);
                 }
 
+                _laserVisualBundles.Remove(stroke);
                 _strokeStartPoints.Remove(stroke);
                 _strokeEndPoints.Remove(stroke);
                 _strokeAnimationDurations.Remove(stroke);
+                _strokeRawDurations.Remove(stroke);
             }
             catch (Exception ex)
             {
@@ -314,37 +658,31 @@ namespace Ink_Canvas.Helpers
                     CleanupSegmentedState(state);
                 }
 
+                var laserProgSnapshot = new List<LaserProgressiveAnimationState>(_laserProgressiveAnimations.Values);
+                _laserProgressiveAnimations.Clear();
+                foreach (var state in laserProgSnapshot)
+                {
+                    CleanupLaserProgressiveState(state);
+                }
+
                 var visualsSnapshot = new List<UIElement>(_strokeVisuals.Values);
+                foreach (var live in _liveLaserVisuals.Values)
+                {
+                    if (live?.Container != null)
+                        visualsSnapshot.Add(live.Container);
+                }
+                _liveLaserVisuals.Clear();
+                _laserVisualBundles.Clear();
                 _strokeVisuals.Clear();
                 _strokeStartPoints.Clear();
                 _strokeEndPoints.Clear();
                 _strokeAnimationDurations.Clear();
+                _strokeRawDurations.Clear();
 
-                _dispatcher.InvokeAsync(() =>
+                foreach (var visual in visualsSnapshot)
                 {
-                    try
-                    {
-                        if (_mainWindow.inkCanvas != null)
-                        {
-                            var parent = _mainWindow.inkCanvas.Parent as Panel;
-                            foreach (var visual in visualsSnapshot)
-                            {
-                                if (parent != null && parent.Children.Contains(visual))
-                                {
-                                    parent.Children.Remove(visual);
-                                }
-                                else if (_mainWindow.inkCanvas.Children.Contains(visual))
-                                {
-                                    _mainWindow.inkCanvas.Children.Remove(visual);
-                                }
-                            }
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        LogHelper.WriteLogToFile($"清除所有墨迹视觉元素失败: {ex}", LogHelper.LogType.Error);
-                    }
-                });
+                    RemoveVisualFromHostPanel(visual);
+                }
             }
             catch (Exception ex)
             {
@@ -366,7 +704,7 @@ namespace Ink_Canvas.Helpers
                 var timer = kvp.Value;
 
                 timer.Stop();
-                timer.Interval = TimeSpan.FromMilliseconds(FadeTime);
+                timer.Interval = TimeSpan.FromMilliseconds(Math.Max(0, FadeTime));
                 timer.Start();
             }
         }
@@ -374,6 +712,12 @@ namespace Ink_Canvas.Helpers
         public void UpdateFadeSpeedMultiplier(double multiplier)
         {
             FadeSpeedMultiplier = multiplier;
+            foreach (var stroke in new List<Stroke>(_fadeTimers.Keys))
+            {
+                if (!IsLaserStroke(stroke)) continue;
+                _strokeRawDurations.TryGetValue(stroke, out var rawDurationMs);
+                _strokeAnimationDurations[stroke] = ComputeLaserFadeDurationMs(rawDurationMs, FadeSpeedMultiplier, AnimationDuration);
+            }
         }
 
         private int GetEffectiveAnimationDuration()
@@ -481,20 +825,34 @@ namespace Ink_Canvas.Helpers
                 && stroke.ContainsPropertyData(LaserRenderModeGuid);
         }
 
+        private static Point[] ExtractPoints(StylusPointCollection stylusPoints)
+        {
+            if (stylusPoints == null || stylusPoints.Count == 0)
+                return Array.Empty<Point>();
+
+            var pts = new Point[stylusPoints.Count];
+            for (int i = 0; i < stylusPoints.Count; i++)
+                pts[i] = stylusPoints[i].ToPoint();
+            return pts;
+        }
+
         private UIElement CreateLaserStrokeVisual(Stroke stroke)
         {
             if (stroke?.StylusPoints == null || stroke.StylusPoints.Count == 0)
                 return null;
 
-            var centerlineGeometry = CreateLaserCenterlineGeometry(stroke.StylusPoints);
+            var centerlineGeometry = BuildLaserStreamGeometry(ExtractPoints(stroke.StylusPoints));
             if (centerlineGeometry == null)
                 return null;
 
-            return CreateLaserStrokeVisual(centerlineGeometry, stroke.DrawingAttributes);
+            return CreateLaserVisualBundle(centerlineGeometry, stroke.DrawingAttributes)?.Container;
         }
 
-        private UIElement CreateLaserStrokeVisual(Geometry centerlineGeometry, DrawingAttributes drawingAttribs)
+        private LaserVisualBundle CreateLaserVisualBundle(Geometry centerlineGeometry, DrawingAttributes drawingAttribs)
         {
+            if (centerlineGeometry == null || drawingAttribs == null)
+                return null;
+
             var container = new System.Windows.Controls.Canvas
             {
                 Opacity = 1.0,
@@ -502,6 +860,7 @@ namespace Ink_Canvas.Helpers
                 UseLayoutRounding = false,
                 SnapsToDevicePixels = false
             };
+            Panel.SetZIndex(container, 902);
 
             var baseThickness = Math.Max(0.8, drawingAttribs.Width);
             var glowThickness = Math.Max(baseThickness * 2.2, baseThickness + 4);
@@ -517,43 +876,75 @@ namespace Ink_Canvas.Helpers
             container.Children.Add(glowPath);
             container.Children.Add(bodyPath);
             container.Children.Add(corePath);
-            return container;
+
+            return new LaserVisualBundle
+            {
+                Container = container,
+                GlowPath = glowPath,
+                BodyPath = bodyPath,
+                CorePath = corePath,
+                Width = drawingAttribs.Width,
+                Color = drawingAttribs.Color
+            };
         }
 
-        private Geometry CreateLaserCenterlineGeometry(StylusPointCollection stylusPoints)
+        private static void ApplyLaserBundleGeometry(LaserVisualBundle bundle, Geometry geometry)
         {
-            if (stylusPoints == null || stylusPoints.Count == 0)
-                return null;
+            if (bundle == null || geometry == null) return;
+            bundle.GlowPath.Data = geometry;
+            bundle.BodyPath.Data = geometry;
+            bundle.CorePath.Data = geometry;
+        }
 
-            if (stylusPoints.Count == 1)
-            {
-                var point = stylusPoints[0].ToPoint();
-                return new LineGeometry(point, point);
-            }
+        private void UpdateLaserBundleAppearanceIfNeeded(LaserVisualBundle bundle, DrawingAttributes drawingAttribs)
+        {
+            if (bundle == null || drawingAttribs == null) return;
+            if (Math.Abs(bundle.Width - drawingAttribs.Width) < 1e-4 && bundle.Color == drawingAttribs.Color)
+                return;
 
-            var figure = new PathFigure
+            bundle.Width = drawingAttribs.Width;
+            bundle.Color = drawingAttribs.Color;
+
+            var baseThickness = Math.Max(0.8, drawingAttribs.Width);
+            var glowThickness = Math.Max(baseThickness * 2.2, baseThickness + 4);
+            var bodyThickness = Math.Max(1.0, baseThickness * 1.02);
+            var coreThickness = Math.Max(0.85, baseThickness * 0.38);
+            var bodyColor = BlendTowardWhite(drawingAttribs.Color, 0.08);
+            var coreColor = BlendTowardWhite(drawingAttribs.Color, 0.94);
+
+            bundle.GlowPath.StrokeThickness = glowThickness;
+            bundle.GlowPath.Stroke = CreateFrozenOpaqueBrush(drawingAttribs.Color);
+            bundle.GlowPath.Effect = new BlurEffect
             {
-                StartPoint = stylusPoints[0].ToPoint(),
-                IsClosed = false,
-                IsFilled = false
+                Radius = Math.Max(6.0, glowThickness * 0.55),
+                KernelType = KernelType.Gaussian
             };
 
-            var points = new PointCollection();
-            for (int i = 1; i < stylusPoints.Count; i++)
-            {
-                points.Add(stylusPoints[i].ToPoint());
-            }
+            bundle.BodyPath.StrokeThickness = bodyThickness;
+            bundle.BodyPath.Stroke = CreateFrozenOpaqueBrush(bodyColor);
 
-            figure.Segments.Add(new PolyLineSegment(points, true));
-            return new PathGeometry(new[] { figure });
+            bundle.CorePath.StrokeThickness = coreThickness;
+            bundle.CorePath.Stroke = CreateFrozenOpaqueBrush(coreColor);
+            bundle.CorePath.Effect = new BlurEffect
+            {
+                Radius = Math.Max(0.3, coreThickness * 0.12),
+                KernelType = KernelType.Gaussian
+            };
+        }
+
+        private static SolidColorBrush CreateFrozenOpaqueBrush(Color color)
+        {
+            var brush = new SolidColorBrush(Color.FromArgb(255, color.R, color.G, color.B));
+            if (brush.CanFreeze) brush.Freeze();
+            return brush;
         }
 
         private Path CreateLaserLayerPath(Geometry centerlineGeometry, double thickness, Color color, double opacity, double blurRadius)
         {
             var path = new Path
             {
-                Data = centerlineGeometry.Clone(),
-                Stroke = new SolidColorBrush(Color.FromArgb(255, color.R, color.G, color.B)),
+                Data = centerlineGeometry.IsFrozen ? centerlineGeometry : centerlineGeometry.Clone(),
+                Stroke = CreateFrozenOpaqueBrush(color),
                 StrokeThickness = thickness,
                 StrokeStartLineCap = PenLineCap.Round,
                 StrokeEndLineCap = PenLineCap.Round,
@@ -605,7 +996,11 @@ namespace Ink_Canvas.Helpers
 
                     int animDuration = GetStrokeAnimationDuration(stroke);
 
-                    if (isHighlighter || isLaser)
+                    if (isLaser)
+                    {
+                        StartLaserProgressiveFadeAnimation(visual, stroke, currentOpacity, animDuration);
+                    }
+                    else if (isHighlighter)
                     {
                         StartUnifiedFadeAnimation(visual, stroke, currentOpacity, animDuration);
                     }
@@ -618,6 +1013,93 @@ namespace Ink_Canvas.Helpers
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"开始渐隐动画失败: {ex}", LogHelper.LogType.Error);
+            }
+        }
+
+        /// <summary>
+        /// 激光笔连续弧长从头到尾平滑收回动画：逐帧沿路径长度裁切 3 层霓虹几何，
+        /// 避免离散分段叠加产生的光晕接缝与卡顿，速度受激光笔菜单「渐隐速度倍率」控制。
+        /// </summary>
+        private void StartLaserProgressiveFadeAnimation(UIElement visual, Stroke stroke, double currentOpacity, int duration)
+        {
+            try
+            {
+                if (!_laserVisualBundles.TryGetValue(stroke, out var bundle) || bundle == null)
+                {
+                    StartUnifiedFadeAnimation(visual, stroke, currentOpacity, duration);
+                    return;
+                }
+
+                var points = ExtractPoints(stroke.StylusPoints);
+                var cumulativeLengths = ComputeCumulativeArcLengths(points);
+                double totalLength = cumulativeLengths.Length > 0
+                    ? cumulativeLengths[cumulativeLengths.Length - 1]
+                    : 0.0;
+
+                // 单点点击或极短点状笔迹无法沿路径从头到尾收回，使用平滑整体淡出。
+                if (points.Length < 2 || totalLength < 1.0)
+                {
+                    StartUnifiedFadeAnimation(visual, stroke, currentOpacity, duration);
+                    return;
+                }
+
+                CancelLaserProgressiveAnimation(stroke);
+
+                var state = new LaserProgressiveAnimationState
+                {
+                    Stroke = stroke,
+                    Visual = visual,
+                    Bundle = bundle,
+                    Points = points,
+                    CumulativeLengths = cumulativeLengths,
+                    TotalLength = totalLength,
+                    InitialOpacity = currentOpacity,
+                    StartTicks = Stopwatch.GetTimestamp(),
+                    DurationMs = Math.Max(120.0, duration)
+                };
+
+                state.RenderingHandler = (s, e) =>
+                {
+                    if (state.CleanedUp) return;
+
+                    double elapsedMs = (Stopwatch.GetTimestamp() - state.StartTicks) * 1000.0 / Stopwatch.Frequency;
+                    double progress = Math.Clamp(elapsedMs / state.DurationMs, 0.0, 1.0);
+                    if (progress >= 1.0)
+                    {
+                        CancelLaserProgressiveAnimation(stroke);
+                        OnAnimationCompleted(state.Visual, state.Stroke);
+                        return;
+                    }
+
+                    double headDistance = progress * state.TotalLength;
+                    var trimmedPoints = BuildTrimmedPolylineFromDistance(state.Points, state.CumulativeLengths, headDistance);
+                    if (trimmedPoints.Length == 0)
+                    {
+                        CancelLaserProgressiveAnimation(stroke);
+                        OnAnimationCompleted(state.Visual, state.Stroke);
+                        return;
+                    }
+
+                    var trimmedGeometry = BuildLaserStreamGeometry(trimmedPoints);
+                    if (trimmedGeometry != null)
+                        ApplyLaserBundleGeometry(state.Bundle, trimmedGeometry);
+
+                    // 末尾最后 12% 柔和淡出，避免激光尾点突兀消失。
+                    const double tailFadeStart = 0.88;
+                    if (progress > tailFadeStart)
+                    {
+                        double tailProgress = Math.Clamp((progress - tailFadeStart) / (1.0 - tailFadeStart), 0.0, 1.0);
+                        state.Bundle.Container.Opacity = state.InitialOpacity * (1.0 - tailProgress);
+                    }
+                };
+
+                _laserProgressiveAnimations[stroke] = state;
+                CompositionTarget.Rendering += state.RenderingHandler;
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"激光笔从头到尾渐隐动画失败: {ex}", LogHelper.LogType.Error);
+                StartUnifiedFadeAnimation(visual, stroke, currentOpacity, duration);
             }
         }
 
@@ -717,7 +1199,10 @@ namespace Ink_Canvas.Helpers
 
                 originalVisual.Visibility = Visibility.Hidden;
 
-                var segmentContainer = new System.Windows.Controls.Canvas();
+                var segmentContainer = new System.Windows.Controls.Canvas
+                {
+                    IsHitTestVisible = false
+                };
                 var originalAlpha = stroke.DrawingAttributes.Color.A;
                 segmentContainer.Opacity = originalAlpha / 255.0 * opacity;
 
@@ -747,15 +1232,7 @@ namespace Ink_Canvas.Helpers
                     }
                 }
 
-                var parent = _mainWindow.inkCanvas?.Parent as Panel;
-                if (parent != null)
-                {
-                    parent.Children.Add(segmentContainer);
-                }
-                else if (_mainWindow.inkCanvas != null)
-                {
-                    _mainWindow.inkCanvas.Children.Add(segmentContainer);
-                }
+                AttachVisualToHostPanel(segmentContainer);
 
                 StartSegmentedFadeAnimation(segments, stroke, originalVisual, duration, segmentContainer);
             }
@@ -951,16 +1428,7 @@ namespace Ink_Canvas.Helpers
             try
             {
                 CancelSegmentedAnimation(originalStroke);
-
-                var parent = _mainWindow.inkCanvas?.Parent as Panel;
-                if (parent != null && parent.Children.Contains(container))
-                {
-                    parent.Children.Remove(container);
-                }
-                else if (_mainWindow.inkCanvas != null && _mainWindow.inkCanvas.Children.Contains(container))
-                {
-                    _mainWindow.inkCanvas.Children.Remove(container);
-                }
+                RemoveVisualFromHostPanel(container);
 
                 OnAnimationCompleted(originalVisual, originalStroke);
             }
@@ -1094,15 +1562,7 @@ namespace Ink_Canvas.Helpers
                 }
 
                 // 从父容器中移除墨迹
-                var parent = _mainWindow.inkCanvas?.Parent as Panel;
-                if (parent != null && parent.Children.Contains(visual))
-                {
-                    parent.Children.Remove(visual);
-                }
-                else if (_mainWindow.inkCanvas != null && _mainWindow.inkCanvas.Children.Contains(visual))
-                {
-                    _mainWindow.inkCanvas.Children.Remove(visual);
-                }
+                RemoveVisualFromHostPanel(visual);
 
                 // 清除 RenderTransform 引用
                 visual.RenderTransform = null;

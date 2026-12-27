@@ -157,6 +157,17 @@ namespace Ink_Canvas
             return null;
         }
 
+        internal BoardToolbarButton GetBoardEraserToolbarButton(int variant)
+        {
+            if (FindView("board.eraser") is BoardToolbarButton integrated
+                && ToolGroupViewProperties.GetIntegratedEraser(integrated))
+                return integrated;
+            var id = variant == 1 ? "board.strokeEraser" : "board.eraser";
+            if (FindView(id) is BoardToolbarButton button) return button;
+            return FindView("board.eraser") as BoardToolbarButton
+                   ?? FindView("board.strokeEraser") as BoardToolbarButton;
+        }
+
         public void SwitchToPreviousPage()
         {
             BtnWhiteBoardSwitchPrevious_Click(this, null);
@@ -209,15 +220,16 @@ namespace Ink_Canvas
             {
                 _integratedEraserType = 0;
                 ApplyIntegratedEraserTypeCore(0);
+                UpdateToolbarComponentVisibility();
                 HideSubPanels("eraser", true);
                 return;
             }
-            BoardEraserIcon_Click(null, null);
+            SelectBoardEraserVariant(0, FindView("board.eraser"));
         }
 
         public void SelectStrokeEraser()
         {
-            BoardEraserIconByStrokes_Click(null, null);
+            SelectBoardEraserVariant(1, FindView("board.strokeEraser"));
         }
 
         public void SelectShape()
@@ -410,7 +422,7 @@ namespace Ink_Canvas
             SetPopupPlacementTarget(SelectionOptionsPopup, "board.select");
             SetPopupPlacementTarget(BackgroundPalette, "board.backgroundColor");
             UpdateBoardPenPalettePlacementTarget();
-            SetPopupPlacementTarget(BoardEraserSizePanel, "board.eraser");
+            UpdateBoardEraserPopupPlacementTarget();
             SetPopupPlacementTarget(BoardBorderDrawShape, "board.shape");
             SetPopupPlacementTarget(BoardImageOptionsPanel, "board.insertImage");
             SetPopupPlacementTarget(BoardBorderToolsPopup, "board.tools");
@@ -421,6 +433,13 @@ namespace Ink_Canvas
             var button = GetBoardPenToolbarButton(penType);
             if (button != null && BoardPenPalette != null)
                 BoardPenPalette.PlacementTarget = button;
+        }
+
+        private void UpdateBoardEraserPopupPlacementTarget()
+        {
+            var button = GetBoardEraserToolbarButton(_integratedEraserType);
+            if (button != null && BoardEraserSizePanel != null)
+                BoardEraserSizePanel.PlacementTarget = button;
         }
 
         private void SetPopupPlacementTarget(Popup popup, string buttonId)

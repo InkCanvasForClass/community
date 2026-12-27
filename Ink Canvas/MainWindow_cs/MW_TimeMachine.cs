@@ -42,10 +42,10 @@ namespace Ink_Canvas
         private bool _lastToolbarHasInkState;
 
         /// <summary>
-        /// 是否为点橡皮擦模式
+        /// 是否为点橡皮擦模式（含实时 GPU 面积擦抬手一次性截断提交）
         /// </summary>
         private bool IsEraseHistoryBatchingActive =>
-            ShouldBatchStrokeEraseHistory(inkCanvas.EditingMode, isPalmEraserActive);
+            _committingLiveAreaErase || ShouldBatchStrokeEraseHistory(inkCanvas.EditingMode, isPalmEraserActive);
 
         // Palm erasing temporarily switches InkCanvas to None to suppress its built-in eraser.
         // It must nevertheless use the same grouped undo history as point/area erasing.
@@ -71,12 +71,41 @@ namespace Ink_Canvas
         /// 笔画操作历史记录
         /// </summary>
         private Dictionary<Stroke, Tuple<StylusPointCollection, StylusPointCollection>> StrokeManipulationHistory;
+        private Dictionary<FilledGlyphStroke, Tuple<Geometry, Geometry>> _strokeManipulationGeometryHistory;
 
         /// <summary>
         /// 笔画初始状态历史记录
         /// </summary>
         private Dictionary<Stroke, StylusPointCollection> StrokeInitialHistory =
             new Dictionary<Stroke, StylusPointCollection>();
+
+        private Dictionary<FilledGlyphStroke, Geometry> _strokeInitialGeometryHistory;
+        private Dictionary<FilledGlyphStroke, Geometry> StrokeInitialGeometryHistory =>
+            _strokeInitialGeometryHistory ??= new Dictionary<FilledGlyphStroke, Geometry>();
+
+        internal static bool AreDrawingAttributesEqual(DrawingAttributes a, DrawingAttributes b)
+        {
+            if (ReferenceEquals(a, b)) return true;
+            if (a == null || b == null) return false;
+            if (Math.Abs(a.Width - b.Width) > 1e-6 || Math.Abs(a.Height - b.Height) > 1e-6)
+                return false;
+            Matrix ta = a.StylusTipTransform;
+            Matrix tb = b.StylusTipTransform;
+            if (Math.Abs(ta.M11 - tb.M11) > 1e-6
+                || Math.Abs(ta.M12 - tb.M12) > 1e-6
+                || Math.Abs(ta.M21 - tb.M21) > 1e-6
+                || Math.Abs(ta.M22 - tb.M22) > 1e-6
+                || Math.Abs(ta.OffsetX - tb.OffsetX) > 1e-6
+                || Math.Abs(ta.OffsetY - tb.OffsetY) > 1e-6)
+                return false;
+            if (a.Color != b.Color
+                || a.StylusTip != b.StylusTip
+                || a.IsHighlighter != b.IsHighlighter
+                || a.IgnorePressure != b.IgnorePressure
+                || a.FitToCurve != b.FitToCurve)
+                return false;
+            return a.Equals(b);
+        }
 
         /// <summary>
         /// 绘制属性历史记录
@@ -108,10 +137,32 @@ namespace Ink_Canvas
         /// <param name="item">时间机器历史记录项</param>
         internal void ApplyHistoryToCanvas(TimeMachineHistory item, InkCanvas applyCanvas = null, bool? includeElements = null)
         {
+            if (item == null) return;
+            var target = applyCanvas ?? inkCanvas;
+            bool isMainCanvas = applyCanvas == null && ReferenceEquals(target, inkCanvas);
+            if (isMainCanvas) _gpuInkHost?.BeginBatchUpdate();
+            try
+            {
+                ApplyHistoryToCanvasCore(item, applyCanvas, includeElements);
+            }
+            finally
+            {
+                if (isMainCanvas)
+                {
+                    _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
+                    if (_gpuInkHost?.HasPendingWork == true)
+                        _gpuInkHost.SettleHeldPreviewNow();
+                }
+            }
+        }
+
+        private void ApplyHistoryToCanvasCore(TimeMachineHistory item, InkCanvas applyCanvas, bool? includeElements)
+        {
+            if (item == null) return;
             if (item.GroupedHistories != null)
             {
                 foreach (var entry in item.GroupedHistories)
-                    ApplyHistoryToCanvas(entry, applyCanvas, includeElements);
+                    ApplyHistoryToCanvasCore(entry, applyCanvas, includeElements);
                 return;
             }
             _currentCommitType = CommitReason.CodeInput;
@@ -133,7 +184,11 @@ namespace Ink_Canvas
                     return;
                 }
                 new UInkCanvasReplay(target, replayElements, restoreLayout).Apply(item);
-                if (applyCanvas == null) ApplyPluginUndoState(item.PluginId, PluginStateAtHistoryEntry(item));
+                if (applyCanvas == null)
+                {
+                    SyncInitialGeometryHistoryAfterReplay(item);
+                    ApplyPluginUndoState(item.PluginId, PluginStateAtHistoryEntry(item));
+                }
             }
             // 撤销重做后回到用户输入，避免保留 ShapeDrawing 等状态而跳过后续笔画入栈。
             finally
@@ -141,6 +196,32 @@ namespace Ink_Canvas
                 _currentCommitType = CommitReason.UserInput;
                 if (applyCanvas == null)
                     RefreshSelectionChromeAfterHistoryReplay();
+            }
+        }
+
+        private void SyncInitialGeometryHistoryAfterReplay(TimeMachineHistory item)
+        {
+            if (item == null || inkCanvas?.Strokes == null) return;
+            if (item.GlyphGeometries != null)
+            {
+                foreach (var glyph in item.GlyphGeometries.Keys)
+                    if (glyph?.GlyphGeometry != null && inkCanvas.Strokes.Contains(glyph))
+                        StrokeInitialGeometryHistory[glyph] = glyph.GlyphGeometry;
+            }
+            if (item.HasAffineTransform)
+            {
+                if (item.AffineAfterGeometries != null)
+                {
+                    foreach (var glyph in item.AffineAfterGeometries.Keys)
+                        if (glyph?.GlyphGeometry != null && inkCanvas.Strokes.Contains(glyph))
+                            StrokeInitialGeometryHistory[glyph] = glyph.GlyphGeometry;
+                }
+                if (item.AffineStrokes != null)
+                {
+                    foreach (var stroke in item.AffineStrokes)
+                        if (stroke is FilledGlyphStroke glyph && glyph.GlyphGeometry != null && inkCanvas.Strokes.Contains(glyph))
+                            StrokeInitialGeometryHistory[glyph] = glyph.GlyphGeometry;
+                }
             }
         }
 
@@ -567,6 +648,8 @@ namespace Ink_Canvas
                 stroke.StylusPointsReplaced -= Stroke_StylusPointsReplaced;
                 stroke.DrawingAttributesChanged -= Stroke_DrawingAttributesChanged;
                 StrokeInitialHistory.Remove(stroke);
+                if (stroke is FilledGlyphStroke removedGlyph)
+                    _strokeInitialGeometryHistory?.Remove(removedGlyph);
                 DeferredStrokeInitialHistory.Remove(stroke);
 
                 // 清理绘制属性历史记录中的已移除笔画，防止内存泄漏
@@ -584,6 +667,8 @@ namespace Ink_Canvas
                 stroke.DrawingAttributesChanged += Stroke_DrawingAttributesChanged;
                 DeferredStrokeInitialHistory.Remove(stroke);
                 StrokeInitialHistory[stroke] = stroke.StylusPoints.Clone();
+                if (stroke is FilledGlyphStroke addedGlyph && addedGlyph.GlyphGeometry != null)
+                    StrokeInitialGeometryHistory[addedGlyph] = addedGlyph.GlyphGeometry;
             }
 
             if (_currentCommitType == CommitReason.CodeInput || _currentCommitType == CommitReason.ShapeDrawing) return;
@@ -779,9 +864,22 @@ namespace Ink_Canvas
                     new Dictionary<Stroke, Tuple<StylusPointCollection, StylusPointCollection>>();
             }
 
-            StrokeManipulationHistory[sender as Stroke] =
-                new Tuple<StylusPointCollection, StylusPointCollection>(StrokeInitialHistory[sender as Stroke],
-                    (sender as Stroke).StylusPoints.Clone());
+            var changedStroke = sender as Stroke;
+            if (changedStroke != null && StrokeInitialHistory.TryGetValue(changedStroke, out var initialPts))
+            {
+                StrokeManipulationHistory[changedStroke] =
+                    new Tuple<StylusPointCollection, StylusPointCollection>(initialPts,
+                        changedStroke.StylusPoints.Clone());
+                if (changedStroke is FilledGlyphStroke glyph
+                    && glyph.GlyphGeometry != null
+                    && StrokeInitialGeometryHistory.TryGetValue(glyph, out var initialGeom)
+                    && initialGeom != null
+                    && !ReferenceEquals(initialGeom, glyph.GlyphGeometry))
+                {
+                    _strokeManipulationGeometryHistory ??= new Dictionary<FilledGlyphStroke, Tuple<Geometry, Geometry>>();
+                    _strokeManipulationGeometryHistory[glyph] = Tuple.Create(initialGeom, glyph.GlyphGeometry);
+                }
+            }
             if ((StrokeManipulationHistory.Count == count || sender == null)
                 && dec.Count == 0)
             {
@@ -795,15 +893,29 @@ namespace Ink_Canvas
         /// </summary>
         private void CommitPendingStrokeManipulationHistory()
         {
-            if (StrokeManipulationHistory == null || StrokeManipulationHistory.Count == 0) return;
+            if ((StrokeManipulationHistory == null || StrokeManipulationHistory.Count == 0)
+                && (_strokeManipulationGeometryHistory == null || _strokeManipulationGeometryHistory.Count == 0))
+                return;
 
-            timeMachine.CommitStrokeManipulationHistory(StrokeManipulationHistory);
-            foreach (var item in StrokeManipulationHistory)
+            var glyphHistory = _strokeManipulationGeometryHistory?.Count > 0 ? _strokeManipulationGeometryHistory : null;
+            timeMachine.CommitStrokeManipulationHistory(StrokeManipulationHistory, null, null, glyphHistory);
+            if (StrokeManipulationHistory != null)
             {
-                StrokeInitialHistory[item.Key] = item.Value.Item2;
+                foreach (var item in StrokeManipulationHistory)
+                {
+                    StrokeInitialHistory[item.Key] = item.Value.Item2;
+                }
+            }
+            if (glyphHistory != null)
+            {
+                foreach (var item in glyphHistory)
+                {
+                    StrokeInitialGeometryHistory[item.Key] = item.Value.Item2;
+                }
             }
 
             StrokeManipulationHistory = null;
+            _strokeManipulationGeometryHistory = null;
 
             // 视频展台模式：墨迹被移动/缩放后，旋转基准已过期，重置以便下次旋转重新保存
             if (_isVideoPresenterSpecialMode && !_isApplyingRotationToStrokes)

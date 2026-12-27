@@ -1770,6 +1770,8 @@ namespace Ink_Canvas
             state.LastRawW = ev.RawW;
             state.LastRawH = ev.RawH;
             MarkCanvasPointerSource(isMouse: false, isPen: isPen);
+            if (!isPen)
+                UpdateTouchCursorDot(point, active: true);
 
             if (isPen)
             {
@@ -1912,7 +1914,12 @@ namespace Ink_Canvas
             }
 
             // 手掌分组优先：判定成立后本轮所有触点都不再书写，直接走擦除。
-            if (state.PalmGroupTracked && UpdateRawPalmGroup(ev.StableId, state, point)) return;
+            if (state.PalmGroupTracked && UpdateRawPalmGroup(ev.StableId, state, point))
+            {
+                HideTouchCursorDot();
+                return;
+            }
+            UpdateTouchCursorDot(point, active: true);
 
             if (_rawPalmActive)
             {
@@ -2048,6 +2055,8 @@ namespace Ink_Canvas
             {
                 state.SuppressedByUi = false;
                 _rawContacts.Remove(ev.StableId);
+                if (!state.IsPen && CountActiveCanvasRawTouches() == 0)
+                    HideTouchCursorDot();
                 return;
             }
 
@@ -2075,6 +2084,8 @@ namespace Ink_Canvas
             }
 
             _rawContacts.Remove(ev.StableId);
+            if (!state.IsPen && CountActiveCanvasRawTouches() == 0)
+                HideTouchCursorDot();
 
             if (!state.IsPen && _rawGestureActive)
             {
@@ -3139,6 +3150,9 @@ namespace Ink_Canvas
         private bool RawBoothInkKeepsWpfEditingNone =>
             RawBoothWpfInkMustStayNone
             && (_currentToolMode == "pen" || _currentToolMode == "color");
+
+        internal bool ShouldKeepWpfEditingModeNoneForRawInput() =>
+            RawBoothInkKeepsWpfEditingNone || IsWinRTInkPipelineAvailable;
 
         /// <summary>展台 + raw 触摸栈启用时，WPF InkCanvas 不允许进入 Ink（会启动 DynamicRenderer）。</summary>
         private bool RawBoothWpfInkMustStayNone =>

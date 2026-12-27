@@ -77,9 +77,13 @@ PS_INPUT main(uint id : SV_VertexID)
     }
 
     // Mode 8: one world-space tile quad transformed by the current model-to-screen matrix.
+    // Select exact min/max bounds per corner rather than lerp() so adjacent tiles sharing
+    // tileA.Right == tileB.Left emit bit-identical vertices without 1-ULP cracks.
     if (mode == 8)
     {
-        float2 worldPos = lerp(rectBounds.xy, rectBounds.zw, templatePos);
+        float2 worldPos = float2(
+            templatePos.x < 0.5 ? rectBounds.x : rectBounds.z,
+            templatePos.y < 0.5 ? rectBounds.y : rectBounds.w);
         float2 screenPos = float2(
             worldPos.x * viewTransform.x + worldPos.y * viewTransform2.x + viewTransform.z,
             worldPos.x * viewTransform2.y + worldPos.y * viewTransform.y + viewTransform.w);

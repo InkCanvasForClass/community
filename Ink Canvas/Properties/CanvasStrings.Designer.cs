@@ -202,6 +202,22 @@ namespace Ink_Canvas.Properties
 
         public static string Canvas_CustomPenCursorFilter => ResourceManager.GetString(nameof(Canvas_CustomPenCursorFilter), _resourceCulture);
 
+        public static string Canvas_CursorType_PenDot => ResourceManager.GetString(nameof(Canvas_CursorType_PenDot), _resourceCulture);
+
+        public static string Canvas_CursorType_Hidden => ResourceManager.GetString(nameof(Canvas_CursorType_Hidden), _resourceCulture);
+
+        public static string Canvas_StylusCursor => ResourceManager.GetString(nameof(Canvas_StylusCursor), _resourceCulture);
+
+        public static string Canvas_StylusCursorHint => ResourceManager.GetString(nameof(Canvas_StylusCursorHint), _resourceCulture);
+
+        public static string Canvas_StylusCursorType => ResourceManager.GetString(nameof(Canvas_StylusCursorType), _resourceCulture);
+
+        public static string Canvas_TouchCursor => ResourceManager.GetString(nameof(Canvas_TouchCursor), _resourceCulture);
+
+        public static string Canvas_TouchCursorHint => ResourceManager.GetString(nameof(Canvas_TouchCursorHint), _resourceCulture);
+
+        public static string Canvas_TouchCursorType => ResourceManager.GetString(nameof(Canvas_TouchCursorType), _resourceCulture);
+
         public static string Canvas_SwitchBackAfterEraser => ResourceManager.GetString(nameof(Canvas_SwitchBackAfterEraser), _resourceCulture);
 
         public static string Canvas_SwitchBackAfterEraserHint => ResourceManager.GetString(nameof(Canvas_SwitchBackAfterEraserHint), _resourceCulture);

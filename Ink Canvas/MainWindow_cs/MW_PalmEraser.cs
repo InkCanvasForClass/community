@@ -623,7 +623,12 @@ namespace Ink_Canvas
             _palmHeight = height;
             _palmLastPoint = null;
             EnableEraserOverlay();
-            if (eraserOverlayCanvas != null) eraserOverlayCanvas.IsHitTestVisible = false;
+            if (eraserOverlayCanvas != null)
+            {
+                eraserOverlayCanvas.IsHitTestVisible = false;
+                // ScreenChromeWindow 是 WS_EX_LAYERED 分层窗，必须把背景设为 alpha=0 才真正穿透。
+                eraserOverlayCanvas.Background = System.Windows.Media.Brushes.Transparent;
+            }
             EraserOverlay_PointerDown(inkCanvas);
             MovePalmEraser(position, width, height);
         }
@@ -639,15 +644,19 @@ namespace Ink_Canvas
             {
                 eraserWidth = width;
                 _palmHeight = height;
-                // 尺寸变化只重建命中器，不拆分同一次手掌擦的撤销记录。
-                if (hitTester != null)
+                // 非 GPU 实时透明擦除路径才需要重建 WPF 增量命中器；
+                // GPU 实时擦除路径直接记录逐点尺寸，抬手时统一截断。
+                if (!_geometryEraserUsesLiveGpu)
                 {
-                    hitTester.StrokeHit -= EraserGeometry_StrokeHit;
-                    hitTester.EndHitTesting();
+                    if (hitTester != null)
+                    {
+                        hitTester.StrokeHit -= EraserGeometry_StrokeHit;
+                        hitTester.EndHitTesting();
+                    }
+                    hitTester = inkCanvas.Strokes.GetIncrementalStrokeHitTester(CreateGeometryEraserShape());
+                    hitTester.StrokeHit += EraserGeometry_StrokeHit;
+                    if (_palmLastPoint.HasValue) hitTester.AddPoint(_palmLastPoint.Value);
                 }
-                hitTester = inkCanvas.Strokes.GetIncrementalStrokeHitTester(CreateGeometryEraserShape());
-                hitTester.StrokeHit += EraserGeometry_StrokeHit;
-                if (_palmLastPoint.HasValue) hitTester.AddPoint(_palmLastPoint.Value);
                 if (eraserFeedback != null)
                 {
                     eraserFeedback.Width = width;

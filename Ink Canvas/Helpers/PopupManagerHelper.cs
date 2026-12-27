@@ -32,6 +32,12 @@ namespace Ink_Canvas.Helpers
 
         public Func<bool> ShouldBeTopmost { get; set; }
 
+        /// <summary>
+        /// 非置顶模式下返回当前最高伴随透明窗（浮动工具栏 / 侧栏 / ScreenChromeWindow）的 HWND，
+        /// 让 Popup 直接插在它上方，避免把主窗口拉上来或被全屏橡皮层压住。
+        /// </summary>
+        public Func<IntPtr> GetHighestChromeHwnd { get; set; }
+
         private bool CheckShouldBeTopmost()
         {
             return ShouldBeTopmost == null || ShouldBeTopmost();
@@ -104,6 +110,7 @@ namespace Ink_Canvas.Helpers
             if (popup == null) return;
 
             Controls.TapClickHelper.ConfigurePopupForTouch(popup);
+            AnimationsHelper.TrackPopupTouchContacts(popup);
             if (popup.Child is FrameworkElement child)
             {
                 child.Visibility = Visibility.Visible;
@@ -244,12 +251,90 @@ namespace Ink_Canvas.Helpers
 
         public void OnOwnerActivated()
         {
-            foreach (var popup in _openPopups)
+            EnsureOpenPopupsAboveChrome();
+        }
+
+        /// <summary>
+        /// 在伴随透明窗口（ScreenChromeWindow / 侧栏 / 浮动工具栏）重排 Z 序后，
+        /// 把所有已打开的 Popup 及其子 Popup（如 ComboBox 下拉）重新置回最上层，
+        /// 且绝不反向搬动主窗口 HWND，避免再次触发主窗口 WM_WINDOWPOSCHANGED 形成互相盖住的死循环。
+        /// </summary>
+        public void EnsureOpenPopupsAboveChrome()
+        {
+            if (_openPopups.Count == 0) return;
+
+            var snapshot = new List<Popup>(_openPopups);
+            for (int i = 0; i < snapshot.Count; i++)
             {
+                var popup = snapshot[i];
+                if (popup == null || !popup.IsOpen)
+                {
+                    _openPopups.Remove(popup);
+                    _hwndCache.Remove(popup);
+                    continue;
+                }
+
                 FixPopupZOrder(popup);
                 if (popup.Child is FrameworkElement child)
                     FixChildPopups(child);
             }
+        }
+
+        /// <summary>
+        /// 检查给定屏幕物理像素点是否落在任意已打开的注册 Popup 或其子 Popup（如 ComboBox 下拉）窗口矩形内。
+        /// 供 ScreenChromeWindow 在面积擦全屏覆盖层启用时做 WM_NCHITTEST 穿透兜底。
+        /// </summary>
+        public bool IsScreenPointOverOpenPopup(Point screenPx)
+        {
+            if (_openPopups.Count == 0) return false;
+
+            foreach (var popup in _openPopups)
+            {
+                if (popup == null || !popup.IsOpen) continue;
+                var popupHwnd = GetPopupHwnd(popup);
+                if (IsScreenPointInVisibleHwnd(popupHwnd, screenPx))
+                    return true;
+
+                if (popup.Child is FrameworkElement child && IsScreenPointInOpenChildPopup(child, screenPx))
+                    return true;
+            }
+            return false;
+        }
+
+        internal static bool IsScreenPointInOpenPopupTree(Popup popup, Point screenPx)
+        {
+            if (popup == null || !popup.IsOpen || popup.Child == null) return false;
+            if (PresentationSource.FromVisual(popup.Child) is HwndSource source
+                && IsScreenPointInVisibleHwnd(source.Handle, screenPx))
+            {
+                return true;
+            }
+            return popup.Child is FrameworkElement child && IsScreenPointInOpenChildPopup(child, screenPx);
+        }
+
+        private static bool IsScreenPointInOpenChildPopup(FrameworkElement root, Point screenPx)
+        {
+            foreach (var childPopup in FindVisualChildren<Popup>(root))
+            {
+                if (!childPopup.IsOpen || childPopup.Child == null) continue;
+                if (PresentationSource.FromVisual(childPopup.Child) is HwndSource source
+                    && IsScreenPointInVisibleHwnd(source.Handle, screenPx))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool IsScreenPointInVisibleHwnd(IntPtr hwnd, Point screenPx)
+        {
+            if (hwnd == IntPtr.Zero) return false;
+            var h = new HWND(hwnd);
+            if (!PInvoke.IsWindow(h) || !PInvoke.IsWindowVisible(h)) return false;
+            if (!PInvoke.GetWindowRect(h, out RECT rect)) return false;
+            if (rect.right <= rect.left || rect.bottom <= rect.top) return false;
+            return screenPx.X >= rect.left && screenPx.X < rect.right
+                && screenPx.Y >= rect.top && screenPx.Y < rect.bottom;
         }
 
         public static void NotifyTopmostMaintained()
@@ -311,29 +396,7 @@ namespace Ink_Canvas.Helpers
                 if (popupHwnd == IntPtr.Zero) return;
 
                 var shouldBeTopmost = CheckShouldBeTopmost();
-
-                if (shouldBeTopmost)
-                {
-                    PInvoke.SetWindowPos(new HWND(popupHwnd), new HWND(NativeWindowHelper.HWND_TOPMOST), 0, 0, 0, 0,
-                        SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
-
-                    if (_ownerHwnd != IntPtr.Zero)
-                    {
-                        PInvoke.SetWindowPos(new HWND(_ownerHwnd), new HWND(popupHwnd), 0, 0, 0, 0,
-                            SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
-                    }
-                }
-                else
-                {
-                    int exStyle = PInvoke.GetWindowLong(new HWND(popupHwnd), WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
-                    if ((exStyle & NativeWindowHelper.WS_EX_TOPMOST) != 0)
-                    {
-                        PInvoke.SetWindowLong(new HWND(popupHwnd), WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, exStyle & ~NativeWindowHelper.WS_EX_TOPMOST);
-                    }
-
-                    PInvoke.SetWindowPos(new HWND(popupHwnd), new HWND(NativeWindowHelper.HWND_NOTOPMOST), 0, 0, 0, 0,
-                        SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
-                }
+                ApplyPopupHwndZOrder(popupHwnd, shouldBeTopmost);
             }
             catch (Exception ex)
             {
@@ -341,9 +404,74 @@ namespace Ink_Canvas.Helpers
             }
         }
 
+        internal void ApplyExternalPopupZOrder(Popup popup)
+        {
+            if (popup == null || !popup.IsOpen || popup.Child == null) return;
+            try
+            {
+                if (PresentationSource.FromVisual(popup.Child) is HwndSource source
+                    && source.Handle != IntPtr.Zero
+                    && PInvoke.IsWindow(new HWND(source.Handle)))
+                {
+                    ApplyPopupHwndZOrder(source.Handle, CheckShouldBeTopmost());
+                    if (popup.Child is FrameworkElement child)
+                        FixChildPopups(child);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[PopupManager] ApplyExternalPopupZOrder failed: {ex.Message}");
+            }
+        }
+
+        private void ApplyPopupHwndZOrder(IntPtr popupHwnd, bool shouldBeTopmost)
+        {
+            var hwnd = new HWND(popupHwnd);
+            if (shouldBeTopmost)
+            {
+                // 只把 Popup 自己提升到 HWND_TOPMOST，绝不能再用 SetWindowPos(_ownerHwnd, popupHwnd)
+                // 把主窗口拉上来——那样会立刻触发主窗口 WM_WINDOWPOSCHANGED → EnsureChromeWindowZOrderStack，
+                // 导致 ScreenChromeWindow（及其全屏 #01000000 橡皮覆盖层）反手盖到刚刚打开的 Popup 上方。
+                PInvoke.SetWindowPos(hwnd, new HWND(NativeWindowHelper.HWND_TOPMOST), 0, 0, 0, 0,
+                    SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
+                return;
+            }
+
+            int exStyle = PInvoke.GetWindowLong(hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
+            if ((exStyle & NativeWindowHelper.WS_EX_TOPMOST) != 0)
+            {
+                PInvoke.SetWindowLong(hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, exStyle & ~NativeWindowHelper.WS_EX_TOPMOST);
+                PInvoke.SetWindowPos(hwnd, new HWND(NativeWindowHelper.HWND_NOTOPMOST), 0, 0, 0, 0,
+                    SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
+            }
+
+            IntPtr anchorRaw = IntPtr.Zero;
+            try { anchorRaw = GetHighestChromeHwnd?.Invoke() ?? IntPtr.Zero; }
+            catch { anchorRaw = IntPtr.Zero; }
+            if (anchorRaw == IntPtr.Zero || anchorRaw == popupHwnd || !PInvoke.IsWindow(new HWND(anchorRaw)))
+                anchorRaw = _ownerHwnd;
+
+            HWND insertAfter = HWND.Null; // HWND_TOP in non-topmost band
+            if (anchorRaw != IntPtr.Zero && anchorRaw != popupHwnd && PInvoke.IsWindow(new HWND(anchorRaw)))
+            {
+                HWND prev = PInvoke.GetWindow(new HWND(anchorRaw), GET_WINDOW_CMD.GW_HWNDPREV);
+                if (prev == hwnd) return;
+                if (prev != IntPtr.Zero
+                    && (PInvoke.GetWindowLong(prev, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE)
+                        & (int)WINDOW_EX_STYLE.WS_EX_TOPMOST) == 0)
+                {
+                    insertAfter = prev;
+                }
+            }
+
+            PInvoke.SetWindowPos(hwnd, insertAfter, 0, 0, 0, 0,
+                SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
+        }
+
         private void FixChildPopups(FrameworkElement root)
         {
-            if (root == null || !CheckShouldBeTopmost()) return;
+            if (root == null) return;
+            bool shouldBeTopmost = CheckShouldBeTopmost();
 
             try
             {
@@ -352,10 +480,9 @@ namespace Ink_Canvas.Helpers
                     if (childPopup.IsOpen && childPopup.Child != null)
                     {
                         var source = PresentationSource.FromVisual(childPopup.Child) as HwndSource;
-                        if (source?.Handle != IntPtr.Zero)
+                        if (source?.Handle != IntPtr.Zero && PInvoke.IsWindow(new HWND(source.Handle)))
                         {
-                            PInvoke.SetWindowPos(new HWND(source.Handle), new HWND(NativeWindowHelper.HWND_TOPMOST), 0, 0, 0, 0,
-                                SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
+                            ApplyPopupHwndZOrder(source.Handle, shouldBeTopmost);
                         }
                     }
                 }

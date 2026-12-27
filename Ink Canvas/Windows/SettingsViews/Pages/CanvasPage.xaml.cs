@@ -43,10 +43,18 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     BrushAutoRestoreTimesTextBox.Text = settings.Canvas.BrushAutoRestoreTimes ?? string.Empty;
                     LoadBrushAutoRestoreColor(settings.Canvas.BrushAutoRestoreColor);
 
-                    // 鼠标光标默认系统指针，可选内置画笔预设或自定义文件；手写笔固定显示随笔尖圆点。
+                    // 鼠标 / 数位板笔 / 触摸屏光标分别独立配置。
                     ComboBoxMouseCursorType.SelectedIndex = MouseCursorTypeToComboIndex(settings.Canvas.MouseCursorType);
                     CustomMouseCursorPathText.Text = settings.Canvas.CustomMouseCursorPath ?? string.Empty;
                     UpdateCustomMouseCursorPathVisibility();
+
+                    ComboBoxStylusCursorType.SelectedIndex = Math.Clamp(settings.Canvas.StylusCursorType, 0, 4);
+                    CustomStylusCursorPathText.Text = settings.Canvas.CustomStylusCursorPath ?? string.Empty;
+                    UpdateCustomStylusCursorPathVisibility();
+
+                    ComboBoxTouchCursorType.SelectedIndex = Math.Clamp(settings.Canvas.TouchCursorType, 0, 4);
+                    CustomTouchCursorPathText.Text = settings.Canvas.CustomTouchCursorPath ?? string.Empty;
+                    UpdateCustomTouchCursorPathVisibility();
 
                     // 加载扩展画布提示自动隐藏延时（设置存储为毫秒，界面以秒为单位）
                     if (settings.Canvas.EdgeExpandAutoHideMs < 1000 || settings.Canvas.EdgeExpandAutoHideMs > 30000)
@@ -241,6 +249,26 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             SettingsManager.SaveSettingsToFile();
             SettingsActionHub.OnMouseCursorTypeChanged(cursorType);
             UpdateCustomMouseCursorPathVisibility();
+        }
+
+        private void ComboBoxStylusCursorType_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_isLoaded || ComboBoxStylusCursorType.SelectedIndex < 0) return;
+            int cursorType = Math.Clamp(ComboBoxStylusCursorType.SelectedIndex, 0, 4);
+            SettingsManager.Settings.Canvas.StylusCursorType = cursorType;
+            SettingsManager.SaveSettingsToFile();
+            SettingsActionHub.OnStylusCursorTypeChanged(cursorType);
+            UpdateCustomStylusCursorPathVisibility();
+        }
+
+        private void ComboBoxTouchCursorType_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_isLoaded || ComboBoxTouchCursorType.SelectedIndex < 0) return;
+            int cursorType = Math.Clamp(ComboBoxTouchCursorType.SelectedIndex, 0, 4);
+            SettingsManager.Settings.Canvas.TouchCursorType = cursorType;
+            SettingsManager.SaveSettingsToFile();
+            SettingsActionHub.OnTouchCursorTypeChanged(cursorType);
+            UpdateCustomTouchCursorPathVisibility();
         }
 
         private void EdgeExpandHintAutoHideDelaySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -486,7 +514,19 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 ComboIndexToMouseCursorType(ComboBoxMouseCursorType.SelectedIndex) == 1;
         }
 
-        private void SelectCustomMouseCursor_Click(object sender, RoutedEventArgs e)
+        private void UpdateCustomStylusCursorPathVisibility()
+        {
+            if (CardCustomStylusCursorPath == null) return;
+            CardCustomStylusCursorPath.IsEnabled = ComboBoxStylusCursorType.SelectedIndex == 3;
+        }
+
+        private void UpdateCustomTouchCursorPathVisibility()
+        {
+            if (CardCustomTouchCursorPath == null) return;
+            CardCustomTouchCursorPath.IsEnabled = ComboBoxTouchCursorType.SelectedIndex == 4;
+        }
+
+        private static string BrowseCustomCursorFile()
         {
             var filter = CanvasStrings.Canvas_CustomPenCursorFilter;
             if (string.IsNullOrWhiteSpace(filter))
@@ -498,14 +538,37 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 Title = CanvasStrings.Canvas_SelectCustomPenCursor
             };
 
-            if (dialog.ShowDialog() == true)
-            {
-                var path = dialog.FileName;
-                SettingsManager.Settings.Canvas.CustomMouseCursorPath = path;
-                CustomMouseCursorPathText.Text = path;
-                SettingsManager.SaveSettingsToFile();
-                SettingsActionHub.OnCustomMouseCursorPathChanged();
-            }
+            return dialog.ShowDialog() == true ? dialog.FileName : null;
+        }
+
+        private void SelectCustomMouseCursor_Click(object sender, RoutedEventArgs e)
+        {
+            var path = BrowseCustomCursorFile();
+            if (path == null) return;
+            SettingsManager.Settings.Canvas.CustomMouseCursorPath = path;
+            CustomMouseCursorPathText.Text = path;
+            SettingsManager.SaveSettingsToFile();
+            SettingsActionHub.OnCustomMouseCursorPathChanged();
+        }
+
+        private void SelectCustomStylusCursor_Click(object sender, RoutedEventArgs e)
+        {
+            var path = BrowseCustomCursorFile();
+            if (path == null) return;
+            SettingsManager.Settings.Canvas.CustomStylusCursorPath = path;
+            CustomStylusCursorPathText.Text = path;
+            SettingsManager.SaveSettingsToFile();
+            SettingsActionHub.OnCustomStylusCursorPathChanged();
+        }
+
+        private void SelectCustomTouchCursor_Click(object sender, RoutedEventArgs e)
+        {
+            var path = BrowseCustomCursorFile();
+            if (path == null) return;
+            SettingsManager.Settings.Canvas.CustomTouchCursorPath = path;
+            CustomTouchCursorPathText.Text = path;
+            SettingsManager.SaveSettingsToFile();
+            SettingsActionHub.OnCustomTouchCursorPathChanged();
         }
 
     }

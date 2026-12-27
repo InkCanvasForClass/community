@@ -15,6 +15,7 @@ namespace Ink_Canvas.UInk
         private readonly List<(object Item, int Group)> order = new();
         private readonly Dictionary<Stroke, StylusPointCollection> points = new();
         private readonly Dictionary<Stroke, (DrawingAttributes Value, bool NeedsClone)> attributes = new();
+        private readonly Dictionary<FilledGlyphStroke, Geometry> geometries = new();
         internal readonly Dictionary<UIElement, Transform> ElementTransforms = new();
 
         private int group;
@@ -49,6 +50,20 @@ namespace Ink_Canvas.UInk
             points[stroke] = CreateTransformedPoints(current, matrix);
         }
 
+        protected override void SetGeometry(FilledGlyphStroke glyph, Geometry geometry)
+        {
+            if (glyph != null && geometry != null)
+                geometries[glyph] = geometry;
+        }
+
+        protected override void TransformGeometry(FilledGlyphStroke glyph, Matrix matrix)
+        {
+            if (glyph == null) return;
+            var current = geometries.TryGetValue(glyph, out var value) ? value : glyph.GlyphGeometry;
+            if (current != null)
+                geometries[glyph] = FilledGlyphStroke.TransformGeometry(current, matrix);
+        }
+
         // 已撤销的后续链条目没有独立基线，链首逆变换已经还原到撤销前状态。
         protected override bool TransformUndoneAffineContinuation => false;
 
@@ -56,8 +71,9 @@ namespace Ink_Canvas.UInk
         {
             // 曾在场时生效的编辑也属于历史对象，后续撤销删除时仍需保留。
             foreach (var pair in points) pair.Key.StylusPoints = pair.Value;
+            foreach (var pair in geometries) pair.Key.SetGeometry(pair.Value);
             foreach (var pair in attributes)
-                pair.Key.DrawingAttributes = pair.Value.NeedsClone ? pair.Value.Value.Clone() : pair.Value.Value;
+                pair.Key.DrawingAttributes = pair.Value.Value.Clone();
             var final = new UInkStrokeCollection();
             foreach (var stroke in Visible<Stroke>()) final.AppendNew(stroke);
             if (final.Count != 0) destination.Add(final);
@@ -67,6 +83,7 @@ namespace Ink_Canvas.UInk
 
         internal bool TryGetPoints(Stroke stroke, out StylusPointCollection value) => points.TryGetValue(stroke, out value);
         internal bool TryGetAttributes(Stroke stroke, out (DrawingAttributes Value, bool NeedsClone) value) => attributes.TryGetValue(stroke, out value);
+        internal bool TryGetGeometry(FilledGlyphStroke glyph, out Geometry value) => geometries.TryGetValue(glyph, out value);
 
         internal IEnumerable<T> Visible<T>() where T : class
         {
@@ -83,6 +100,9 @@ namespace Ink_Canvas.UInk
             {
                 var copy = stroke.Clone();
                 if (points.TryGetValue(stroke, out var p)) copy.StylusPoints = p.Clone();
+                if (stroke is FilledGlyphStroke glyph && copy is FilledGlyphStroke glyphCopy
+                    && geometries.TryGetValue(glyph, out var geom))
+                    glyphCopy.SetGeometry(geom);
                 if (attributes.TryGetValue(stroke, out var da)) copy.DrawingAttributes = da.Value.Clone();
                 copies.AppendNew(copy);
             }
@@ -109,7 +129,8 @@ namespace Ink_Canvas.UInk
                 if (stroke is FilledGlyphStroke glyph)
                 {
                     // 保存工作线程只访问冻结的独立几何。验证失败时从真实字形提取轮廓，不能把命中框当轮廓。
-                    var outline = glyph.GlyphGeometry.CloneCurrentValue();
+                    var geom = live == null ? geometries.GetValueOrDefault(glyph) ?? glyph.GlyphGeometry : glyph.GlyphGeometry;
+                    var outline = geom.CloneCurrentValue();
                     outline.Freeze();
                     (page.GlyphFallbacks ??= new Dictionary<Stroke, Geometry>()).Add(copy, outline);
                 }

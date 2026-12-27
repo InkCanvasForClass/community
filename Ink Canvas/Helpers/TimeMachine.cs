@@ -92,12 +92,22 @@ namespace Ink_Canvas.Helpers
             Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>> drawingAttributes,
             Dictionary<UIElement, Tuple<Transform, Transform>> elementTransforms)
         {
+            CommitStrokeManipulationHistory(stylusPointDictionary, drawingAttributes, elementTransforms, null);
+        }
+
+        internal void CommitStrokeManipulationHistory(
+            Dictionary<Stroke, Tuple<StylusPointCollection, StylusPointCollection>> stylusPointDictionary,
+            Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>> drawingAttributes,
+            Dictionary<UIElement, Tuple<Transform, Transform>> elementTransforms,
+            Dictionary<FilledGlyphStroke, Tuple<Geometry, Geometry>> glyphGeometries)
+        {
             AppendHistoryAndCompact(
                 new TimeMachineHistory(stylusPointDictionary,
                     TimeMachineHistoryType.Manipulation)
                 {
                     DrawingAttributes = drawingAttributes,
-                    ElementTransforms = elementTransforms
+                    ElementTransforms = elementTransforms,
+                    GlyphGeometries = glyphGeometries
                 });
         }
 
@@ -124,7 +134,9 @@ namespace Ink_Canvas.Helpers
             Matrix matrix,
             Dictionary<Stroke, StylusPointCollection> afterPoints,
             Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>> drawingAttributes,
-            Dictionary<UIElement, Tuple<Transform, Transform>> elementTransforms)
+            Dictionary<UIElement, Tuple<Transform, Transform>> elementTransforms,
+            Dictionary<FilledGlyphStroke, Geometry> beforeGeometries = null,
+            Dictionary<FilledGlyphStroke, Geometry> afterGeometries = null)
         {
             if (strokes == null || strokes.Count == 0 || !matrix.HasInverse) return;
             var inverse = matrix;
@@ -138,7 +150,9 @@ namespace Ink_Canvas.Helpers
                 AffineMatrix = matrix,
                 AffineMatrixInverse = inverse,
                 AffineStrokes = new List<Stroke>(strokes),
-                AffineAfterPoints = afterPoints
+                AffineAfterPoints = afterPoints,
+                AffineBeforeGeometries = beforeGeometries,
+                AffineAfterGeometries = afterGeometries
             };
             AppendHistoryAndCompact(entry);
         }
@@ -318,12 +332,16 @@ namespace Ink_Canvas.Helpers
         public Dictionary<Stroke, Tuple<StylusPointCollection, StylusPointCollection>> StylusPointDictionary;
         public Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>> DrawingAttributes;
         public Dictionary<UIElement, Tuple<Transform, Transform>> ElementTransforms;
+        internal Dictionary<FilledGlyphStroke, Tuple<Geometry, Geometry>> GlyphGeometries;
         internal bool HasAffineTransform;
         internal Matrix AffineMatrix;
         internal Matrix AffineMatrixInverse;
         internal List<Stroke> AffineStrokes;
         // 链首保存变换后点集；撤销时用逆矩阵还原，连续仿射手势为 null 并由矩阵递推。
         internal Dictionary<Stroke, StylusPointCollection> AffineAfterPoints;
+        // FilledGlyphStroke 的冻结几何快照（仅存引用，零拷贝），确保裁剪荧光笔与字形在撤销/重做时完全同步。
+        internal Dictionary<FilledGlyphStroke, Geometry> AffineBeforeGeometries;
+        internal Dictionary<FilledGlyphStroke, Geometry> AffineAfterGeometries;
         public UIElement InsertedElement; // 新增
         public string PluginId;
         public string PluginStateBefore;
@@ -579,9 +597,10 @@ namespace Ink_Canvas.Helpers
                     });
                 }
 
-                // 保留仍存活笔画在被压缩区间内的最终点集与绘制属性
+                // 保留仍存活笔画在被压缩区间内的最终点集、绘制属性与实心几何
                 Dictionary<Stroke, Tuple<StylusPointCollection, StylusPointCollection>> pointUpdates = null;
                 Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>> attrUpdates = null;
+                Dictionary<FilledGlyphStroke, Tuple<Geometry, Geometry>> glyphUpdates = null;
                 foreach (var s in afterStrokes)
                 {
                     if (snap.TryGetPoints(s, out var pts))
@@ -594,6 +613,11 @@ namespace Ink_Canvas.Helpers
                         attrUpdates ??= new Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>>();
                         var finalDa = da.NeedsClone ? da.Value.Clone() : da.Value;
                         attrUpdates[s] = Tuple.Create(finalDa, finalDa);
+                    }
+                    if (s is FilledGlyphStroke glyph && snap.TryGetGeometry(glyph, out var geom) && geom != null)
+                    {
+                        glyphUpdates ??= new Dictionary<FilledGlyphStroke, Tuple<Geometry, Geometry>>();
+                        glyphUpdates[glyph] = Tuple.Create(geom, geom);
                     }
                 }
 
@@ -639,12 +663,13 @@ namespace Ink_Canvas.Helpers
                     }
                 }
 
-                if (pointUpdates != null || attrUpdates != null || transformUpdates != null)
+                if (pointUpdates != null || attrUpdates != null || transformUpdates != null || glyphUpdates != null)
                 {
                     newBaselineEntries.Add(new TimeMachineHistory(pointUpdates, TimeMachineHistoryType.Manipulation)
                     {
                         DrawingAttributes = attrUpdates,
                         ElementTransforms = transformUpdates,
+                        GlyphGeometries = glyphUpdates,
                         IsCompactedBaseline = true
                     });
                 }

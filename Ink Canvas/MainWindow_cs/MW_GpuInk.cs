@@ -59,11 +59,18 @@ namespace Ink_Canvas
 
         private void OnStrokeVisualRedrawn(StrokeVisual strokeVisual)
         {
+            if (strokeVisual?.IsLaserStroke == true)
+            {
+                _inkFadeManager?.UpdateLiveLaserStroke(strokeVisual.Stroke, strokeVisual.PredictionPoints);
+            }
             SyncDirectCompositionLiveStrokes();
         }
 
         private void SyncDirectCompositionLiveStrokes()
         {
+            if (HasActiveLiveGpuAreaErasers())
+                return;
+
             var host = _gpuInkHost;
             if (host == null || !host.UsingDirectComposition)
             {
@@ -82,7 +89,9 @@ namespace Ink_Canvas
             var liveStrokes = new List<Stroke>(StrokeVisualList.Count);
             foreach (StrokeVisual strokeVisual in StrokeVisualList.Values)
             {
-                Stroke stroke = strokeVisual?.Stroke;
+                if (strokeVisual == null || strokeVisual.IsLaserStroke)
+                    continue;
+                Stroke stroke = strokeVisual.Stroke;
                 if (stroke?.StylusPoints?.Count > 0)
                     liveStrokes.Add(stroke);
             }
@@ -93,7 +102,7 @@ namespace Ink_Canvas
             foreach (StrokeVisual strokeVisual in StrokeVisualList.Values)
             {
                 if (strokeVisual != null)
-                    strokeVisual.SuppressVisualRendering = gpuOwnsLiveInk;
+                    strokeVisual.SuppressVisualRendering = gpuOwnsLiveInk || strokeVisual.IsLaserStroke;
             }
         }
 
@@ -119,7 +128,7 @@ namespace Ink_Canvas
             foreach (StrokeVisual strokeVisual in StrokeVisualList.Values)
             {
                 if (strokeVisual != null)
-                    strokeVisual.SuppressVisualRendering = false;
+                    strokeVisual.SuppressVisualRendering = strokeVisual.IsLaserStroke;
             }
         }
     }

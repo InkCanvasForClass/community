@@ -51,6 +51,7 @@ namespace Ink_Canvas
         private double _boardRoamingPendingScale = 1;
         private double _boardRoamingPendingRotationDegrees;
         private Dictionary<Stroke, DrawingAttributes> _boardRoamingTwoFingerBeforeAttributes;
+        private Dictionary<FilledGlyphStroke, Geometry> _boardRoamingStrokeGeometries;
         private bool _isCommittingBoardRoaming;
         private bool _isBoardRoamingPopupDrag;
         private bool _boardRoamingInputEventsAttached;
@@ -597,17 +598,24 @@ namespace Ink_Canvas
             _boardRoamingPendingMatrix = Matrix.Identity;
             _boardRoamingPendingScale = 1;
             _boardRoamingPendingRotationDegrees = 0;
-            _boardRoamingTwoFingerBeforeAttributes = null;
+            _boardRoamingTwoFingerBeforeAttributes = new Dictionary<Stroke, DrawingAttributes>(inkCanvas.Strokes.Count);
+            _boardRoamingStrokeGeometries = null;
+            foreach (var stroke in inkCanvas.Strokes)
+            {
+                _boardRoamingTwoFingerBeforeAttributes[stroke] = stroke.DrawingAttributes.Clone();
+                if (stroke is FilledGlyphStroke glyph && glyph.GlyphGeometry != null)
+                {
+                    _boardRoamingStrokeGeometries ??= new Dictionary<FilledGlyphStroke, Geometry>();
+                    _boardRoamingStrokeGeometries[glyph] = glyph.GlyphGeometry;
+                }
+            }
             if (_boardRoamingGpuPreviewTwoFinger)
             {
                 _boardRoamingStrokeHistory = null;
-                _boardRoamingTwoFingerBeforeAttributes = new Dictionary<Stroke, DrawingAttributes>(inkCanvas.Strokes.Count);
-                foreach (var stroke in inkCanvas.Strokes)
-                    _boardRoamingTwoFingerBeforeAttributes[stroke] = stroke.DrawingAttributes.Clone();
             }
             else
             {
-                _boardRoamingStrokeHistory = new Dictionary<Stroke, StylusPointCollection>();
+                _boardRoamingStrokeHistory = new Dictionary<Stroke, StylusPointCollection>(inkCanvas.Strokes.Count);
                 foreach (var stroke in inkCanvas.Strokes)
                     _boardRoamingStrokeHistory[stroke] = stroke.StylusPoints.Clone();
             }
@@ -634,6 +642,7 @@ namespace Ink_Canvas
                 _boardRoamingPendingScale = 1;
                 _boardRoamingPendingRotationDegrees = 0;
                 _boardRoamingTwoFingerBeforeAttributes = null;
+                _boardRoamingStrokeGeometries = null;
                 _boardRoamingStrokeHistory = null;
                 _boardRoamingViewportWorldPosition = new Point();
                 _boardRoamingPreviewDirty = true;
@@ -758,7 +767,8 @@ namespace Ink_Canvas
                 movedStrokes,
                 matrix,
                 transformScale || transformRotation ? _boardRoamingTwoFingerBeforeAttributes : null,
-                null);
+                null,
+                _boardRoamingStrokeGeometries);
             MarkCurrentPageInkChanged();
         }
 
@@ -770,8 +780,10 @@ namespace Ink_Canvas
         {
             var previousCommitType = _currentCommitType;
             var previousHistoryCommit = _isCommittingBoardRoaming;
+            var previousApplyingGesture = _isApplyingCanvasGesture;
             _currentCommitType = CommitReason.CodeInput;
             _isCommittingBoardRoaming = true;
+            _isApplyingCanvasGesture = true;
             _gpuInkHost?.BeginBatchUpdate();
             try
             {
@@ -862,6 +874,7 @@ namespace Ink_Canvas
             finally
             {
                 _gpuInkHost?.EndBatchUpdate();
+                _isApplyingCanvasGesture = previousApplyingGesture;
                 _isCommittingBoardRoaming = previousHistoryCommit;
                 _currentCommitType = previousCommitType;
                 _boardRoamingPreviewDirty = true;
@@ -876,6 +889,15 @@ namespace Ink_Canvas
                 if (_boardRoamingGpuPreviewActive)
                 {
                     var movedStrokes = new List<Stroke>(inkCanvas.Strokes);
+                    Dictionary<FilledGlyphStroke, Geometry> panBeforeGeoms = null;
+                    foreach (var stroke in movedStrokes)
+                    {
+                        if (stroke is FilledGlyphStroke glyph && glyph.GlyphGeometry != null)
+                        {
+                            panBeforeGeoms ??= new Dictionary<FilledGlyphStroke, Geometry>();
+                            panBeforeGeoms[glyph] = glyph.GlyphGeometry;
+                        }
+                    }
 
                     var affinePreviousCommitType = _currentCommitType;
                     _currentCommitType = CommitReason.CodeInput;
@@ -900,7 +922,7 @@ namespace Ink_Canvas
                         _currentCommitType = affinePreviousCommitType;
                     }
 
-                    CommitCompactAffineManipulationHistory(movedStrokes, matrix, null, null);
+                    CommitCompactAffineManipulationHistory(movedStrokes, matrix, null, null, panBeforeGeoms);
                     if (DrawingAttributesHistory?.Count > 0)
                     {
                         timeMachine.CommitStrokeDrawingAttributesHistory(DrawingAttributesHistory);
@@ -913,6 +935,7 @@ namespace Ink_Canvas
                     if (_isVideoPresenterSpecialMode)
                         ResetRotationBaseline();
                     _boardRoamingStrokeHistory = null;
+                    _boardRoamingStrokeGeometries = null;
                     _boardRoamingViewportWorldPosition = new Point();
                     _boardRoamingPreviewDirty = true;
                     return;
@@ -920,8 +943,16 @@ namespace Ink_Canvas
 
                 var strokes = new StrokeCollection(inkCanvas.Strokes);
                 _boardRoamingStrokeHistory = new Dictionary<Stroke, StylusPointCollection>(strokes.Count);
+                _boardRoamingStrokeGeometries = null;
                 foreach (var stroke in strokes)
+                {
                     _boardRoamingStrokeHistory[stroke] = stroke.StylusPoints.Clone();
+                    if (stroke is FilledGlyphStroke glyph && glyph.GlyphGeometry != null)
+                    {
+                        _boardRoamingStrokeGeometries ??= new Dictionary<FilledGlyphStroke, Geometry>();
+                        _boardRoamingStrokeGeometries[glyph] = glyph.GlyphGeometry;
+                    }
+                }
 
                 var previousCommitType = _currentCommitType;
                 _currentCommitType = CommitReason.CodeInput;
@@ -960,25 +991,56 @@ namespace Ink_Canvas
             if (_boardRoamingStrokeHistory == null) return;
             var currentStrokes = new HashSet<Stroke>(inkCanvas.Strokes);
             var history = new Dictionary<Stroke, Tuple<StylusPointCollection, StylusPointCollection>>(_boardRoamingStrokeHistory.Count);
+            Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>> attributesHistory = null;
+            Dictionary<FilledGlyphStroke, Tuple<Geometry, Geometry>> geometryHistory = null;
             foreach (var item in _boardRoamingStrokeHistory)
             {
                 if (!currentStrokes.Contains(item.Key)) continue;
 
                 var current = item.Key.StylusPoints.Clone();
-                if (!AreStylusPointsEqual(item.Value, current))
+                bool ptsChanged = !AreStylusPointsEqual(item.Value, current);
+                if (ptsChanged)
                     history[item.Key] = Tuple.Create(item.Value, current);
+
+                if (_boardRoamingTwoFingerBeforeAttributes != null
+                    && _boardRoamingTwoFingerBeforeAttributes.TryGetValue(item.Key, out var beforeDa))
+                {
+                    var afterDa = item.Key.DrawingAttributes.Clone();
+                    if (!AreDrawingAttributesEqual(beforeDa, afterDa))
+                    {
+                        attributesHistory ??= new Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>>();
+                        attributesHistory[item.Key] = Tuple.Create(beforeDa, afterDa);
+                    }
+                }
+
+                if (item.Key is FilledGlyphStroke glyph
+                    && _boardRoamingStrokeGeometries != null
+                    && _boardRoamingStrokeGeometries.TryGetValue(glyph, out var beforeGeom)
+                    && beforeGeom != null
+                    && glyph.GlyphGeometry != null
+                    && (!ReferenceEquals(beforeGeom, glyph.GlyphGeometry) || ptsChanged))
+                {
+                    geometryHistory ??= new Dictionary<FilledGlyphStroke, Tuple<Geometry, Geometry>>();
+                    geometryHistory[glyph] = Tuple.Create(beforeGeom, glyph.GlyphGeometry);
+                }
             }
 
-            if (history.Count > 0)
+            if (history.Count > 0 || attributesHistory?.Count > 0 || geometryHistory?.Count > 0)
             {
-                timeMachine.CommitStrokeManipulationHistory(history);
+                timeMachine.CommitStrokeManipulationHistory(
+                    history.Count > 0 ? history : null,
+                    attributesHistory,
+                    null,
+                    geometryHistory);
                 foreach (var item in history)
                     StrokeInitialHistory[item.Key] = item.Value.Item2;
+                if (geometryHistory != null)
+                    foreach (var item in geometryHistory)
+                        StrokeInitialGeometryHistory[item.Key] = item.Value.Item2;
             }
-            // 双指缩放还修改笔宽，几何和绘制属性的历史都需要提交并清理。
+            // 双指缩放的属性变化已合并进上方单条操作历史，清理残留属性记录避免拆成两步撤销。
             if (DrawingAttributesHistory?.Count > 0)
             {
-                timeMachine.CommitStrokeDrawingAttributesHistory(DrawingAttributesHistory);
                 DrawingAttributesHistory = new Dictionary<Stroke, Tuple<DrawingAttributes, DrawingAttributes>>();
                 foreach (var item in DrawingAttributesHistoryFlag)
                     item.Value.Clear();
@@ -989,6 +1051,7 @@ namespace Ink_Canvas
             if (_isVideoPresenterSpecialMode)
                 ResetRotationBaseline();
             _boardRoamingStrokeHistory = null;
+            _boardRoamingStrokeGeometries = null;
             _boardRoamingViewportWorldPosition = new Point();
             _boardRoamingPreviewDirty = true;
         }

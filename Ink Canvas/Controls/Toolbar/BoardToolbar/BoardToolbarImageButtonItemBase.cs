@@ -20,6 +20,10 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
 
         public virtual string IconGeometry => null;
         public virtual string IconGlyph => null;
+        public virtual bool DefaultShowSeparateBorder => false;
+        public virtual bool DefaultRedStyleIcon => false;
+        public virtual bool DefaultRedStyleText => false;
+        public virtual FloatingToolbar.ToolbarRuleset DefaultHidingRuleset => null;
 
         public virtual Func<FrameworkElement> CustomSettingsPanelFactory => null;
 
@@ -73,6 +77,12 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
             if (oldIcon == null) return;
 
             var glyphElement = ToolbarGlyphVisual.Create(glyph, 20, new Thickness(0));
+            if (BoardToolbarRegistry.GetUseRedStyleIcon(btn))
+            {
+                var redBrush = BoardToolbarRegistry.ResolveRedStyleBrush(btn);
+                if (redBrush != null)
+                    glyphElement.Foreground = redBrush;
+            }
 
             int index = grid.Children.IndexOf(oldIcon);
             if (index < 0) return;

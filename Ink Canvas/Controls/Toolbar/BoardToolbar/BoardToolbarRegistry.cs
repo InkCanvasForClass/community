@@ -70,12 +70,64 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
             new("isCurrentPageFrozen", Strings.GetStringOrFallback("ToolbarCondition_PageFrozen", "当前页面已冻结")),
             new("isBoothPhotoPage", Strings.GetStringOrFallback("ToolbarCondition_BoothPhotoPage", "展台正在查看照片")),
             new("isVideoBoothMode", Strings.GetStringOrFallback("ToolbarCondition_VideoBoothMode", "视频展台模式")),
-            new("isPPTMode", Strings.GetStringOrFallback("ToolbarCondition_PPTMode", "PPT 放映中"))
+            new("isPPTMode", Strings.GetStringOrFallback("ToolbarCondition_PPTMode", "PPT 放映中")),
+            new("hasInk", Strings.GetStringOrFallback("ToolbarCondition_HasInk", "画布有墨迹"))
         };
 
         public static readonly DependencyProperty HidingRulesetProperty =
             DependencyProperty.RegisterAttached("HidingRuleset", typeof(ToolbarRuleset), typeof(BoardToolbarRegistry),
                 new PropertyMetadata(null));
+
+        public static readonly DependencyProperty UseRedStyleIconProperty =
+            DependencyProperty.RegisterAttached("UseRedStyleIcon", typeof(bool), typeof(BoardToolbarRegistry),
+                new PropertyMetadata(false));
+
+        public static void SetUseRedStyleIcon(DependencyObject element, bool value)
+            => element?.SetValue(UseRedStyleIconProperty, value);
+
+        public static bool GetUseRedStyleIcon(DependencyObject element)
+            => element != null && (bool)element.GetValue(UseRedStyleIconProperty);
+
+        public static readonly DependencyProperty UseRedStyleTextProperty =
+            DependencyProperty.RegisterAttached("UseRedStyleText", typeof(bool), typeof(BoardToolbarRegistry),
+                new PropertyMetadata(false));
+
+        public static void SetUseRedStyleText(DependencyObject element, bool value)
+            => element?.SetValue(UseRedStyleTextProperty, value);
+
+        public static bool GetUseRedStyleText(DependencyObject element)
+            => element != null && (bool)element.GetValue(UseRedStyleTextProperty);
+
+        private static readonly SolidColorBrush FallbackRedStyleBrush = CreateFallbackRedStyleBrush();
+
+        private static SolidColorBrush CreateFallbackRedStyleBrush()
+        {
+            var brush = new SolidColorBrush(Color.FromRgb(220, 38, 38));
+            if (brush.CanFreeze) brush.Freeze();
+            return brush;
+        }
+
+        internal static Brush ResolveRedStyleBrush(FrameworkElement element)
+        {
+            if (element?.TryFindResource("RedBrush") is Brush localBrush)
+                return localBrush;
+            if (Application.Current?.TryFindResource("RedBrush") is Brush appBrush)
+                return appBrush;
+            return FallbackRedStyleBrush;
+        }
+
+        internal static void ApplyGlyphForeground(BoardToolbarButton btn, Brush brush)
+        {
+            if (btn?.ButtonBorderControl?.Child is not Grid grid || brush == null) return;
+            foreach (var child in grid.Children)
+            {
+                if (child is TextBlock textBlock && ToolbarGlyphVisual.IsGlyphElement(textBlock))
+                {
+                    textBlock.Foreground = brush;
+                    break;
+                }
+            }
+        }
 
         internal static Dictionary<string, bool> BuildRuleContext(MainWindow window)
         {
@@ -85,20 +137,25 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                 ["isCurrentPageFrozen"] = mainWindow?.IsCurrentPageFrozenForToolbar ?? false,
                 ["isBoothPhotoPage"] = mainWindow?.IsVideoBoothPhotoPage ?? false,
                 ["isVideoBoothMode"] = mainWindow?.IsVideoBoothActive ?? false,
-                ["isPPTMode"] = mainWindow?.IsInPPTPresentationMode ?? false
+                ["isPPTMode"] = mainWindow?.IsInPPTPresentationMode ?? false,
+                ["hasInk"] = mainWindow?.HasCanvasInk ?? false
             };
         }
 
         internal static void UpdateRuleVisibility(MainWindow window, IEnumerable<FrameworkElement> views)
         {
             var context = BuildRuleContext(window);
+            var activeToolMode = window?.CurrentToolModeForToolbar;
+            var activePenType = window?.CurrentPenTypeForToolbar ?? 0;
             var affectedPanels = new HashSet<Panel>();
             foreach (var view in (views ?? Enumerable.Empty<FrameworkElement>()).Where(view => view != null).Distinct())
             {
                 var ruleset = view.GetValue(HidingRulesetProperty) as ToolbarRuleset;
-                if (ruleset == null) continue;
+                var isTemporary = ToolGroupViewProperties.GetTemporaryWhenActive(view);
+                if (ruleset == null && !isTemporary) continue;
 
-                var hidden = ToolbarRegistry.EvaluateRuleset(ruleset, context);
+                var hidden = (ruleset != null && ToolbarRegistry.EvaluateRuleset(ruleset, context))
+                             || ToolGroupViewProperties.ShouldHideTemporaryView(view, activeToolMode, activePenType);
                 view.Visibility = hidden ? Visibility.Collapsed : Visibility.Visible;
                 if (view.Parent is Panel panel)
                     affectedPanels.Add(panel);
@@ -106,6 +163,7 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
 
             foreach (var panel in affectedPanels)
             {
+                UpdateSegmentButtonPositions(panel.Children.OfType<FrameworkElement>());
                 if (panel.Parent is Border border)
                 {
                     border.Visibility = panel.Children.OfType<FrameworkElement>()
@@ -116,16 +174,30 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
             }
         }
 
+        private static void UpdateSegmentButtonPositions(IEnumerable<FrameworkElement> views)
+        {
+            var visible = views.Where(v => v != null && v.Visibility != Visibility.Collapsed).ToList();
+            for (int i = 0; i < visible.Count; i++)
+            {
+                if (visible[i] is BoardToolbarButton button)
+                    button.Position = ComputeButtonPosition(i, visible.Count);
+            }
+        }
+
         private static void ApplyRulesVisibility(
             FrameworkElement view,
             BoardToolbarComponentEntry entry,
             MainWindow window)
         {
             view.SetValue(HidingRulesetProperty, entry.HidingRuleset);
-            if (entry.HidingRuleset == null) return;
-
-            var hidden = ToolbarRegistry.EvaluateRuleset(entry.HidingRuleset, BuildRuleContext(window));
-            if (hidden) view.Visibility = Visibility.Collapsed;
+            var hiddenByRules = entry.HidingRuleset != null
+                                && ToolbarRegistry.EvaluateRuleset(entry.HidingRuleset, BuildRuleContext(window));
+            var hiddenByTemporary = ToolGroupViewProperties.ShouldHideTemporaryView(
+                view,
+                window?.CurrentToolModeForToolbar,
+                window?.CurrentPenTypeForToolbar ?? 0);
+            if (hiddenByRules || hiddenByTemporary)
+                view.Visibility = Visibility.Collapsed;
         }
 
         public static IReadOnlyList<IBoardToolbarItem> Discover()
@@ -416,7 +488,22 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
 
         public static List<FrameworkElement> BuildGroup(IBoardToolbarHost host, List<BoardToolbarComponentEntry> components, string areaId = null)
         {
+            var segments = BuildGroupSegments(host, components, areaId);
             var views = new List<FrameworkElement>();
+            foreach (var segment in segments)
+                views.AddRange(segment);
+            return views;
+        }
+
+        internal static List<List<FrameworkElement>> BuildGroupSegments(
+            IBoardToolbarHost host,
+            List<BoardToolbarComponentEntry> components,
+            string areaId = null)
+        {
+            var segments = new List<List<FrameworkElement>>();
+            if (components == null || components.Count == 0)
+                return segments;
+
             var items = Discover();
             var itemMap = items.ToDictionary(i => i.Id, i => ResolveForScope(i, RenderInBoothMode));
             var expanded = new List<(IBoardToolbarItem Item, BoardToolbarComponentEntry Entry)>();
@@ -426,13 +513,16 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
 
             foreach (var entry in components)
             {
-                if (!itemMap.TryGetValue(entry.Id, out _))
+                if (entry == null || !itemMap.TryGetValue(entry.Id, out _))
                 {
-                    LogHelper.WriteLogToFile($"BoardToolbarRegistry: 未找到组件 [{entry.Id}]", LogHelper.LogType.Warning);
+                    LogHelper.WriteLogToFile($"BoardToolbarRegistry: 未找到组件 [{entry?.Id}]", LogHelper.LogType.Warning);
                     continue;
                 }
 
-                foreach (var member in ToolGroupSettings.GetRenderMembers(entry.Id, entry.GetSettingString))
+                foreach (var member in ToolGroupSettings.GetRenderMembers(
+                    entry.Id,
+                    entry.GetSettingString,
+                    includeTemporary: true))
                 {
                     if (!string.Equals(member.Id, entry.Id, StringComparison.OrdinalIgnoreCase)
                         && explicitIds.Contains(member.Id))
@@ -449,47 +539,78 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                     var resolved = ResolveForScope(memberItem, RenderInBoothMode);
                     if (resolved is SharedBoardToolItem shared)
                     {
-                        resolved = shared.WithGroupMode(member.GroupedMember, member.IntegratedEraser);
+                        resolved = shared.WithGroupMode(member.GroupedMember, member.IntegratedEraser, member.TemporaryWhenActive);
                     }
                     expanded.Add((resolved, entry));
                 }
             }
 
-            for (int i = 0; i < expanded.Count; i++)
+            // 按 ShowSeparateBorder 切分成独立边框段，每段内独立计算首/中/末/独立圆角位置。
+            var rawSegments = new List<List<(IBoardToolbarItem Item, BoardToolbarComponentEntry Entry)>>();
+            var currentRun = new List<(IBoardToolbarItem Item, BoardToolbarComponentEntry Entry)>();
+            foreach (var pair in expanded)
             {
-                var item = expanded[i].Item;
-                var entry = expanded[i].Entry;
-                try
+                if (pair.Entry.ShowSeparateBorder)
                 {
-                    FrameworkElement view;
-                    if (item is Items.BoardPageInfoToolItem pageInfoItem)
+                    if (currentRun.Count > 0)
                     {
-                        view = Items.BoardPageInfoToolItem.BuildPageInfoView(host, areaId);
+                        rawSegments.Add(currentRun);
+                        currentRun = new List<(IBoardToolbarItem Item, BoardToolbarComponentEntry Entry)>();
                     }
-                    else
-                    {
-                        view = item.BuildView(host);
-                    }
+                    rawSegments.Add(new List<(IBoardToolbarItem Item, BoardToolbarComponentEntry Entry)> { pair });
+                }
+                else
+                {
+                    currentRun.Add(pair);
+                }
+            }
+            if (currentRun.Count > 0)
+                rawSegments.Add(currentRun);
 
-                    if (view != null)
+            foreach (var rawSegment in rawSegments)
+            {
+                var segmentViews = new List<FrameworkElement>(rawSegment.Count);
+                for (int i = 0; i < rawSegment.Count; i++)
+                {
+                    var item = rawSegment[i].Item;
+                    var entry = rawSegment[i].Entry;
+                    try
                     {
-                        var position = ComputeButtonPosition(i, expanded.Count);
-                        item.ApplyPosition(view, position);
-                        ApplyComponentSettings(view, entry);
-                        ApplyRulesVisibility(view, entry, host.Window);
-                        host.RegisterView(item.Id, view);
-                        if (areaId != null)
-                            host.RegisterView($"{item.Id}.{areaId}", view);
-                        views.Add(view);
+                        FrameworkElement view;
+                        if (item is Items.BoardPageInfoToolItem pageInfoItem)
+                        {
+                            view = Items.BoardPageInfoToolItem.BuildPageInfoView(host, areaId);
+                        }
+                        else
+                        {
+                            view = item.BuildView(host);
+                        }
+
+                        if (view != null)
+                        {
+                            var position = ComputeButtonPosition(i, rawSegment.Count);
+                            item.ApplyPosition(view, position);
+                            ApplyComponentSettings(view, entry);
+                            ApplyRulesVisibility(view, entry, host.Window);
+                            host.RegisterView(item.Id, view);
+                            if (areaId != null)
+                                host.RegisterView($"{item.Id}.{areaId}", view);
+                            segmentViews.Add(view);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        LogHelper.WriteLogToFile($"BoardToolbarRegistry: 构建 {entry.Id} 失败: {ex.Message}", LogHelper.LogType.Error);
                     }
                 }
-                catch (Exception ex)
+                if (segmentViews.Count > 0)
                 {
-                    LogHelper.WriteLogToFile($"BoardToolbarRegistry: 构建 {entry.Id} 失败: {ex.Message}", LogHelper.LogType.Error);
+                    UpdateSegmentButtonPositions(segmentViews);
+                    segments.Add(segmentViews);
                 }
             }
 
-            return views;
+            return segments;
         }
 
         internal static ButtonPosition ComputeButtonPosition(int index, int totalCount)
@@ -512,23 +633,73 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
 
             var fixedWidth = entry.GetSettingDouble("fixedWidth");
             if (fixedWidth.HasValue && fixedWidth.Value > 0)
+            {
                 view.Width = fixedWidth.Value;
+                if (view is BoardToolbarButton widthBtn && widthBtn.ButtonBorderControl != null)
+                    widthBtn.ButtonBorderControl.Width = fixedWidth.Value;
+            }
 
             var fixedHeight = entry.GetSettingDouble("fixedHeight");
             if (fixedHeight.HasValue && fixedHeight.Value > 0)
+            {
                 view.Height = fixedHeight.Value;
+                if (view is BoardToolbarButton heightBtn && heightBtn.ButtonBorderControl != null)
+                    heightBtn.ButtonBorderControl.Height = fixedHeight.Value;
+            }
 
             var minWidth = entry.GetSettingDouble("minWidth");
             if (minWidth.HasValue && minWidth.Value > 0)
+            {
                 view.MinWidth = minWidth.Value;
+                if (view is BoardToolbarButton minWidthBtn && minWidthBtn.ButtonBorderControl != null)
+                    minWidthBtn.ButtonBorderControl.MinWidth = minWidth.Value;
+            }
 
             var minHeight = entry.GetSettingDouble("minHeight");
             if (minHeight.HasValue && minHeight.Value > 0)
+            {
                 view.MinHeight = minHeight.Value;
+                if (view is BoardToolbarButton minHeightBtn && minHeightBtn.ButtonBorderControl != null)
+                    minHeightBtn.ButtonBorderControl.MinHeight = minHeight.Value;
+            }
+
+            var fontSize = entry.GetSettingDouble("fontSize");
+            if (fontSize.HasValue && fontSize.Value > 0)
+            {
+                if (view is BoardToolbarButton fontBtn && fontBtn.LabelTextBlockControl != null)
+                {
+                    fontBtn.LabelTextBlockControl.FontSize = fontSize.Value;
+                }
+                else if (view is Control control)
+                {
+                    control.FontSize = fontSize.Value;
+                }
+            }
 
             var opacity = entry.GetSettingDouble("opacity");
             if (opacity.HasValue)
                 view.Opacity = Math.Clamp(opacity.Value, 0, 1);
+
+            var marginLeft = entry.GetSettingDouble("marginLeft");
+            var marginTop = entry.GetSettingDouble("marginTop");
+            var marginRight = entry.GetSettingDouble("marginRight");
+            var marginBottom = entry.GetSettingDouble("marginBottom");
+            if (marginLeft.HasValue || marginTop.HasValue || marginRight.HasValue || marginBottom.HasValue)
+            {
+                var current = view.Margin;
+                view.Margin = new Thickness(
+                    marginLeft ?? current.Left,
+                    marginTop ?? current.Top,
+                    marginRight ?? current.Right,
+                    marginBottom ?? current.Bottom);
+            }
+
+            bool redStyleIcon = entry.GetSettingBool(ComponentSettingKeys.RedStyleIcon);
+            bool redStyleText = entry.GetSettingBool(ComponentSettingKeys.RedStyleText);
+            if (redStyleIcon || redStyleText)
+            {
+                ApplyRedStyle(view, redStyleIcon, redStyleText);
+            }
 
             // 按规则隐藏：仅在视频展台模式下显示的组件，在普通白板模式下不渲染。
             // 展台专用组件（board.booth*）本身也只服务于展台，一律遵循该规则。
@@ -541,6 +712,62 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
             if (pluginItem != null)
             {
                 pluginItem.ApplySettings?.Invoke(view, entry.Settings);
+            }
+        }
+
+        private static void ApplyRedStyle(FrameworkElement view, bool icon, bool text)
+        {
+            if (view == null) return;
+
+            SetUseRedStyleIcon(view, icon);
+            SetUseRedStyleText(view, text);
+            ToolbarRegistry.SetUseRedStyle(view, icon);
+
+            var redBrush = ResolveRedStyleBrush(view);
+            if (view is BoardToolbarButton btn)
+            {
+                if (icon)
+                {
+                    btn.IconBrush = redBrush;
+                    if (btn.IconGeometryDrawing2 != null)
+                        btn.IconGeometryDrawing2.Brush = redBrush;
+                    ApplyGlyphForeground(btn, redBrush);
+                }
+                if (text)
+                {
+                    btn.Foreground = redBrush;
+                }
+                return;
+            }
+
+            if (text)
+            {
+                ApplyTextForegroundRecursive(view, redBrush);
+            }
+        }
+
+        private static void ApplyTextForegroundRecursive(DependencyObject root, Brush brush)
+        {
+            if (root == null || brush == null) return;
+            if (root is TextBlock tb)
+            {
+                tb.Foreground = brush;
+                return;
+            }
+            if (root is Panel panel)
+            {
+                foreach (var child in panel.Children)
+                    ApplyTextForegroundRecursive(child as DependencyObject, brush);
+                return;
+            }
+            if (root is Decorator decorator && decorator.Child != null)
+            {
+                ApplyTextForegroundRecursive(decorator.Child, brush);
+                return;
+            }
+            if (root is ContentControl contentControl && contentControl.Content is DependencyObject contentObj)
+            {
+                ApplyTextForegroundRecursive(contentObj, brush);
             }
         }
 
@@ -1187,9 +1414,10 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
             bool isFirst = true;
             foreach (var group in area.Groups)
             {
-                var views = BuildGroup(host, group.Components, area.Id);
-                if (views.Count > 0)
+                var segments = BuildGroupSegments(host, group.Components, area.Id);
+                foreach (var views in segments)
                 {
+                    if (views.Count == 0) continue;
                     var groupBorder = CreateGroupBorder(views);
                     if (!isFirst)
                     {

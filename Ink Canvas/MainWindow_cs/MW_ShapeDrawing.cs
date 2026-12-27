@@ -44,6 +44,8 @@ namespace Ink_Canvas
             }
 
             // 菜单本身可能先切到批注；返回值必须在 PenIcon_Click 前抓取。
+            if (drawingShapeMode == 0 && !isLongPressSelected)
+                ResetShapeToolButtonFeedback();
             CaptureShapeToolReturnStateIfNeeded();
             if (!IsAnnotating)
             {
@@ -51,6 +53,9 @@ namespace Ink_Canvas
             }
 
             LogHelper.WriteLogToFile($"[Shape] 几何工具面板已打开 (mode={currentMode})", LogHelper.LogType.Info);
+            DisarmCloseShapeMenuAfterLongPressLift();
+            CancelScheduledShapeMenuClose();
+            _longPressJustCompletedSender = null;
             HideSubPanels();
             if (Settings.Canvas.ShapeButtonClickEntersShapeMode
                 && drawingShapeMode == 0
@@ -148,6 +153,13 @@ namespace Ink_Canvas
         /// </summary>
         private bool isLongPressSelected;
         private UIElement _shapeToolButtonFeedbackElement;
+        private int _activeShapeStylusId = -1;
+        private bool _invokingSyntheticShapeMouseUp;
+        private bool _pendingCloseShapeMenuAfterLongPress;
+        private object _longPressActivatedShapeSender;
+        private object _longPressJustCompletedSender;
+        private bool _longPressReleaseHookInstalled;
+        private int _shapeMenuCloseGeneration;
 
         private sealed class ShapeToolRestoreState
         {
@@ -203,6 +215,7 @@ namespace Ink_Canvas
         {
             _shapeDrawSessions?.Clear();
             isTouchDown = false;
+            _activeShapeStylusId = -1;
             // 中止后必须解除“等下一次按下”的抑制，否则重新进入几何工具时第一笔移动会被吞掉。
             isWaitUntilNextTouchDown = false;
             _lastRawShapeEndP = null;
@@ -236,11 +249,22 @@ namespace Ink_Canvas
             isLongPressSelected = false;
             forceEraser = true;
             forcePointEraser = false;
+            // 从橡皮擦打开几何菜单且配置了“点几何即切几何模式”时，必须立刻撤掉全屏 #01000000
+            // 橡皮覆盖层与残留触点，否则覆盖层会在 EditingMode=None 下持续吞掉所有点击与书写。
+            DisableEraserOverlay();
+            ResetCanvasGestureInput(restoreMode: false);
+            dec.Clear();
+            isWaitUntilNextTouchDown = false;
+            isTouchDown = false;
+            isMouseDown = false;
             SetCurrentToolMode(InkCanvasEditingMode.None);
             UpdateCurrentToolMode("shape");
         }
 
         private void ActivateShapeDrawingMode(int mode, bool pinned)
+            => ActivateShapeDrawingMode(mode, pinned, closeMenu: true);
+
+        private void ActivateShapeDrawingMode(int mode, bool pinned, bool closeMenu)
         {
             if (mode <= 0) return;
 
@@ -251,16 +275,151 @@ namespace Ink_Canvas
             drawingShapeMode = mode;
             forcePointEraser = false;
             DisableEraserOverlay();
+            ResetCanvasGestureInput(restoreMode: false);
+            dec.Clear();
+            isWaitUntilNextTouchDown = false;
+            isTouchDown = false;
+            isMouseDown = false;
+            _activeShapeStylusId = -1;
+            lastTempStroke = null;
+            lastTempStrokeCollection = null;
+            _lastRawShapeEndP = null;
+            isFirstTouchCuboid = true;
+            CuboidStrokeCollection = null;
+            CuboidFrontRectIniP = new Point();
+            CuboidFrontRectEndP = new Point();
+            drawMultiStepShapeCurrentStep = 0;
+            drawMultiStepShapeSpecialStrokeCollection = null;
             forceEraser = true;
             GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
             if (isSingleFingerDragMode) ToggleFingerDragMode(null, null);
+            if (closeMenu)
+                ReleaseShapePopupPointerCaptures();
 
             // drawingShapeMode 必须先落值：SetCurrentToolMode 内部会同步 WinRT，
             // 让 InkPresenter 在进入 shape 工具前停止接收 Pointer。
             SetCurrentToolMode(InkCanvasEditingMode.None);
+            inkCanvas.IsManipulationEnabled = true;
             UpdateCurrentToolMode("shape");
             isLongPressSelected = pinned;
-            DrawShapePromptToPen();
+            if (closeMenu)
+                DrawShapePromptToPen();
+            else
+                HideSubPanels("shape", autoAlignCenter: false, hidePopups: false);
+        }
+
+        private void CancelScheduledShapeMenuClose()
+        {
+            unchecked { _shapeMenuCloseGeneration++; }
+        }
+
+        private void ScheduleCloseShapeMenuAfterInput()
+        {
+            int gen = unchecked(++_shapeMenuCloseGeneration);
+            void CloseNow()
+            {
+                if (gen != _shapeMenuCloseGeneration) return;
+                _longPressJustCompletedSender = null;
+                if (drawingShapeMode == 0) return;
+                if (BorderDrawShape?.IsOpen == true || BoardBorderDrawShape?.IsOpen == true)
+                    DrawShapePromptToPen();
+            }
+
+            if (Dispatcher != null && !Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+                _ = Dispatcher.BeginInvoke(new Action(CloseNow), DispatcherPriority.Input);
+            else
+                CloseNow();
+        }
+
+        private void ArmCloseShapeMenuAfterLongPressLift(object sender)
+        {
+            _pendingCloseShapeMenuAfterLongPress = true;
+            _longPressActivatedShapeSender = sender;
+            _longPressJustCompletedSender = null;
+            if (!_longPressReleaseHookInstalled)
+            {
+                InputManager.Current.PostProcessInput += OnLongPressShapeReleasePostProcessInput;
+                _longPressReleaseHookInstalled = true;
+            }
+        }
+
+        private void DisarmCloseShapeMenuAfterLongPressLift()
+        {
+            _pendingCloseShapeMenuAfterLongPress = false;
+            _longPressActivatedShapeSender = null;
+            if (_longPressReleaseHookInstalled)
+            {
+                InputManager.Current.PostProcessInput -= OnLongPressShapeReleasePostProcessInput;
+                _longPressReleaseHookInstalled = false;
+            }
+        }
+
+        private void OnLongPressShapeReleasePostProcessInput(object sender, ProcessInputEventArgs e)
+        {
+            if (!_pendingCloseShapeMenuAfterLongPress)
+            {
+                DisarmCloseShapeMenuAfterLongPressLift();
+                return;
+            }
+
+            var input = e?.StagingItem?.Input;
+            if (input == null) return;
+
+            bool isRelease =
+                (input is TouchEventArgs te
+                    && (te.RoutedEvent == UIElement.TouchUpEvent
+                        || te.RoutedEvent == UIElement.PreviewTouchUpEvent))
+                || (input is StylusEventArgs se
+                    && (se.RoutedEvent == Stylus.StylusUpEvent
+                        || se.RoutedEvent == Stylus.PreviewStylusUpEvent
+                        || se.RoutedEvent == Stylus.StylusOutOfRangeEvent))
+                || (input is MouseButtonEventArgs me
+                    && me.ChangedButton == MouseButton.Left
+                    && (me.RoutedEvent == Mouse.MouseUpEvent
+                        || me.RoutedEvent == Mouse.PreviewMouseUpEvent
+                        || me.RoutedEvent == UIElement.MouseLeftButtonUpEvent));
+
+            if (!isRelease) return;
+
+            var completedSender = _longPressActivatedShapeSender;
+            DisarmCloseShapeMenuAfterLongPressLift();
+            _longPressJustCompletedSender = completedSender;
+            ResetShapeToolButtonFeedback();
+            ScheduleCloseShapeMenuAfterInput();
+        }
+
+        private void ReleaseShapePopupPointerCaptures()
+        {
+            try
+            {
+                if (BorderDrawShape?.Child != null)
+                    InputCaptureHelper.ReleaseOwnedCaptures(BorderDrawShape.Child);
+                if (BoardBorderDrawShape?.Child != null)
+                    InputCaptureHelper.ReleaseOwnedCaptures(BoardBorderDrawShape.Child);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine(ex);
+            }
+        }
+
+        private void InvokeSyntheticShapeMouseUp()
+        {
+            var mouseArgs = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+            {
+                RoutedEvent = MouseLeftButtonUpEvent,
+                Source = inkCanvas
+            };
+            bool prev = _invokingSyntheticShapeMouseUp;
+            _invokingSyntheticShapeMouseUp = true;
+            try
+            {
+                inkCanvas_MouseUp(inkCanvas, mouseArgs);
+            }
+            finally
+            {
+                _invokingSyntheticShapeMouseUp = prev;
+            }
         }
 
         private void ShowShapeToolButtonPressFeedback(UIElement element)
@@ -285,6 +444,11 @@ namespace Ink_Canvas
 
         private void OnShapeDrawPopupClosed()
         {
+            CancelPendingShapeLongPress();
+            DisarmCloseShapeMenuAfterLongPressLift();
+            CancelScheduledShapeMenuClose();
+            _longPressJustCompletedSender = null;
+            ResetShapeToolButtonFeedback();
             bool wasPending = _shapeMenuPending;
             bool wasCommitted = _shapeMenuSelectionCommitted;
             _shapeMenuPending = false;
@@ -312,6 +476,9 @@ namespace Ink_Canvas
 
         private void RestoreShapeToolReturnState()
         {
+            DisarmCloseShapeMenuAfterLongPressLift();
+            CancelScheduledShapeMenuClose();
+            _longPressJustCompletedSender = null;
             var state = _shapeToolRestoreState;
             _shapeToolRestoreState = null;
             _shapeMenuPending = false;
@@ -466,6 +633,19 @@ namespace Ink_Canvas
         /// 上一次鼠标按下的发送者
         /// </summary>
         private object lastMouseDownSender;
+        private int _shapeLongPressToken;
+
+        private void CancelPendingShapeLongPress()
+        {
+            unchecked { _shapeLongPressToken++; }
+            lastMouseDownSender = null;
+        }
+
+        private void Image_MousePressCanceled(object sender, EventArgs e)
+        {
+            if (sender == null || ReferenceEquals(lastMouseDownSender, sender))
+                CancelPendingShapeLongPress();
+        }
 
         /// <summary>
         /// 上一次鼠标按下的时间
@@ -490,35 +670,56 @@ namespace Ink_Canvas
             if (sender == ImageDrawRectangle || sender == BoardImageDrawRectangle) return 3;
             if (sender == ImageDrawCylinder || sender == BoardImageDrawCylinder) return 6;
             if (sender == ImageDrawCone || sender == BoardImageDrawCone) return 7;
-            if (sender == ImageDrawCoordinate1) return 11;
-            if (sender == ImageDrawCoordinate2) return 12;
-            if (sender == ImageDrawCoordinate3) return 13;
-            if (sender == ImageDrawCoordinate4) return 14;
-            if (sender == ImageDrawCoordinate5) return 17;
-            if (sender == ImageDrawHyperbola) return 24;
-            if (sender == ImageDrawHyperbolaWithFocalPoint) return 25;
-            if (sender == ImageDrawParabola1) return 20;
-            if (sender == ImageDrawParabolaWithFocalPoint) return 22;
-            if (sender == ImageDrawParabola2) return 21;
+            if (sender == ImageDrawCoordinate1 || sender == BoardImageDrawCoordinate1) return 11;
+            if (sender == ImageDrawCoordinate2 || sender == BoardImageDrawCoordinate2) return 12;
+            if (sender == ImageDrawCoordinate3 || sender == BoardImageDrawCoordinate3) return 13;
+            if (sender == ImageDrawCoordinate4 || sender == BoardImageDrawCoordinate4) return 14;
+            if (sender == ImageDrawCoordinate5 || sender == BoardImageDrawCoordinate5) return 17;
+            if (sender == ImageDrawHyperbola || sender == BoardImageDrawHyperbola) return 24;
+            if (sender == ImageDrawHyperbolaWithFocalPoint
+                || sender == BoardImageDrawHyperbolaWithFocalPoint) return 25;
+            if (sender == ImageDrawParabola1 || sender == BoardImageDrawParabola1) return 20;
+            if (sender == ImageDrawParabolaWithFocalPoint
+                || sender == BoardImageDrawParabolaWithFocalPoint) return 22;
+            if (sender == ImageDrawParabola2 || sender == BoardImageDrawParabola2) return 21;
             return 0;
         }
 
         private void ShapeButton_ButtonMouseUp(object sender, MouseButtonEventArgs e)
         {
+            CancelPendingShapeLongPress();
             if (TryBlockFrozenPageMutation("绘制几何图形")) return;
             int mode = GetShapeDrawingModeForSender(sender);
             if (mode == 0) return;
 
+            if ((_pendingCloseShapeMenuAfterLongPress && ReferenceEquals(_longPressActivatedShapeSender, sender))
+                || ReferenceEquals(_longPressJustCompletedSender, sender))
+            {
+                DisarmCloseShapeMenuAfterLongPressLift();
+                _longPressJustCompletedSender = null;
+                ResetShapeToolButtonFeedback();
+                if (sender is UIElement longPressUi)
+                {
+                    longPressUi.BeginAnimation(OpacityProperty, null);
+                    longPressUi.Opacity = 1;
+                }
+                // 长按触发时已进入固定几何模式；抬手后放到下一 Input 帧收起菜单，
+                // 让当前 TouchUp/StylusUp/MouseUp 在 PopupRoot 存活状态下完整结束。
+                ScheduleCloseShapeMenuAfterInput();
+                return;
+            }
+
+            DisarmCloseShapeMenuAfterLongPressLift();
+            _longPressJustCompletedSender = null;
             bool pinned = isLongPressSelected
                 || Settings.Canvas.ShapeButtonClickEntersShapeMode;
-            ActivateShapeDrawingMode(mode, pinned);
+            ActivateShapeDrawingMode(mode, pinned, closeMenu: false);
             if (sender is UIElement ui)
             {
-                ui.BeginAnimation(
-                    OpacityProperty,
-                    new DoubleAnimation(1, 1, new Duration(TimeSpan.FromMilliseconds(0))));
+                ui.BeginAnimation(OpacityProperty, null);
+                ui.Opacity = 1;
             }
-            lastMouseDownSender = null;
+            ScheduleCloseShapeMenuAfterInput();
         }
 
         /// <summary>
@@ -545,21 +746,46 @@ namespace Ink_Canvas
                 e.Handled = true;
                 return;
             }
+            int token = unchecked(++_shapeLongPressToken);
+            _longPressJustCompletedSender = null;
             lastMouseDownSender = sender;
             lastMouseDownTime = DateTime.Now;
 
             await Task.Delay(500);
 
-            if (lastMouseDownSender == sender)
+            if (token != _shapeLongPressToken || !ReferenceEquals(lastMouseDownSender, sender))
+                return;
+
+            void TryTriggerLongPress()
             {
+                if (token != _shapeLongPressToken || !ReferenceEquals(lastMouseDownSender, sender))
+                    return;
+                bool popupOpen = BorderDrawShape?.IsOpen == true || BoardBorderDrawShape?.IsOpen == true;
+                if (!popupOpen)
+                {
+                    lastMouseDownSender = null;
+                    return;
+                }
                 lastMouseDownSender = null;
                 int mode = GetShapeDrawingModeForSender(sender);
                 if (mode > 0)
                 {
-                    ActivateShapeDrawingMode(mode, pinned: true);
+                    // 长按 500ms 命中时手指/笔仍按在 PopupRoot 上：绝不能此时销毁 Popup（IsOpen=false），
+                    // 否则 WPF WispLogic 丢失 StylusUp/TouchUp 会遗留僵尸触点导致后续 10 次触摸失效。
+                    // 先切入固定几何模式并把按钮变暗给出确认反馈，等用户抬手后再关闭菜单。
+                    ActivateShapeDrawingMode(mode, pinned: true, closeMenu: false);
                     ShowShapeToolButtonPressFeedback(sender as UIElement);
+                    ArmCloseShapeMenuAfterLongPressLift(sender);
                 }
             }
+
+            if (Dispatcher != null && !Dispatcher.CheckAccess())
+            {
+                if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+                    _ = Dispatcher.BeginInvoke(new Action(TryTriggerLongPress));
+                return;
+            }
+            TryTriggerLongPress();
         }
 
         /// <summary>
@@ -579,6 +805,9 @@ namespace Ink_Canvas
         private void BtnPen_Click(object sender, RoutedEventArgs e)
         {
             if (TryBlockFrozenPageMutation("切换到画笔")) return;
+            DisarmCloseShapeMenuAfterLongPressLift();
+            CancelScheduledShapeMenuClose();
+            _longPressJustCompletedSender = null;
             forceEraser = false;
             ResetShapeToolButtonFeedback();
             if ((_shapeDrawSessions?.Count ?? 0) > 0) CancelShapeDrawSessions();
@@ -1479,42 +1708,45 @@ namespace Ink_Canvas
             if (_isVideoPresenterSpecialMode && drawingShapeMode == 0) return;
 
             if (isSingleFingerDragMode) return;
-            if (drawingShapeMode != 0)
+            if (drawingShapeMode == 0) return;
+
+            // 多指书写：每根手指只更新自己的图形，互不干扰。
+            if (CanDrawShapesWithMultipleTouches())
             {
-                // 多指书写：每根手指只更新自己的图形，互不干扰。
-                if (CanDrawShapesWithMultipleTouches())
-                {
-                    if (!_shapeDrawSessions.TryGetValue(e.TouchDevice.Id, out var session)) return;
-                    if (inkCanvas.EditingMode != InkCanvasEditingMode.None)
-                        inkCanvas.EditingMode = InkCanvasEditingMode.None;
-                    LoadShapeDrawSession(session);
-                    MouseTouchMove(e.GetTouchPoint(inkCanvas).Position);
-                    SaveShapeDrawSession(session);
-                    return;
-                }
-
-                //EraserContainer.Background = null;
-                //ImageEraser.Visibility = Visibility.Visible;
-                if (isWaitUntilNextTouchDown) return;
-                if (dec.Count > 1)
-                {
-                    isWaitUntilNextTouchDown = true;
-                    try
-                    {
-                        inkCanvas.Strokes.Remove(lastTempStroke);
-                        inkCanvas.Strokes.Remove(lastTempStrokeCollection);
-                    }
-                    catch
-                    {
-                        Trace.WriteLine("lastTempStrokeCollection failed.");
-                    }
-
-                    return;
-                }
-
+                if (!_shapeDrawSessions.TryGetValue(e.TouchDevice.Id, out var session)) return;
                 if (inkCanvas.EditingMode != InkCanvasEditingMode.None)
                     inkCanvas.EditingMode = InkCanvasEditingMode.None;
+                LoadShapeDrawSession(session);
+                MouseTouchMove(e.GetTouchPoint(inkCanvas).Position);
+                SaveShapeDrawSession(session);
+                return;
             }
+
+            if (isWaitUntilNextTouchDown) return;
+            // 仅允许真正从 inkCanvas.PreviewTouchDown 落笔的触点驱动几何图形绘制：
+            // 长按几何菜单 500ms 固定选中后，菜单会在手指尚未抬起时自动收起；若手指继续贴屏移动，
+            // 该触点从未触发 InkCanvas_PreviewTouchDown（isTouchDown=false 且不在 dec 中），
+            // 必须忽略而不能拿陈旧 iniP / (0,0) 直接拉出残影或乱画整屏图形。
+            if (!isTouchDown || !dec.Contains(e.TouchDevice.Id)) return;
+
+            if (dec.Count > 1)
+            {
+                isWaitUntilNextTouchDown = true;
+                try
+                {
+                    inkCanvas.Strokes.Remove(lastTempStroke);
+                    inkCanvas.Strokes.Remove(lastTempStrokeCollection);
+                }
+                catch
+                {
+                    Trace.WriteLine("lastTempStrokeCollection failed.");
+                }
+
+                return;
+            }
+
+            if (inkCanvas.EditingMode != InkCanvasEditingMode.None)
+                inkCanvas.EditingMode = InkCanvasEditingMode.None;
 
             MouseTouchMove(e.GetTouchPoint(inkCanvas).Position);
         }
@@ -2225,17 +2457,21 @@ namespace Ink_Canvas
                 return;
             }
 
-            // 触摸/笔提升的合成鼠标事件不能落入自由书写路径（否则会残留两点直线）。
-            if (e.StylusDevice != null && drawingShapeMode == 0
-                && inkCanvas.EditingMode != InkCanvasEditingMode.EraseByStroke
-                && !IsBoardRoamingMode)
+            // 触摸/笔提升的合成鼠标事件已有专属 Touch/Stylus 路径：
+            // 自由书写与几何图形模式都必须忽略提升鼠标事件，否则触摸绘制几何时会和
+            // InkCanvas_PreviewTouchDown/Move/Up 重复触发两次，长按收起菜单未抬手时也会误改 isMouseDown。
+            if (e.StylusDevice != null
+                && (drawingShapeMode != 0
+                    || (inkCanvas.EditingMode != InkCanvasEditingMode.EraseByStroke
+                        && !IsBoardRoamingMode)))
             {
                 return;
             }
 
-            // 鼠标自由书写：启用实时笔锋（InkStyle==3）时走实时墨迹收集路径
+            // 鼠标自由书写：启用实时笔锋（InkStyle==3）或实时激光笔时走实时墨迹收集路径
             if (e.ChangedButton == MouseButton.Left && e.StylusDevice == null
-                && ShouldUseRealtimeVelocityBrushTipForMouse() && drawingShapeMode == 0)
+                && (ShouldUseRealtimeVelocityBrushTipForMouse() || ShouldUseManualLaserStrokeCollection())
+                && drawingShapeMode == 0)
             {
                 _isMouseRealtimeInking = true;
                 inkCanvas.EditingMode = InkCanvasEditingMode.None;
@@ -2244,7 +2480,10 @@ namespace Ink_Canvas
                 InitializeRealtimeBrushTipStateFromPoint(MouseRealtimeStrokeId, p);
                 var sv = GetStrokeVisual(MouseRealtimeStrokeId);
                 RealtimeInkPerformanceMonitor.BeginStroke(sv, RealtimeInkInputKind.Mouse);
-                TryAppendRealtimeVelocityBrushTipPoint(sv, MouseRealtimeStrokeId, p);
+                if (sv.IsLaserStroke && ShouldUseWpfLaserSpringSmoothing())
+                    BeginWpfLaserSpringStroke(sv, MouseRealtimeStrokeId, p);
+                else if (!TryAppendRealtimeVelocityBrushTipPoint(sv, MouseRealtimeStrokeId, p))
+                    sv.Add(new StylusPoint(p.X, p.Y, 0.5f));
                 RealtimeInkFrameScheduler.RequestRedraw(sv);
             }
 
@@ -2293,18 +2532,37 @@ namespace Ink_Canvas
                 return;
             }
 
+            // 几何绘制模式下跳过触摸/笔提升的合成鼠标移动，避免每帧重复调用 MouseTouchMove。
+            if (drawingShapeMode != 0 && e.StylusDevice != null)
+            {
+                return;
+            }
+
             if (_isMouseRealtimeInking && isMouseDown)
             {
                 var sv = GetStrokeVisual(MouseRealtimeStrokeId);
-                if (TryAppendRealtimeVelocityBrushTipPoint(sv, MouseRealtimeStrokeId, e.GetPosition(inkCanvas)))
+                var pos = e.GetPosition(inkCanvas);
+                if (sv.IsLaserStroke && _rawModelers.ContainsKey(MouseRealtimeStrokeId))
                 {
+                    AppendWpfLaserSpringPoint(sv, MouseRealtimeStrokeId, pos);
+                    RealtimeInkFrameScheduler.RequestRedraw(sv);
+                    ResetPauseStraightenTimer(MouseRealtimeStrokeId);
+                }
+                else if (TryAppendRealtimeVelocityBrushTipPoint(sv, MouseRealtimeStrokeId, pos))
+                {
+                    RealtimeInkFrameScheduler.RequestRedraw(sv);
+                    ResetPauseStraightenTimer(MouseRealtimeStrokeId);
+                }
+                else if (sv.IsLaserStroke)
+                {
+                    sv.Add(new StylusPoint(pos.X, pos.Y, 0.5f));
                     RealtimeInkFrameScheduler.RequestRedraw(sv);
                     ResetPauseStraightenTimer(MouseRealtimeStrokeId);
                 }
                 else
                 {
                     _isMouseRealtimeInking = false;
-                    MouseTouchMove(e.GetPosition(inkCanvas));
+                    MouseTouchMove(pos);
                 }
             }
             else if (isMouseDown)
@@ -2361,6 +2619,24 @@ namespace Ink_Canvas
 
             var completedShapeMode = drawingShapeMode;
 
+            // 几何绘制模式下：
+            // 1) 触摸/笔提升出来的合成 MouseUp（e.StylusDevice != null）忽略，交由 TouchUp/StylusUp 统一收尾；
+            // 2) 长按几何菜单收起后手指/鼠标仍未抬起、随后在画布上松开时，并未经历 inkCanvas_MouseDown
+            //    （!_invokingSyntheticShapeMouseUp && !isMouseDown），绝不能误推进长方体/双曲线步骤或提交空图形。
+            if (completedShapeMode != 0 && !_invokingSyntheticShapeMouseUp)
+            {
+                if (e?.StylusDevice != null || !isMouseDown)
+                {
+                    if (e?.StylusDevice == null)
+                    {
+                        inkCanvas.ReleaseMouseCapture();
+                        if (ViewboxFloatingBar != null) ViewboxFloatingBar.IsHitTestVisible = true;
+                        if (BlackboardUIGridForInkReplay != null) BlackboardUIGridForInkReplay.IsHitTestVisible = true;
+                    }
+                    return;
+                }
+            }
+
             if (_isMouseRealtimeInking)
             {
                 StrokeVisual sv = null;
@@ -2368,6 +2644,8 @@ namespace Ink_Canvas
                 try
                 {
                     sv = GetStrokeVisual(MouseRealtimeStrokeId);
+                    if (sv?.IsLaserStroke == true && _rawModelers.ContainsKey(MouseRealtimeStrokeId))
+                        FinishWpfLaserSpringStroke(sv, MouseRealtimeStrokeId);
                     RealtimeInkFrameScheduler.Flush(sv);
                     var stroke = sv?.Stroke;
                     if (stroke != null)
@@ -2382,15 +2660,22 @@ namespace Ink_Canvas
                         }
                         if (!stroke.ContainsPropertyData(RealtimeVelocityBrushTipAppliedGuid))
                             stroke.AddPropertyData(RealtimeVelocityBrushTipAppliedGuid, true);
-                        _gpuInkHost?.BeginBatchUpdate();
-                        try
+                        if (IsLaserFadeCommitStroke(stroke))
                         {
-                            inkCanvas.Strokes.Add(stroke);
-                            inkCanvas_StrokeCollected(inkCanvas, new InkCanvasStrokeCollectedEventArgs(stroke));
+                            ProcessCommittedStroke(stroke);
                         }
-                        finally
+                        else
                         {
-                            _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
+                            _gpuInkHost?.BeginBatchUpdate();
+                            try
+                            {
+                                inkCanvas.Strokes.Add(stroke);
+                                inkCanvas_StrokeCollected(inkCanvas, new InkCanvasStrokeCollectedEventArgs(stroke));
+                            }
+                            finally
+                            {
+                                _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
+                            }
                         }
                         committed = true;
                     }
@@ -2411,6 +2696,7 @@ namespace Ink_Canvas
                     VisualCanvasList.Remove(MouseRealtimeStrokeId);
                     TouchDownPointsList.Remove(MouseRealtimeStrokeId);
                     CleanupRealtimeBrushTipState(MouseRealtimeStrokeId);
+                    _rawModelers.Remove(MouseRealtimeStrokeId);
                     CancelPauseStraightenTimer(MouseRealtimeStrokeId);
                     RealtimeInkPerformanceMonitor.EndStroke(sv);
                     _isMouseRealtimeInking = false;

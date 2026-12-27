@@ -36,6 +36,8 @@ namespace Ink_Canvas.Ink.WinRT
         private readonly WetInkOverlayWindow _overlay;
         private InkCommitRequestHandler _commitHandler;
         private readonly WinRTInkInputGate _inputGate;
+        private volatile WinRTInkConfig _activeConfig;
+        private bool _lastWetIgnorePressure;
 
         // Keep event handler delegates alive (GC root).
         private TypedEventHandler<CoreInkIndependentInputSource, PointerEventArgs> _onPointerPressing;
@@ -155,10 +157,14 @@ namespace Ink_Canvas.Ink.WinRT
                     _overlay.CompositionDevice3?.NativePointer ?? IntPtr.Zero),
                 "SetRootVisual");
 
+            _activeConfig = config;
             _presenter.InputDeviceTypes = CoreInputDeviceTypes.Mouse | CoreInputDeviceTypes.Pen | CoreInputDeviceTypes.Touch;
             _presenter.InputProcessingConfiguration.Mode = InkInputProcessingMode.Inking;
             _presenter.InputProcessingConfiguration.RightDragAction = InkInputRightDragAction.LeaveUnprocessed;
-            _presenter.UpdateDefaultDrawingAttributes(config.ToInkDrawingAttributes());
+            var initialAttributes = config.ToInkDrawingAttributes();
+            _lastWetIgnorePressure = initialAttributes.IgnorePressure;
+            _presenter.UpdateDefaultDrawingAttributes(initialAttributes);
+            _inputGate.OnPrepareInkAttributes = EnsureWetAttributesForPointer;
 
             _inkSynchronizer = _presenter.ActivateCustomDrying();
             // Custom drying is required before the WinRT multiple-pointer configuration.
@@ -260,11 +266,46 @@ namespace Ink_Canvas.Ink.WinRT
             });
         }
 
+        public void UpdateConfig(WinRTInkConfig config)
+        {
+            if (config == null)
+                throw new ArgumentNullException(nameof(config));
+            _activeConfig = config;
+            RunOnInkThread(p =>
+            {
+                var attrs = config.ToInkDrawingAttributes();
+                _lastWetIgnorePressure = attrs.IgnorePressure;
+                p.UpdateDefaultDrawingAttributes(attrs);
+            });
+        }
+
         public void UpdateDrawingAttributes(InkDrawingAttributes attributes)
         {
             if (attributes == null)
                 throw new ArgumentNullException(nameof(attributes));
-            RunOnInkThread(p => p.UpdateDefaultDrawingAttributes(attributes));
+            RunOnInkThread(p =>
+            {
+                _lastWetIgnorePressure = attributes.IgnorePressure;
+                p.UpdateDefaultDrawingAttributes(attributes);
+            });
+        }
+
+        private void EnsureWetAttributesForPointer(
+            global::Windows.Devices.Input.PointerDeviceType device,
+            float rawPressure)
+        {
+            var presenter = _presenter;
+            var config = _activeConfig;
+            if (presenter == null || config == null)
+                return;
+
+            var desiredIgnorePressure = WinRTInkConfig.ResolveWetIgnorePressure(config, device, rawPressure);
+            if (desiredIgnorePressure == _lastWetIgnorePressure)
+                return;
+
+            _lastWetIgnorePressure = desiredIgnorePressure;
+            presenter.UpdateDefaultDrawingAttributes(
+                config.ToInkDrawingAttributes(ignorePressureOverride: desiredIgnorePressure));
         }
 
         public void SetSize(float widthPx, float heightPx)
@@ -408,6 +449,7 @@ namespace Ink_Canvas.Ink.WinRT
 
                 void TeardownOnInkThread()
                 {
+                    _inputGate.OnPrepareInkAttributes = null;
                     if (independentInput != null)
                     {
                         try

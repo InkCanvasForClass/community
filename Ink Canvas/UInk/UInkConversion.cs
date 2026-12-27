@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Ink_Canvas.Helpers;
+using Ink_Canvas.Ink;
 using System.Windows;
 using System.Windows.Ink;
 using System.Windows.Input;
@@ -17,9 +18,19 @@ namespace Ink_Canvas.UInk
         internal static void SetLogicalPenKind(Stroke stroke, bool highlighter) =>
             stroke.AddPropertyData(LogicalPenKindGuid, (int)(highlighter ? UInkInkType.Highlighter : UInkInkType.Pen));
 
-        public static bool IsLogicalHighlighter(Stroke stroke) => stroke.DrawingAttributes.IsHighlighter ||
+        internal static void SetLogicalEraser(Stroke stroke) =>
+            stroke.AddPropertyData(LogicalPenKindGuid, (int)UInkInkType.Erase);
+
+        public static bool IsLogicalEraser(Stroke stroke) =>
+            stroke != null &&
+            stroke.ContainsPropertyData(LogicalPenKindGuid) &&
+            stroke.GetPropertyData(LogicalPenKindGuid) is int kind &&
+            kind == (int)UInkInkType.Erase;
+
+        public static bool IsLogicalHighlighter(Stroke stroke) => !IsLogicalEraser(stroke) && (
+            stroke.DrawingAttributes.IsHighlighter ||
             (stroke.ContainsPropertyData(LogicalPenKindGuid) && stroke.GetPropertyData(LogicalPenKindGuid) is int kind &&
-             kind == (int)UInkInkType.Highlighter);
+             kind == (int)UInkInkType.Highlighter));
 
         public static UInkInk StrokeToInk(Stroke stroke, uint contentId = 0, uint undoId = 0,
             UInkCoordinateMap map = null, Action<string> note = null)
@@ -50,8 +61,10 @@ namespace Ink_Canvas.UInk
                     note?.Invoke("ellipseWidthApprox");
                 diameter = Math.Sqrt(w * h * Math.Abs(transform.Determinant));
             }
+            bool isErase = IsLogicalEraser(stroke);
             // INK-9/10：优先保留导入的公共值。原生 WPF 荧光使用固定 0.5 的容器透明度。
-            float opacity = stroke.ContainsPropertyData(ImportedOpacityGuid) &&
+            float opacity = isErase ? 1f :
+                stroke.ContainsPropertyData(ImportedOpacityGuid) &&
                 stroke.GetPropertyData(ImportedOpacityGuid) is float imported
                     ? imported : da.IsHighlighter ? 0.5f : da.Color.A / 255f;
             var points = da.FitToCurve ? stroke.GetBezierStylusPoints() : stroke.StylusPoints;
@@ -63,8 +76,10 @@ namespace Ink_Canvas.UInk
             var ink = new UInkInk
             {
                 ContentId = contentId, UndoId = undoId,
-                InkType = IsLogicalHighlighter(stroke) ? (int)UInkInkType.Highlighter : (int)UInkInkType.Pen,
-                Color = new UInkColor { Fallback = RgbOf(da.Color) }, Opacity = opacity,
+                InkType = isErase
+                    ? (int)UInkInkType.Erase
+                    : (IsLogicalHighlighter(stroke) ? (int)UInkInkType.Highlighter : (int)UInkInkType.Pen),
+                Color = new UInkColor { Fallback = isErase ? 0u : RgbOf(da.Color) }, Opacity = opacity,
                 Nib = rectangle ? new UInkNib { Shape = 1, Aspect = (float)(w / h), Orientation = 0 } : null,
                 Points = new UInkPoint[points.Count]
             };
@@ -194,6 +209,68 @@ namespace Ink_Canvas.UInk
                 if (stroke != null) strokes.AppendNew(stroke);
             }
             return strokes;
+        }
+
+        /// <summary>
+        /// Applies a UInk 1.1 <see cref="UInkInkType.Erase"/> block (Inkeys add-on, INK-11)
+        /// onto preceding strokes in <paramref name="targetStrokes"/> via vector truncation.
+        /// </summary>
+        internal static StrokeEraseResult ApplyEraseInk(
+            UInkInk ink,
+            StrokeCollection targetStrokes,
+            UInkCoordinateMap map = null,
+            Action<string> note = null,
+            Guid? frozenPropertyGuid = null)
+        {
+            var empty = new StrokeEraseResult();
+            if (ink == null || ink.InkType != (int)UInkInkType.Erase
+                || ink.Points == null || ink.Points.Length == 0
+                || targetStrokes == null || targetStrokes.Count == 0)
+                return empty;
+
+            map ??= UInkCoordinateMap.Identity;
+            bool rectangle = ink.Nib?.Shape == 1;
+            double aspect = 1.0;
+            if (rectangle)
+            {
+                if (!ink.Nib.Aspect.HasValue || !float.IsFinite(ink.Nib.Aspect.Value) || ink.Nib.Aspect.Value <= 0f)
+                {
+                    note?.Invoke("NIB-6");
+                    rectangle = false;
+                }
+                else
+                {
+                    aspect = ink.Nib.Aspect.Value;
+                    if (ink.Nib.Orientation == 1)
+                        note?.Invoke("nibDirectionApprox");
+                }
+            }
+
+            var samples = new List<EraserSample>(ink.Points.Length);
+            double x = 0, y = 0;
+            for (int i = 0; i < ink.Points.Length; i++)
+            {
+                var p = ink.Points[i];
+                // INK-4: accumulate relative deltas in double precision.
+                x += p.X;
+                y += p.Y;
+                Point dip = map.ToDip(x, y);
+                double heightDip = map.LengthToDip(p.Width);
+                if (!CanCreateStylusPoint(dip) || !double.IsFinite(heightDip) || heightDip <= 0)
+                    continue;
+                double widthDip = rectangle ? heightDip * aspect : heightDip;
+                if (!double.IsFinite(widthDip) || widthDip <= 0)
+                    continue;
+                samples.Add(new EraserSample(dip, widthDip, heightDip));
+            }
+            if (samples.Count == 0)
+                return empty;
+
+            return StrokeEraseHelper.ApplyAreaErase(
+                targetStrokes,
+                samples,
+                isCircle: !rectangle,
+                frozenPropertyGuid: frozenPropertyGuid);
         }
 
         public static Stroke InkToStroke(UInkInk ink, UInkCoordinateMap map = null, Action<string> note = null)

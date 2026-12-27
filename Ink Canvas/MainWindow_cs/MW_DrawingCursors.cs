@@ -42,22 +42,107 @@ namespace Ink_Canvas
 
             if (isMouse)
             {
-                if (_penCursorDotVisible || _penCursorInContact || _penSystemCursorHidden)
+                if (_penCursorDotVisible || _penCursorInContact || _penSystemCursorHidden || _touchCursorDotVisible)
                 {
                     _penCursorDotVisible = false;
                     _penCursorInContact = false;
                     _penSystemCursorHidden = false;
+                    _touchCursorDotVisible = false;
                     HidePenCursorDotVisual();
                 }
+            }
+            else if (!isPen && (_penCursorDotVisible || _penCursorInContact || _penSystemCursorHidden))
+            {
+                _penCursorDotVisible = false;
+                _penCursorInContact = false;
+                _penSystemCursorHidden = false;
+                if (!_touchCursorDotVisible)
+                    HidePenCursorDotVisual();
+            }
+            else if (isPen && _touchCursorDotVisible)
+            {
+                _touchCursorDotVisible = false;
+                if (!_penCursorDotVisible)
+                    HidePenCursorDotVisual();
             }
             if (inkCanvas != null && IsPenDrawingCursorEligible())
                 SetCursorBasedOnEditingMode(inkCanvas);
             UpdateSelectionOverlayHandleVisibility();
         }
 
+        internal void RefreshDrawingCursorSettings()
+        {
+            if (ResolveStylusCursorMode(Settings) != 0)
+            {
+                _penCursorDotVisible = false;
+                _penCursorInContact = false;
+                _penSystemCursorHidden = false;
+            }
+            if (ResolveTouchCursorMode(Settings) != 1)
+            {
+                _touchCursorDotVisible = false;
+            }
+            if (!_penCursorDotVisible && !_touchCursorDotVisible)
+                HidePenCursorDotVisual();
+            if (inkCanvas != null)
+                SetCursorBasedOnEditingMode(inkCanvas);
+        }
+
+        private long _lastStylusHoverTick;
+        private Point _lastStylusCanvasPoint;
+        private bool _hasLastStylusCanvasPoint;
+        private double _penCursorDotLastX = double.NaN;
+        private double _penCursorDotLastY = double.NaN;
+
+        internal void NoteStylusHoverActivity(Point? canvasPoint = null)
+        {
+            _lastStylusHoverTick = Environment.TickCount64;
+            if (canvasPoint.HasValue && double.IsFinite(canvasPoint.Value.X) && double.IsFinite(canvasPoint.Value.Y))
+            {
+                _lastStylusCanvasPoint = canvasPoint.Value;
+                _hasLastStylusCanvasPoint = true;
+            }
+        }
+
+        internal bool IsRecentStylusHoverActivity(long windowMs = 400)
+            => _lastStylusHoverTick != 0 && Environment.TickCount64 - _lastStylusHoverTick < windowMs;
+
+        internal bool ShouldIgnoreMouseMoveForPenCursor(Point? canvasPoint)
+        {
+            if (_lastCanvasPointerSource != CanvasPointerCursorSource.Pen)
+                return false;
+            if (!_penCursorDotVisible && !_penSystemCursorHidden)
+                return false;
+
+            // WPF 异步分发的 PreviewMouseMove 中 GetMessageExtraInfo() 可能已被后续消息冲掉，
+            // 数位板悬停静止时驱动/系统仍会发出同坐标的提升鼠标消息；短时间窗口内或笔仍在感应区内
+            // 且坐标几乎未离开笔尖位置时，不把指针源误切回鼠标，避免圆点与系统箭头来回闪烁。
+            if (IsRecentStylusHoverActivity(350))
+            {
+                if (!canvasPoint.HasValue || !_hasLastStylusCanvasPoint)
+                    return true;
+                Vector delta = canvasPoint.Value - _lastStylusCanvasPoint;
+                if (delta.LengthSquared < 9.0)
+                    return true;
+            }
+
+            var currentStylus = Stylus.CurrentStylusDevice;
+            if (currentStylus != null && !IsTouchStylusDevice(currentStylus)
+                && canvasPoint.HasValue && _hasLastStylusCanvasPoint)
+            {
+                Vector delta = canvasPoint.Value - _lastStylusCanvasPoint;
+                if (delta.LengthSquared < 9.0)
+                    return true;
+            }
+
+            return false;
+        }
+
         private void MainWindow_PreviewMouseMoveForDrawingCursor(object sender, MouseEventArgs e)
         {
             if (e.StylusDevice != null || IsPromotedTouchOrPenMessage()) return;
+            Point? canvasPoint = inkCanvas != null ? e.GetPosition(inkCanvas) : null;
+            if (ShouldIgnoreMouseMoveForPenCursor(canvasPoint)) return;
             MarkCanvasPointerSource(isMouse: true);
         }
 
@@ -73,6 +158,7 @@ namespace Ink_Canvas
         private bool _penCursorDotVisible;
         private bool _penCursorInContact;
         private bool _penSystemCursorHidden;
+        private bool _touchCursorDotVisible;
         private uint _penCursorDotStyleKey;
         private double _penCursorDotDiameter = MinPenCursorDotDiameterDip;
 
@@ -91,6 +177,36 @@ namespace Ink_Canvas
         {
             path = settings?.Canvas?.CustomMouseCursorPath ?? string.Empty;
             return settings?.Canvas?.MouseCursorType == 1 && !string.IsNullOrWhiteSpace(path);
+        }
+
+        /// <summary>
+        /// 解析数位板笔光标类型：0 随笔尖圆点（默认），1 系统指针，2 内置光标，3 自定义光标，4 隐藏光标。
+        /// </summary>
+        internal static int ResolveStylusCursorMode(Settings settings)
+        {
+            int raw = settings?.Canvas?.StylusCursorType ?? 0;
+            return raw is >= 0 and <= 4 ? raw : 0;
+        }
+
+        internal static bool ShouldUseCustomStylusCursor(Settings settings, out string path)
+        {
+            path = settings?.Canvas?.CustomStylusCursorPath ?? string.Empty;
+            return ResolveStylusCursorMode(settings) == 3 && !string.IsNullOrWhiteSpace(path);
+        }
+
+        /// <summary>
+        /// 解析触摸屏光标类型：0 隐藏光标（默认），1 随笔尖圆点，2 系统指针，3 内置光标，4 自定义光标。
+        /// </summary>
+        internal static int ResolveTouchCursorMode(Settings settings)
+        {
+            int raw = settings?.Canvas?.TouchCursorType ?? 0;
+            return raw is >= 0 and <= 4 ? raw : 0;
+        }
+
+        internal static bool ShouldUseCustomTouchCursor(Settings settings, out string path)
+        {
+            path = settings?.Canvas?.CustomTouchCursorPath ?? string.Empty;
+            return ResolveTouchCursorMode(settings) == 4 && !string.IsNullOrWhiteSpace(path);
         }
 
         private bool IsRawPenOwnedByWpf()
@@ -148,7 +264,9 @@ namespace Ink_Canvas
                 return;
             }
             MarkCanvasPointerSource(isMouse: false, isPen: true);
-            UpdatePenHoverCursor(e.GetPosition(inkCanvas), inContact: true);
+            Point downPoint = e.GetPosition(inkCanvas);
+            NoteStylusHoverActivity(downPoint);
+            UpdatePenHoverCursor(downPoint, inContact: true);
         }
 
         private void MainWindow_PreviewStylusMoveForDrawingCursor(object sender, StylusEventArgs e)
@@ -166,20 +284,63 @@ namespace Ink_Canvas
                 return;
             }
             MarkCanvasPointerSource(isMouse: false, isPen: true);
-            UpdatePenHoverCursor(e.GetPosition(inkCanvas), inContact: !e.StylusDevice.InAir);
+            Point movePoint = e.GetPosition(inkCanvas);
+            NoteStylusHoverActivity(movePoint);
+            UpdatePenHoverCursor(movePoint, inContact: !e.StylusDevice.InAir);
         }
 
         private void MainWindow_PreviewStylusUpForDrawingCursor(object sender, StylusEventArgs e)
         {
             if (e.StylusDevice == null || IsTouchStylusDevice(e.StylusDevice) || e.StylusDevice.Inverted)
                 return;
-            UpdatePenHoverCursor(e.GetPosition(inkCanvas), inContact: false);
+            Point upPoint = e.GetPosition(inkCanvas);
+            NoteStylusHoverActivity(upPoint);
+            UpdatePenHoverCursor(upPoint, inContact: false);
         }
 
         private void MainWindow_StylusLeaveForDrawingCursor(object sender, StylusEventArgs e)
         {
             if (e.StylusDevice != null && IsTouchStylusDevice(e.StylusDevice)) return;
             ClearActivePenDrawingCursor(restoreSystemCursor: true);
+        }
+
+        private void MainWindow_PreviewTouchDownForDrawingCursor(object sender, TouchEventArgs e)
+        {
+            if (e?.TouchDevice == null || inkCanvas == null) return;
+            MarkCanvasPointerSource(isMouse: false, isPen: false);
+            UpdateTouchCursorDot(e.GetTouchPoint(inkCanvas).Position, active: true);
+        }
+
+        private void MainWindow_PreviewTouchMoveForDrawingCursor(object sender, TouchEventArgs e)
+        {
+            if (e?.TouchDevice == null || inkCanvas == null) return;
+            UpdateTouchCursorDot(e.GetTouchPoint(inkCanvas).Position, active: true);
+        }
+
+        private void MainWindow_PreviewTouchUpForDrawingCursor(object sender, TouchEventArgs e)
+        {
+            HideTouchCursorDot();
+        }
+
+        internal void UpdateTouchCursorDot(Point canvasPoint, bool active)
+        {
+            if (!active || ResolveTouchCursorMode(Settings) != 1
+                || !IsPenDrawingCursorEligible()
+                || !IsPointOnCanvasForCursor(canvasPoint))
+            {
+                HideTouchCursorDot();
+                return;
+            }
+            _touchCursorDotVisible = true;
+            ShowPenCursorDot(canvasPoint, isTouch: true);
+        }
+
+        internal void HideTouchCursorDot()
+        {
+            if (!_touchCursorDotVisible) return;
+            _touchCursorDotVisible = false;
+            if (!_penCursorDotVisible)
+                HidePenCursorDotVisual();
         }
 
         private void UpdatePenHoverCursor(Point canvasPoint, bool inContact)
@@ -190,19 +351,42 @@ namespace Ink_Canvas
                 return;
             }
 
-            _penSystemCursorHidden = true;
-            if (inContact)
+            int stylusMode = ResolveStylusCursorMode(Settings);
+            if (stylusMode == 0)
             {
-                _penCursorInContact = true;
+                _penSystemCursorHidden = true;
+                if (inContact)
+                {
+                    _penCursorInContact = true;
+                    _penCursorDotVisible = false;
+                    HidePenCursorDotVisual();
+                }
+                else
+                {
+                    _penCursorInContact = false;
+                    ShowPenCursorDot(canvasPoint);
+                }
+                ApplyPenSystemCursorState();
+                return;
+            }
+
+            if (stylusMode == 4)
+            {
+                _penSystemCursorHidden = true;
+                _penCursorInContact = inContact;
                 _penCursorDotVisible = false;
                 HidePenCursorDotVisual();
+                ApplyPenSystemCursorState();
+                return;
             }
-            else
-            {
-                _penCursorInContact = false;
-                ShowPenCursorDot(canvasPoint);
-            }
-            ApplyPenSystemCursorState();
+
+            // 模式 1/2/3（系统指针 / 软件内置 / 自定义光标）：交由 SetCursorBasedOnEditingMode 统一解析。
+            _penSystemCursorHidden = false;
+            _penCursorInContact = false;
+            _penCursorDotVisible = false;
+            HidePenCursorDotVisual();
+            if (inkCanvas != null)
+                SetCursorBasedOnEditingMode(inkCanvas);
         }
 
         private void ClearActivePenDrawingCursor(bool restoreSystemCursor)
@@ -210,18 +394,21 @@ namespace Ink_Canvas
             _penCursorInContact = false;
             _penCursorDotVisible = false;
             _penSystemCursorHidden = false;
-            HidePenCursorDotVisual();
+            if (!_touchCursorDotVisible)
+                HidePenCursorDotVisual();
             if (restoreSystemCursor && inkCanvas != null)
                 SetCursorBasedOnEditingMode(inkCanvas);
         }
 
         private void HidePenCursorDotVisual()
         {
+            _penCursorDotLastX = double.NaN;
+            _penCursorDotLastY = double.NaN;
             if (PenCursorDot != null)
                 PenCursorDot.Visibility = Visibility.Collapsed;
         }
 
-        private void ShowPenCursorDot(Point canvasPoint)
+        private void ShowPenCursorDot(Point canvasPoint, bool isTouch = false)
         {
             if (PenCursorDot == null || DrawingCursorLayer == null || PenCursorDotTransform == null
                 || inkCanvas == null)
@@ -248,26 +435,47 @@ namespace Ink_Canvas
             Point layerPoint = canvasPoint;
             try
             {
-                layerPoint = inkCanvas.TransformToVisual(DrawingCursorLayer).Transform(canvasPoint);
+                if (ReferenceEquals(PresentationSource.FromVisual(inkCanvas), PresentationSource.FromVisual(DrawingCursorLayer)))
+                {
+                    layerPoint = inkCanvas.TransformToVisual(DrawingCursorLayer).Transform(canvasPoint);
+                }
+                else
+                {
+                    Point screenPoint = inkCanvas.PointToScreen(canvasPoint);
+                    layerPoint = DrawingCursorLayer.PointFromScreen(screenPoint);
+                }
             }
             catch
             {
             }
-            PenCursorDotTransform.X = layerPoint.X - diameter * 0.5;
-            PenCursorDotTransform.Y = layerPoint.Y - diameter * 0.5;
-            PenCursorDot.Visibility = Visibility.Visible;
-            _penCursorDotVisible = true;
+            double targetX = layerPoint.X - diameter * 0.5;
+            double targetY = layerPoint.Y - diameter * 0.5;
+            if (double.IsNaN(_penCursorDotLastX)
+                || Math.Abs(targetX - _penCursorDotLastX) > 0.05
+                || Math.Abs(targetY - _penCursorDotLastY) > 0.05)
+            {
+                PenCursorDotTransform.X = targetX;
+                PenCursorDotTransform.Y = targetY;
+                _penCursorDotLastX = targetX;
+                _penCursorDotLastY = targetY;
+            }
+            if (PenCursorDot.Visibility != Visibility.Visible)
+                PenCursorDot.Visibility = Visibility.Visible;
+            if (!isTouch)
+                _penCursorDotVisible = true;
         }
 
         private void ApplyPenSystemCursorState()
         {
             if (inkCanvas == null) return;
-            if (_penSystemCursorHidden && (_penCursorDotVisible || _penCursorInContact)
+            int stylusMode = ResolveStylusCursorMode(Settings);
+            if (_penSystemCursorHidden
+                && (stylusMode == 4 || _penCursorDotVisible || _penCursorInContact)
                 && IsPenDrawingCursorEligible())
             {
-                inkCanvas.UseCustomCursor = true;
-                inkCanvas.ForceCursor = true;
-                inkCanvas.Cursor = Cursors.None;
+                if (!inkCanvas.UseCustomCursor) inkCanvas.UseCustomCursor = true;
+                if (!inkCanvas.ForceCursor) inkCanvas.ForceCursor = true;
+                if (!ReferenceEquals(inkCanvas.Cursor, Cursors.None)) inkCanvas.Cursor = Cursors.None;
                 return;
             }
             _penSystemCursorHidden = false;
@@ -399,6 +607,7 @@ namespace Ink_Canvas
             _rawSuppressedWpfPenIds.Clear();
             _rawFinishingWpfPenUpTimestamps.Clear();
             _rawWpfOwnedInvertedPenIds.Clear();
+            _touchCursorDotVisible = false;
             _lastCanvasPointerSource = CanvasPointerCursorSource.Mouse;
             ClearActivePenDrawingCursor(restoreSystemCursor: true);
         }

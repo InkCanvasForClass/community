@@ -1,6 +1,6 @@
+using Ink_Canvas.Helpers;
 using System;
 using System.Collections.Generic;
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Ink;
 using System.Windows.Input;
@@ -19,8 +19,7 @@ namespace Ink_Canvas.Ink.WinRT
             new Guid("74E57D95-945F-4A8C-B52A-7D3EF2D4FD5B");
 
         /// <summary>
-        /// Marks a dry Stroke produced by the WinRT wet-ink pipeline. Dry post-process must
-        /// not rewrite PressureFactor for these strokes (wet preview already baked it).
+        /// Marks a dry Stroke produced by the WinRT wet-ink pipeline.
         /// </summary>
         internal static readonly Guid NativeWetInkCommittedGuid =
             new Guid("B1F0A3C7-2D64-49B0-9E1A-7A4F8C2D5E60");
@@ -50,27 +49,73 @@ namespace Ink_Canvas.Ink.WinRT
             if (inkPoints == null || inkPoints.Count == 0)
                 throw new ArgumentException("Stroke must contain points.", nameof(inkPoints));
 
+            var safeDpiX = dpiScaleX > 0 ? dpiScaleX : 1.0;
+            var safeDpiY = dpiScaleY > 0 ? dpiScaleY : 1.0;
+            var isFixedUniform = pauseStraightened
+                || style.IgnorePressure
+                || style.IsHighlighter
+                || style.TipRectangle;
+
+            var rawPressures = new float[inkPoints.Count];
+            var allZeroPressure = true;
+            double pressureSum = 0.0;
+            for (var i = 0; i < inkPoints.Count; i++)
+            {
+                var p = ClampPressure(inkPoints[i].Pressure);
+                rawPressures[i] = p;
+                pressureSum += p;
+                if (p > 0.001f)
+                    allZeroPressure = false;
+            }
+
+            var meanPressure = (float)(pressureSum / inkPoints.Count);
+            var isApproximatelyConstant = true;
+            const float constantTolerance = 0.04f;
+            for (var i = 0; i < rawPressures.Length; i++)
+            {
+                if (Math.Abs(rawPressures[i] - meanPressure) > constantTolerance)
+                {
+                    isApproximatelyConstant = false;
+                    break;
+                }
+            }
+
+            // 触摸屏常上报 0.00 压感、鼠标恒为 0.50 压感；无真实压感变化或固定粗细工具（如荧光笔）
+            // 绝不能把 0.00 直接写入 StylusPoint（否则 WPF/GPU 公式 0.25 + 1.5*p 会缩成 0.25 倍粗细）。
+            var hasVaryingHardwarePressure = !isFixedUniform && !allZeroPressure && !isApproximatelyConstant;
+            var hardwareFixedWidth = hasVaryingHardwarePressure && style.PenPressureWidthMode == 2;
+            var hardwareSimulatedWidth = hasVaryingHardwarePressure && style.PenPressureWidthMode == 1;
+            var shouldNormalizeToDefaultPressure =
+                isFixedUniform
+                || allZeroPressure
+                || isApproximatelyConstant
+                || hardwareFixedWidth
+                || hardwareSimulatedWidth;
+
             var points = new StylusPointCollection(inkPoints.Count);
             for (var i = 0; i < inkPoints.Count; i++)
             {
-                var ip = inkPoints[i];
-                var position = ip.Position;
-                var x = position.X / dpiScaleX - canvasOriginDip.X;
-                var y = position.Y / dpiScaleY - canvasOriginDip.Y;
-                var pressure = pauseStraightened ? 0.5f : ClampPressure(ip.Pressure);
+                var position = inkPoints[i].Position;
+                var x = position.X / safeDpiX - canvasOriginDip.X;
+                var y = position.Y / safeDpiY - canvasOriginDip.Y;
+                var pressure = shouldNormalizeToDefaultPressure ? 0.5f : rawPressures[i];
                 points.Add(new StylusPoint(x, y, pressure));
             }
 
-            // 笔锋写入的 PressureFactor 必须被 WPF 采纳；速度笔锋强制开启压感渲染。
-            // 暂停拉直段则反过来强制忽略压感，避免公共收笔处理再次生成端点笔锋。
-            var honorPressure = style.UseVelocityBrushTip && !pauseStraightened;
+            var applySimulatedBrushTip = !isFixedUniform
+                && inkPoints.Count >= 2
+                && (hardwareSimulatedWidth || (!hasVaryingHardwarePressure && style.UseVelocityBrushTip));
+            var ignorePressure = isFixedUniform
+                || hardwareFixedWidth
+                || (!hasVaryingHardwarePressure && !applySimulatedBrushTip);
+
             var attributes = new DrawingAttributes
             {
                 Color = style.Color,
                 Width = Math.Max(0.1, style.WidthDip),
                 Height = Math.Max(0.1, style.HeightDip),
                 IsHighlighter = style.IsHighlighter,
-                IgnorePressure = pauseStraightened || (!honorPressure && style.IgnorePressure),
+                IgnorePressure = ignorePressure,
                 FitToCurve = false,
                 StylusTip = style.TipRectangle ? StylusTip.Rectangle : StylusTip.Ellipse
             };
@@ -82,13 +127,50 @@ namespace Ink_Canvas.Ink.WinRT
                 stroke.AddPropertyData(PauseStraightenedGuid, true);
             if (style.IsLaser && !stroke.ContainsPropertyData(LaserRenderModeGuid))
                 stroke.AddPropertyData(LaserRenderModeGuid, true);
-            if (style.UseVelocityBrushTip && !pauseStraightened
-                && !stroke.ContainsPropertyData(RealtimeVelocityBrushTipAppliedGuid))
+
+            if (applySimulatedBrushTip)
             {
+                // 使用 WinRT InkPoint 真实微秒级时间戳估算笔速与收锋，与 WPF/RawInput 实时笔宽完全一致。
+                var pointTimesSeconds = TryExtractRelativeSeconds(inkPoints);
+                InkeysStrokeWidthEstimator.ApplyOfflineSimulatedPressure(stroke, pointTimesSeconds);
+                if (!stroke.ContainsPropertyData(RealtimeVelocityBrushTipAppliedGuid))
+                    stroke.AddPropertyData(RealtimeVelocityBrushTipAppliedGuid, true);
+            }
+            else if (hardwareFixedWidth && !stroke.ContainsPropertyData(RealtimeVelocityBrushTipAppliedGuid))
+            {
+                // 压感笔选择“固定粗细”时已归一化为 0.5 + IgnorePressure=true，避免公共收笔阶段被当成无压感触控再套模拟笔锋。
                 stroke.AddPropertyData(RealtimeVelocityBrushTipAppliedGuid, true);
             }
 
             return stroke;
+        }
+
+        private static double[] TryExtractRelativeSeconds(
+            IReadOnlyList<global::Windows.UI.Input.Inking.InkPoint> inkPoints)
+        {
+            if (inkPoints == null || inkPoints.Count < 2)
+                return null;
+
+            var firstTs = inkPoints[0].Timestamp;
+            var lastTs = inkPoints[inkPoints.Count - 1].Timestamp;
+            if (firstTs == 0 || lastTs <= firstTs)
+                return null;
+
+            var totalSeconds = (lastTs - firstTs) * 1e-6;
+            if (!double.IsFinite(totalSeconds) || totalSeconds <= 1e-4 || totalSeconds > 600.0)
+                return null;
+
+            var times = new double[inkPoints.Count];
+            ulong prevTs = firstTs;
+            for (var i = 1; i < inkPoints.Count; i++)
+            {
+                var ts = inkPoints[i].Timestamp;
+                if (ts < prevTs)
+                    return null;
+                prevTs = ts;
+                times[i] = (ts - firstTs) * 1e-6;
+            }
+            return times;
         }
 
         private static float ClampPressure(float pressure)
@@ -117,7 +199,8 @@ namespace Ink_Canvas.Ink.WinRT
             bool ignorePressure,
             bool tipRectangle,
             bool useVelocityBrushTip,
-            bool isLaser)
+            bool isLaser,
+            int penPressureWidthMode = 0)
         {
             Color = color;
             WidthDip = widthDip;
@@ -127,6 +210,7 @@ namespace Ink_Canvas.Ink.WinRT
             TipRectangle = tipRectangle;
             UseVelocityBrushTip = useVelocityBrushTip;
             IsLaser = isLaser;
+            PenPressureWidthMode = penPressureWidthMode;
         }
 
         public Color Color { get; }
@@ -137,5 +221,6 @@ namespace Ink_Canvas.Ink.WinRT
         public bool TipRectangle { get; }
         public bool UseVelocityBrushTip { get; }
         public bool IsLaser { get; }
+        public int PenPressureWidthMode { get; }
     }
 }

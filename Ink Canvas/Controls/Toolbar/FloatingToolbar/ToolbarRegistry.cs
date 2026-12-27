@@ -1203,7 +1203,10 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             HashSet<string> explicitIds = null)
         {
             var resolved = new List<IToolbarItem>();
-            foreach (var member in ToolGroupSettings.GetRenderMembers(entry.Id, entry.GetSettingString))
+            foreach (var member in ToolGroupSettings.GetRenderMembers(
+                entry.Id,
+                entry.GetSettingString,
+                includeTemporary: true))
             {
                 if (explicitIds != null
                     && !string.Equals(member.Id, entry.Id, StringComparison.OrdinalIgnoreCase)
@@ -1214,7 +1217,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
 
                 if (!itemMap.TryGetValue(member.Id, out var item)) continue;
                 resolved.Add(item is SharedFloatingToolItem shared
-                    ? shared.WithGroupMode(member.GroupedMember, member.IntegratedEraser)
+                    ? shared.WithGroupMode(member.GroupedMember, member.IntegratedEraser, member.TemporaryWhenActive)
                     : item);
             }
             return resolved;
@@ -1620,7 +1623,13 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
 
         /// <summary>按当前模式同步组件显隐，交由 Inkeys 统一动画批次驱动。</summary>
         public static void UpdateVisibilityByMode(
-            Panel rootPanel, bool isAnnotating, bool isPPTMode, bool pinDragHandle = false, bool hasInk = false)
+            Panel rootPanel,
+            bool isAnnotating,
+            bool isPPTMode,
+            bool pinDragHandle = false,
+            bool hasInk = false,
+            string activeToolMode = null,
+            int activePenType = 0)
         {
             if (rootPanel == null) return;
 
@@ -1641,7 +1650,14 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             bool mirrorIcons = !flipContent && pinDragHandle;
 
             MotionTrace($"Inkeys同步开始 放动画={animateThisRound} 标注中={isAnnotating} PPT={isPPTMode} 收起={_isContentCollapsedByUser} 把手在末端={pinDragHandle}");
-            _inkeysAnimator.SyncVisibility(rootPanel, context, _isContentCollapsedByUser, mirrorIcons, animateThisRound);
+            _inkeysAnimator.SyncVisibility(
+                rootPanel,
+                context,
+                _isContentCollapsedByUser,
+                mirrorIcons,
+                animateThisRound,
+                activeToolMode,
+                activePenType);
         }
 
         private static FrameworkElement BuildAndRegister(IToolbarHost host, IToolbarItem item, Orientation orientation = Orientation.Horizontal)

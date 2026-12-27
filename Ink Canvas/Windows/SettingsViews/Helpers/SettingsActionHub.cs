@@ -27,6 +27,44 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
             }
         }
 
+        public static void OnStylusCursorTypeChanged(int selectedIndex)
+        {
+            var mw = GetMainWindow();
+            if (mw != null && mw.inkCanvas != null)
+            {
+                mw.RefreshDrawingCursorSettings();
+            }
+        }
+
+        public static void OnCustomStylusCursorPathChanged()
+        {
+            var mw = GetMainWindow();
+            if (mw != null && mw.inkCanvas != null)
+            {
+                MainWindow.ClearCustomCursorCache();
+                mw.RefreshDrawingCursorSettings();
+            }
+        }
+
+        public static void OnTouchCursorTypeChanged(int selectedIndex)
+        {
+            var mw = GetMainWindow();
+            if (mw != null && mw.inkCanvas != null)
+            {
+                mw.RefreshDrawingCursorSettings();
+            }
+        }
+
+        public static void OnCustomTouchCursorPathChanged()
+        {
+            var mw = GetMainWindow();
+            if (mw != null && mw.inkCanvas != null)
+            {
+                MainWindow.ClearCustomCursorCache();
+                mw.RefreshDrawingCursorSettings();
+            }
+        }
+
         public static void OnBrushTipModesChanged()
         {
             var canvas = SettingsManager.Settings?.Canvas;
@@ -40,10 +78,10 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
             var mw = GetMainWindow();
             if (mw != null)
             {
-                if (mw.inkCanvas != null)
-                    mw.inkCanvas.DefaultDrawingAttributes.IgnorePressure = allFixed;
+                mw.SyncDrawingAttributesIgnorePressure();
                 mw.SyncPenStyleToggleUi();
                 mw.EnsureRealtimeStylusPipelineBinding();
+                mw.UpdateWinRTInkStyle();
             }
         }
 

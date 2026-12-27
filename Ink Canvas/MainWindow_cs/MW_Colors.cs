@@ -925,10 +925,13 @@ namespace Ink_Canvas
             drawingAttributes.Height = Settings.Canvas.InkWidth;
             drawingAttributes.StylusTip = StylusTip.Ellipse;
             drawingAttributes.IsHighlighter = false;
+            drawingAttributes.IgnorePressure = Settings.Canvas.DisablePressure
+                || (Settings.Canvas.PointerBrushTipMode == 1 && Settings.Canvas.PenPressureWidthMode == 2);
 
             Settings.Canvas.EnableInkFade = false;
             if (_inkFadeManager != null)
                 _inkFadeManager.IsEnabled = false;
+            SyncWinRTInkPipelineWithLogicalTool();
         }
 
         /// <summary>
@@ -952,12 +955,14 @@ namespace Ink_Canvas
             drawingAttributes.Height = Settings.Canvas.HighlighterWidth;
             drawingAttributes.StylusTip = StylusTip.Rectangle;
             drawingAttributes.IsHighlighter = !Settings.Canvas.HighlighterOverlapEnabled;
+            drawingAttributes.IgnorePressure = true;
 
             Settings.Canvas.EnableInkFade = false;
             if (_inkFadeManager != null)
                 _inkFadeManager.IsEnabled = false;
 
             ColorSwitchCheck(false);
+            SyncWinRTInkPipelineWithLogicalTool();
         }
 
         private void ApplyLaserPenModeCore(bool refreshUi, bool updateIndicators)
@@ -973,6 +978,7 @@ namespace Ink_Canvas
             drawingAttributes.Height = Settings.Canvas.LaserPenWidth;
             drawingAttributes.StylusTip = StylusTip.Ellipse;
             drawingAttributes.IsHighlighter = false;
+            drawingAttributes.IgnorePressure = true;
 
             Settings.Canvas.EnableInkFade = true;
             if (_inkFadeManager != null)
@@ -984,6 +990,8 @@ namespace Ink_Canvas
 
             if (updateIndicators)
                 ColorSwitchCheck(false);
+            SyncWinRTInkPipelineWithLogicalTool();
+            EnsureRealtimeStylusPipelineBinding();
         }
 
         private void SwitchToLaserPen(object sender, MouseButtonEventArgs e)

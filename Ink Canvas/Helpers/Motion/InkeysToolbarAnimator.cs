@@ -576,7 +576,9 @@ namespace Ink_Canvas.Helpers.Motion
             Dictionary<string, bool> context,
             bool collapsedByUser,
             bool mirrorIcons,
-            bool animate)
+            bool animate,
+            string activeToolMode = null,
+            int activePenType = 0)
         {
             if (rootPanel == null) return;
 
@@ -603,7 +605,14 @@ namespace Ink_Canvas.Helpers.Motion
                 bool borderHidden = borderRuleset != null && ToolbarRegistry.EvaluateRuleset(borderRuleset, context);
                 bool anyLeafVisible = false;
 
-                EvaluateContainerTargets(seg.ContentPanel, context, borderHidden, nextLeafVisible, ref anyLeafVisible);
+                EvaluateContainerTargets(
+                    seg.ContentPanel,
+                    context,
+                    borderHidden,
+                    activeToolMode,
+                    activePenType,
+                    nextLeafVisible,
+                    ref anyLeafVisible);
                 nextSegVisible[seg] = anyLeafVisible;
             }
 
@@ -2044,6 +2053,8 @@ namespace Ink_Canvas.Helpers.Motion
             Panel panel,
             Dictionary<string, bool> context,
             bool ancestorsHidden,
+            string activeToolMode,
+            int activePenType,
             Dictionary<LeafTrack, bool> results,
             ref bool anyVisible)
         {
@@ -2054,11 +2065,15 @@ namespace Ink_Canvas.Helpers.Motion
                 if (child.Tag as string == ToolbarRegistry.InjectedTag)
                 {
                     var ruleset = ToolbarRegistry.GetHidingRuleset(child);
-                    bool shouldHide = ancestorsHidden || (ruleset != null && ToolbarRegistry.EvaluateRuleset(ruleset, context));
+                    bool shouldHide = ancestorsHidden
+                                      || (ruleset != null && ToolbarRegistry.EvaluateRuleset(ruleset, context))
+                                      || Controls.Toolbar.ToolGroupViewProperties.ShouldHideTemporaryView(
+                                          child, activeToolMode, activePenType);
 
                     if (child is Panel groupPanel)
                     {
-                        EvaluateContainerTargets(groupPanel, context, shouldHide, results, ref anyVisible);
+                        EvaluateContainerTargets(
+                            groupPanel, context, shouldHide, activeToolMode, activePenType, results, ref anyVisible);
                     }
                     else if (_leafMap.TryGetValue(child, out var leaf))
                     {
@@ -2069,7 +2084,8 @@ namespace Ink_Canvas.Helpers.Motion
                 }
                 else if (child is Panel otherPanel)
                 {
-                    EvaluateContainerTargets(otherPanel, context, ancestorsHidden, results, ref anyVisible);
+                    EvaluateContainerTargets(
+                        otherPanel, context, ancestorsHidden, activeToolMode, activePenType, results, ref anyVisible);
                 }
             }
         }

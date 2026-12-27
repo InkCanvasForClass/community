@@ -116,6 +116,13 @@ namespace Ink_Canvas.Helpers
         public Stroke Stroke { set; get; }
 
         /// <summary>
+        /// 标记当前实时采集的是激光笔笔迹：不在常规 WPF VisualCanvas / InkLiveRender /
+        /// GPU DComp 覆盖层绘制单层半透明线条，而是实时交给 InkFadeManager 渲染 3 层霓虹发光效果。
+        /// </summary>
+        public bool IsLaserStroke { get; set; }
+        internal IReadOnlyList<Point> PredictionPoints => _predictionPoints;
+
+        /// <summary>
         /// When the DirectComposition live overlay owns wet ink, the WPF visual
         /// layer is skipped and only point collection remains on the UI thread.
         /// </summary>
@@ -191,6 +198,8 @@ namespace Ink_Canvas.Helpers
             {
                 var collection = new StylusPointCollection { point };
                 Stroke = new Stroke(collection) { DrawingAttributes = _drawingAttributes };
+                if (IsLaserStroke && !Stroke.ContainsPropertyData(InkFadeManager.LaserRenderModeGuid))
+                    Stroke.AddPropertyData(InkFadeManager.LaserRenderModeGuid, true);
             }
             else
             {
@@ -357,6 +366,21 @@ namespace Ink_Canvas.Helpers
             var currentPointCount = Stroke.StylusPoints.Count;
             if (currentPointCount == 0) return;
 
+            if (IsLaserStroke)
+            {
+                if (!_suppressedVisualCleared)
+                {
+                    InkLiveRender.ClearStroke(this);
+                    _visualCanvas.Clear();
+                    _predictionVisual = null;
+                    _suppressedVisualCleared = true;
+                }
+                _predictionDirty = false;
+                _lastRenderedPointCount = currentPointCount;
+                _lastCommittedPointCount = currentPointCount;
+                Redrawn?.Invoke(this);
+                return;
+            }
             if (!_suppressVisualRendering && _suppressedVisualCleared)
             {
                 _suppressedVisualCleared = false;
@@ -445,7 +469,7 @@ namespace Ink_Canvas.Helpers
                 InkLiveRender.ClearStroke(this);
                 return;
             }
-            if (_suppressVisualRendering)
+            if (_suppressVisualRendering || IsLaserStroke)
             {
                 InkLiveRender.ClearStroke(this);
                 _predictionVisual = null;
@@ -523,7 +547,7 @@ namespace Ink_Canvas.Helpers
         private void RenderPredictionVisual()
         {
             _predictionDirty = false;
-            if (Stroke == null || _visualCanvas == null) return;
+            if (Stroke == null || _visualCanvas == null || IsLaserStroke) return;
 
             var drawingAttributes = Stroke.DrawingAttributes;
             if (InkLiveRender.Enabled && InkLiveRender.IsReady)
