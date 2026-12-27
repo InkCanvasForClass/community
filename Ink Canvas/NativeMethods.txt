@@ -5,7 +5,6 @@ IDirectManipulationManager
 IDirectManipulationUpdateManager
 IDirectManipulationViewport
 GetPointerType
-GetPointerInfo
 GetClientRect
 ClientToScreen
 DM_POINTERHITTEST

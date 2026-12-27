@@ -286,7 +286,7 @@ namespace Ink_Canvas
         private void SymbolIconEmoji_MouseMove(object sender, MouseEventArgs e)
         {
             if (!isDragDropInEffect) return;
-            if (e != null && _floatingToolbarWindow?.IsDirectHeadDragActive == true) return;
+            if (e != null && _floatingToolbarWindow?.IsHeadDragActive == true) return;
             DragFloatingBarTo(e.GetPosition(null));
         }
 
@@ -509,7 +509,7 @@ namespace Ink_Canvas
         /// <param name="e">鼠标按钮事件参数</param>
         internal void SymbolIconEmoji_MouseUp(object sender, MouseButtonEventArgs e)
         {
-            if (e != null && _floatingToolbarWindow?.IsDirectHeadDragActive == true) return;
+            if (e != null && _floatingToolbarWindow?.IsHeadDragActive == true) return;
             EndFloatingBarDrag(e?.GetPosition(null));
         }
 

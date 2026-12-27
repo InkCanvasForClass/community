@@ -106,7 +106,7 @@ namespace InkCanvas.Calibration.Tests
                     RawInputPenAndTouchTrackersStayIsolated,
                     RawInputRepeatedStrokesReleaseTransientState,
                     MouseCursorDefaultsAndCustomOverride,
-                    FloatingBarPointerDragTracksWithoutOvershootAndIsolatesSuppression,
+                    TouchDragMotionFilterAttenuatesTouchJitter,
                     SelectedInkHighlightAndTwoFingerGesturePolicies,
                     SelectionSupportsLassoAndRectangleModes,
                     SelectionBoxObbRotationUniformCornersEdgeStretchAndDeviceHandles,
@@ -4615,167 +4615,40 @@ namespace InkCanvas.Calibration.Tests
                 "Asynchronous two-finger pan distorted the second ink point");
         }
 
-        private static void FloatingBarPointerDragTracksWithoutOvershootAndIsolatesSuppression()
+        private static void TouchDragMotionFilterAttenuatesTouchJitter()
         {
-            Check(Ink_Canvas.Windows.FloatingToolbarWindow.HeadPointerMoveCoalescePriority < DispatcherPriority.Input,
-                $"Floating bar move coalescing priority ({Ink_Canvas.Windows.FloatingToolbarWindow.HeadPointerMoveCoalescePriority}) " +
-                "must stay below DispatcherPriority.Input so SetWindowPos does not preempt queued touch packets");
+            var filter = new TouchDragMotionFilter();
+            long frequency = Stopwatch.Frequency;
+            long origin = frequency;
+            filter.Reset(new Point(100, 100), origin);
 
-            // 1. Fast swipe + sudden stop: exact 1:1 tracking anchored at Down, zero overshoot and zero oscillation.
-            var tracker = new FloatingBarPointerDragTracker();
-            long t = 1000;
-            var downScreen = new Point(200, 300);
-            var downOwner = new Point(100, 150);
-            Check(tracker.TryBegin(FloatingBarDirectDragSource.Win32Pointer, 11, downScreen, downOwner, t),
-                "Win32Pointer drag session should begin");
-            Check(!tracker.TryBegin(FloatingBarDirectDragSource.Win32Pointer, 12, new Point(210, 300), new Point(105, 150), t),
-                "Second concurrent pointer must not steal active drag session");
-
-            double windowAnchorX = 500;
-            double windowAnchorY = 600;
-            double windowX = windowAnchorX;
-            double windowY = windowAnchorY;
-            Point? dragAnchorScreen = null;
-
-            // Fast swipe: first update already jumps +60px (30 DIP) past threshold, then +220px, then sudden stop.
-            var swipePoints = new[]
+            double min = double.MaxValue;
+            double max = double.MinValue;
+            for (int i = 1; i <= 16; i++)
             {
-                new Point(260, 300),
-                new Point(360, 310),
-                new Point(480, 320),
-                new Point(480, 320),
-                new Point(480, 320),
-                new Point(480, 320)
-            };
-
-            for (int i = 0; i < swipePoints.Length; i++)
-            {
-                t += 8;
-                var px = swipePoints[i];
-                var owner = new Point(px.X / 2.0, px.Y / 2.0);
-                Check(tracker.TryUpdate(
-                    FloatingBarDirectDragSource.Win32Pointer, 11, px, owner,
-                    minHorizontalDragDip: 4, minVerticalDragDip: 4, nowTick: t,
-                    out bool startedNow, out Point beginOwner, out Point beginScreen, out bool shouldMove),
-                    $"Active pointer update {i} should be accepted");
-                Check(shouldMove, $"Fast swipe update {i} should move");
-                if (i == 0)
+                double rawY = i % 2 == 0 ? 103 : 98;
+                var filtered = filter.Filter(
+                    new Point(100 + i * 2, rawY),
+                    origin + (long)(i * frequency / 120.0));
+                if (i >= 3)
                 {
-                    Check(startedNow, "First update past threshold should start drag");
-                    Check(beginScreen == downScreen && beginOwner == downOwner,
-                        $"Drag must anchor to Down ({downScreen}) instead of slipping to first Move ({px})");
-                    dragAnchorScreen = beginScreen;
+                    min = Math.Min(min, filtered.Y);
+                    max = Math.Max(max, filtered.Y);
                 }
-                else
-                {
-                    Check(!startedNow, "Subsequent updates must not re-fire drag start");
-                }
-
-                windowX = windowAnchorX + (px.X - dragAnchorScreen.Value.X);
-                windowY = windowAnchorY + (px.Y - dragAnchorScreen.Value.Y);
-                double expectedX = windowAnchorX + (px.X - downScreen.X);
-                double expectedY = windowAnchorY + (px.Y - downScreen.Y);
-                Check(Math.Abs(windowX - expectedX) < 0.001 && Math.Abs(windowY - expectedY) < 0.001,
-                    $"Step {i}: expected exact 1:1 position ({expectedX},{expectedY}), got ({windowX},{windowY})");
-                Check(windowX <= windowAnchorX + 280.001,
-                    $"Fast swipe overshot target: windowX={windowX}");
             }
+            Check(max - min < 2.25,
+                $"Touch drag filter preserved high-frequency jitter: range={max - min:F2}px");
 
-            // Long drag (>500ms) keeps promoted mouse & WISP touch suppressed until lift + cooldown.
-            t += 400;
-            Check(tracker.TryUpdate(
-                FloatingBarDirectDragSource.Win32Pointer, 11, new Point(482, 320), new Point(241, 160),
-                4, 4, t, out _, out _, out _, out _),
-                "Long drag update should succeed");
-            Check(tracker.ShouldSuppressPromotedMouse(t + 400),
-                "Promoted mouse suppression must refresh during drags longer than 500ms");
-
-            // WISP touch device suppression is isolated to the suppressed device ID only.
-            Check(tracker.ShouldSuppressWpfTouchDown(t), "Concurrent WISP TouchDown must be suppressed");
-            tracker.MarkSuppressedWpfTouchDevice(7);
-            Check(tracker.ConsumeSuppressedWpfTouchMoveOrUp(7, isUp: false),
-                "Suppressed WISP touch device Move must be swallowed");
-            Check(!tracker.ConsumeSuppressedWpfTouchMoveOrUp(8, isUp: false),
-                "Other touch device Move must not be swallowed");
-
-            // Wrong pointer ID or wrong source must not end the active drag.
-            Check(!tracker.TryEnd(
-                FloatingBarDirectDragSource.Win32Pointer, 99, new Point(10, 10), new Point(5, 5),
-                canceled: false, nowTick: t + 10, out _, out _, out _),
-                "Unrelated pointer ID must not end active drag");
-            Check(!tracker.TryEnd(
-                FloatingBarDirectDragSource.RawInput, 11, new Point(10, 10), new Point(5, 5),
-                canceled: false, nowTick: t + 10, out _, out _, out _),
-                "Mismatched source must not end active drag");
-
-            // Final Up delivers exact lift-off coordinates.
-            var liftScreen = new Point(485, 324);
-            var liftOwner = new Point(242.5, 162);
-            t += 20;
-            Check(tracker.TryEnd(
-                FloatingBarDirectDragSource.Win32Pointer, 11, liftScreen, liftOwner,
-                canceled: false, nowTick: t,
-                out bool wasDragStarted, out Point finalOwner, out Point finalScreen),
-                "Active pointer Up should finish drag");
-            Check(wasDragStarted, "Swipe must finish as drag, not click");
-            Check(finalScreen == liftScreen && finalOwner == liftOwner,
-                $"Lift-off coordinates must be applied: got {finalScreen} / {finalOwner}");
-            Check(!tracker.IsActive, "Tracker must be inactive after Up");
-            Check(tracker.ConsumeSuppressedWpfTouchMoveOrUp(7, isUp: true),
-                "Trailing WISP TouchUp for suppressed device must still be swallowed after WM_POINTERUP");
-            Check(!tracker.ConsumeSuppressedWpfTouchMoveOrUp(7, isUp: true),
-                "Suppressed WISP touch device ID must clear after Up");
-            Check(!tracker.ShouldSuppressPromotedMouse(t + FloatingBarPointerDragTracker.SuppressionWindowMs + 1),
-                "Suppression window should expire after cooldown");
-
-            // 2. Tap within drag threshold finishes as click (wasDragStarted == false).
-            t += 1000;
-            Check(tracker.TryBegin(FloatingBarDirectDragSource.RawInput, 5, new Point(100, 100), new Point(50, 50), t),
-                "Win7 RawInput source should start session");
-            Check(tracker.TryUpdate(
-                FloatingBarDirectDragSource.RawInput, 5, new Point(103, 102), new Point(51.5, 51),
-                4, 4, t + 10, out bool tapStarted, out _, out _, out bool tapShouldMove),
-                "Sub-threshold update should succeed");
-            Check(!tapStarted && !tapShouldMove, "Sub-threshold jitter must not start drag or move window");
-            Check(tracker.TryEnd(
-                FloatingBarDirectDragSource.RawInput, 5, new Point(102, 101), new Point(51, 50.5),
-                canceled: false, nowTick: t + 20, out bool tapWasDrag, out _, out _),
-                "Tap Up should end session");
-            Check(!tapWasDrag, "Sub-threshold tap must complete as click");
-
-            // 3. Cancellation after drag starts reports wasDragStarted == true and clears active session.
-            t += 1000;
-            Check(tracker.TryBegin(FloatingBarDirectDragSource.RawInput, 6, new Point(100, 100), new Point(50, 50), t),
-                "RawInput drag session should begin");
-            Check(tracker.TryUpdate(
-                FloatingBarDirectDragSource.RawInput, 6, new Point(140, 100), new Point(70, 50),
-                4, 4, t + 10, out bool rawDragStarted, out _, out _, out _),
-                "RawInput drag past threshold should start");
-            Check(rawDragStarted, "RawInput update past threshold should start drag");
-            Check(tracker.Cancel(t + 20, out bool canceledWasDrag) && canceledWasDrag && !tracker.IsActive,
-                "Cancel must report drag-in-progress and reset tracker");
-
-            // 4. Raw vs predicted pointer resolution and signed negative multi-monitor lParam decoding.
-            Point rawPreferred = FloatingBarPointerDragTracker.ResolvePointerScreenPoint(
-                rawX: 500, rawY: 300, predictedX: 545, predictedY: 315, lParam: IntPtr.Zero, hasPointerInfo: true);
-            Check(rawPreferred == new Point(500, 300),
-                $"Expected unpredicted ptPixelLocationRaw (500,300), got {rawPreferred}");
-
-            Point missingRawFallback = FloatingBarPointerDragTracker.ResolvePointerScreenPoint(
-                rawX: 0, rawY: 0, predictedX: 600, predictedY: 400, lParam: IntPtr.Zero, hasPointerInfo: true);
-            Check(missingRawFallback == new Point(600, 400),
-                $"Expected fallback to ptPixelLocation when raw is missing, got {missingRawFallback}");
-
-            Point genuineCornerTouch = FloatingBarPointerDragTracker.ResolvePointerScreenPoint(
-                rawX: 0, rawY: 0, predictedX: 2, predictedY: 1, lParam: IntPtr.Zero, hasPointerInfo: true);
-            Check(genuineCornerTouch == new Point(0, 0),
-                $"Genuine (0,0) corner touch should keep raw coordinate, got {genuineCornerTouch}");
-
-            IntPtr negativeLParam = new IntPtr(((unchecked((ushort)(short)-120)) << 16) | unchecked((ushort)(short)-320));
-            Point multiMonNegative = FloatingBarPointerDragTracker.ResolvePointerScreenPoint(
-                0, 0, 0, 0, negativeLParam, hasPointerInfo: false);
-            Check(multiMonNegative == new Point(-320, -120),
-                $"Negative multi-monitor lParam must sign-extend, got {multiMonNegative}");
+            filter.Reset(new Point(100, 100), origin);
+            var rawEnd = new Point();
+            var smoothEnd = new Point();
+            for (int i = 1; i <= 8; i++)
+            {
+                rawEnd = new Point(100 + i * 20, 100 + i * 10);
+                smoothEnd = filter.Filter(rawEnd, origin + (long)(i * frequency / 120.0));
+            }
+            Check((rawEnd - smoothEnd).Length < 15,
+                $"Touch drag filter added excessive latency: raw={rawEnd}, filtered={smoothEnd}");
         }
 
         private static void RawInputPenStylusUpSkipsBothHandlersAndClearsState()
