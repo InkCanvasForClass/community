@@ -685,7 +685,6 @@ namespace Ink_Canvas
                 ReleaseUInkBoardSlot(_uinkBoard[i]);
                 _uinkBoard[i] = null;
             }
-            ReleaseUnusedUInkBoardResources();
         }
 
         private void ReleaseUnusedUInkBoardResources()
@@ -694,7 +693,10 @@ namespace Ink_Canvas
             for (int i = 1; i < _uinkBoard.Length; i++)
             {
                 var pending = _uinkBoard[i]?.Pending;
-                if (pending != null && !pending.IsMaterialized && pending.HasIndexedMedia) return;
+                if (pending != null &&
+                    ((!pending.IsMaterialized && pending.HasIndexedMedia) ||
+                     (pending.IsMaterialized && pending.Media.Count > 0 && pending.MediaFiles == null)))
+                    return;
             }
             _boardResources.Dispose();
             _boardResources = null;

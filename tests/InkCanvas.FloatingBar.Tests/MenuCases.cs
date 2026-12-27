@@ -53,21 +53,21 @@ namespace InkCanvas.FloatingBar.Tests
             double hostWidth = _window.ActualWidth;
             double hostHeight = _window.ActualHeight;
             double target = Vertical
-                ? Math.Max(0, (hostHeight - Bar.Height) / 2)
+                ? Math.Max(0, (hostHeight - OwnerBar.Height) / 2)
                 : hostHeight * 0.77;
-            double headOffsetY = Head.Y - Bar.Y;
+            double headOffsetY = Head.Y - OwnerBar.Y;
             var margin = _window.FloatingBarTargetMargin;
-            double ownerHeadX = margin.Left + (Head.X - Bar.X);
+            double ownerHeadX = margin.Left + (Head.X - OwnerBar.X);
             _window.pointDesktop = Vertical
                 ? new Point(hostWidth * 0.72, target)
                 : new Point(ownerHeadX, target + headOffsetY);
             _window.ShowFloatingBar(FloatingBarPlacement.DesktopExpanded, skipAnimation: true);
-            double ExpectedHeadY() => target + (Vertical ? 0 : Head.Y - Bar.Y);
+            double ExpectedHeadY() => target + (Vertical ? 0 : Head.Y - OwnerBar.Y);
             await Until("menu anchors laid out", () =>
             {
                 if (!Idle) return false;
                 var current = _window.FloatingBarTargetMargin;
-                double headY = current.Top + (Head.Y - Bar.Y);
+                double headY = current.Top + (Head.Y - OwnerBar.Y);
                 return Math.Abs(headY - ExpectedHeadY()) < 1.1;
             });
         }

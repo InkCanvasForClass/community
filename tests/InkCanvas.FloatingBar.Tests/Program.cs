@@ -84,6 +84,7 @@ namespace InkCanvas.FloatingBar.Tests
             };
             app.MainWindow = w;
             w.Show();
+            w.ShowScreenChromeWindow();
             w.FloatingToolbarWindowInstance.Opacity = 0;
             w.ShowFloatingToolbarWindow();
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);

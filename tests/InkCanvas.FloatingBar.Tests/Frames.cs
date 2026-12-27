@@ -13,7 +13,8 @@ namespace InkCanvas.FloatingBar.Tests
         internal static readonly TimeSpan Deadline = TimeSpan.FromSeconds(8);
 
         // Rendering 可能对同一帧通知多次。超时只用于报错，绝不拿延时当作动画完成。
-        internal static async Task Until(string label, Func<bool> condition)
+        internal static async Task Until(string label, Func<bool> condition,
+            DispatcherPriority priority = DispatcherPriority.Input)
         {
             var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             TimeSpan? last = null;
@@ -34,7 +35,7 @@ namespace InkCanvas.FloatingBar.Tests
                     count++;
                     try { if (condition()) done.TrySetResult(true); }
                     catch (Exception ex) { done.TrySetException(ex); }
-                }, DispatcherPriority.Input);
+                }, priority);
             }
 
             CompositionTarget.Rendering += Sample;
@@ -50,16 +51,46 @@ namespace InkCanvas.FloatingBar.Tests
         internal static async Task<List<T>> Record<T>(string name, Func<Task> trigger, Func<T> sample, Func<bool> idle)
         {
             var frames = new List<T> { sample() };
-            var action = trigger();
-            int settled = 0;
-            await Until(name, () =>
+            var dispatcher = Dispatcher.CurrentDispatcher;
+            TimeSpan? lastCapture = null;
+            bool captureQueued = false;
+            bool active = true;
+            void CaptureRenderFrame(object sender, EventArgs e)
             {
-                frames.Add(sample());
-                if (action.IsFaulted || action.IsCanceled) return true;
-                settled = action.IsCompleted && idle() ? settled + 1 : 0;
-                return settled >= 3;
-            });
-            await action;
+                var time = ((RenderingEventArgs)e).RenderingTime;
+                if (!active || captureQueued || time == lastCapture) return;
+                lastCapture = time;
+                captureQueued = true;
+                // 高频刚体 HWND 弹簧在 Render 优先级连续推进时可能延后 Input 回调，
+                // 额外在 Render 队尾采样一帧以确保记录完整中间轨迹，同时保留 Until 的 Input 稳定性。
+                _ = dispatcher.InvokeAsync(() =>
+                {
+                    captureQueued = false;
+                    if (!active) return;
+                    try { frames.Add(sample()); }
+                    catch { /* 采样留给主循环抛错 */ }
+                }, DispatcherPriority.Render);
+            }
+
+            CompositionTarget.Rendering += CaptureRenderFrame;
+            try
+            {
+                var action = trigger();
+                int settled = 0;
+                await Until(name, () =>
+                {
+                    frames.Add(sample());
+                    if (action.IsFaulted || action.IsCanceled) return true;
+                    settled = action.IsCompleted && idle() ? settled + 1 : 0;
+                    return settled >= 3;
+                });
+                await action;
+            }
+            finally
+            {
+                active = false;
+                CompositionTarget.Rendering -= CaptureRenderFrame;
+            }
             return frames;
         }
 
@@ -77,7 +108,8 @@ namespace InkCanvas.FloatingBar.Tests
             var middle = values.Where(v => v > Math.Min(start, end) + tolerance && v < Math.Max(start, end) - tolerance).Distinct().Count();
             bool ok = animated ? middle >= 2 : values.All(v => Math.Abs(v - start) <= tolerance || Math.Abs(v - end) <= tolerance);
             Check(ok, $"{label}: expected {(animated ? "travel" : "instant movement")}, {start:F2} -> {end:F2}, " +
-                $"{middle} distinct intermediate values in {values.Length} samples, range {values.Min():F2}..{values.Max():F2}");
+                $"{middle} distinct intermediate values in {values.Length} samples, range {values.Min():F2}..{values.Max():F2} " +
+                $"[{string.Join(", ", values.Take(16).Select(v => v.ToString("F1")))}]");
         }
 
         internal static void EndpointChange(IEnumerable<double> samples, double start, double end,
@@ -105,13 +137,14 @@ namespace InkCanvas.FloatingBar.Tests
         internal static Rect OwnerBounds(FrameworkElement child, FrameworkElement owner)
         {
             var childOrigin = child.PointToScreen(new Point(0, 0));
+            var childEnd = child.PointToScreen(new Point(child.RenderSize.Width, child.RenderSize.Height));
             var ownerOrigin = owner.PointToScreen(new Point(0, 0));
             var dpi = VisualTreeHelper.GetDpi(owner);
             return new Rect(
                 (childOrigin.X - ownerOrigin.X) / dpi.DpiScaleX,
                 (childOrigin.Y - ownerOrigin.Y) / dpi.DpiScaleY,
-                child.RenderSize.Width,
-                child.RenderSize.Height);
+                Math.Max(0, (childEnd.X - childOrigin.X) / dpi.DpiScaleX),
+                Math.Max(0, (childEnd.Y - childOrigin.Y) / dpi.DpiScaleY));
         }
 
         internal static bool CanHit(FrameworkElement child, FrameworkElement root)

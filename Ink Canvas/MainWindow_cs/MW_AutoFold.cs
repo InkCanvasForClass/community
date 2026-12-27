@@ -295,7 +295,11 @@ namespace Ink_Canvas
             await Dispatcher.InvokeAsync(() =>
             {
                 if (edge == SidePanelEdgePeek)
-                    LeftSidePanel.Visibility = isFloatingBarFolded ? Visibility.Visible : Visibility.Collapsed;
+                {
+                    var visibility = isFloatingBarFolded ? Visibility.Visible : Visibility.Collapsed;
+                    LeftSidePanel.Visibility = visibility;
+                    RightSidePanel.Visibility = visibility;
+                }
 
                 // 两个把手都只布局一次到目标位置，位移交给弹簧收敛。
                 // 旧实现逐帧动 Margin（布局属性）并固定睡 0.175s，既掉帧又把时长写死。
@@ -311,7 +315,11 @@ namespace Ink_Canvas
 
             await Dispatcher.InvokeAsync(() =>
             {
-                if (edge == SidePanelEdgeHidden) LeftSidePanel.Visibility = Visibility.Collapsed;
+                if (edge == SidePanelEdgeHidden)
+                {
+                    LeftSidePanel.Visibility = Visibility.Collapsed;
+                    RightSidePanel.Visibility = Visibility.Collapsed;
+                }
             });
         }
 

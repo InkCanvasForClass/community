@@ -1000,11 +1000,13 @@ namespace InkCanvas.Calibration.Tests.UInk
                     var first = window.OpenUInkFileAsync(original);
                     WaitForUi(first);
                     var session = sessions[(int)UInkWorkspaceType.Whiteboard];
-                    c.That(session?.Projection.Pages.Count == 2, "opened the original two-page document");
+                    var boardSlots = (Array)typeof(MainWindow).GetField("_uinkBoard", Fields).GetValue(window);
+                    var secondSlot = boardSlots.GetValue(2);
+                    var page = (UInkPageData)secondSlot?.GetType().GetField("Pending", Fields).GetValue(secondSlot);
+                    c.That(session != null && window.WhiteboardTotalCount == 2 && page != null, "opened the original two-page document");
                     var cache = (UInkMediaRestoreCache)cacheField.GetValue(window);
                     var generationField = typeof(MainWindow).GetField("_uinkOpenGeneration", Fields);
                     int installedGeneration = (int)generationField.GetValue(window);
-                    var page = session.Projection.Pages[1];
                     window.CurrentWhiteboardIndex = 2;
                     Image image;
                     Task restoring;

@@ -209,6 +209,8 @@ namespace Ink_Canvas
         private SpringTranslateAnimator _floatingBarSpring;
         private SpringTranslateAnimator _leftSidePanelSpring;
         private SpringTranslateAnimator _rightSidePanelSpring;
+        private SpringTranslateAnimator _leftQuickPanelSpring;
+        private SpringTranslateAnimator _rightQuickPanelSpring;
         private SpringTranslateAnimator _idleMiniBarSpring;
 
         /// <summary>刚体窗口弹簧是否正在运行（供 Placement 与 Bridge 屏蔽重排）。</summary>
@@ -252,6 +254,8 @@ namespace Ink_Canvas
             _floatingBarSpring?.SnapToLayout();
             _leftSidePanelSpring?.SnapToLayout();
             _rightSidePanelSpring?.SnapToLayout();
+            _leftQuickPanelSpring?.SnapToLayout();
+            _rightQuickPanelSpring?.SnapToLayout();
             _idleMiniBarSpring?.SnapToLayout();
         }
 
@@ -504,7 +508,9 @@ namespace Ink_Canvas
 
         private Task MoveQuickPanelTo(FrameworkElement panel, double edge, bool isRightSide)
         {
-            var spring = SpringTranslateAnimator.For(panel);
+            var spring = isRightSide
+                ? (_rightQuickPanelSpring ??= SpringTranslateAnimator.For(panel))
+                : (_leftQuickPanelSpring ??= SpringTranslateAnimator.For(panel));
             var top = Settings.Appearance.QuickPanelBottomOffset;
             var target = isRightSide ? new Thickness(0, 0, edge, top) : new Thickness(edge, 0, 0, top);
 
@@ -541,6 +547,8 @@ namespace Ink_Canvas
             || (_floatingBarSpring?.IsRunning ?? false)
             || (_leftSidePanelSpring?.IsRunning ?? false)
             || (_rightSidePanelSpring?.IsRunning ?? false)
+            || (_leftQuickPanelSpring?.IsRunning ?? false)
+            || (_rightQuickPanelSpring?.IsRunning ?? false)
             || (_idleMiniBarSpring?.IsRunning ?? false);
 
         internal void RunToolbarUiAction(string label, Action action)

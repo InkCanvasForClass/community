@@ -277,15 +277,14 @@ namespace InkCanvas.Calibration.Tests
             var window = CreateWindow(false);
             var button = new BoardToolbarButton();
             var videoBoothLabel = Ink_Canvas.Properties.Strings.GetStringOrFallback("Board_VideoBooth", "视频展台");
-            var backLabel = Ink_Canvas.Properties.Strings.GetStringOrFallback("Booth_BackToWhiteboard", "返回白板");
-            var minimizeLabel = Ink_Canvas.Properties.Strings.GetStringOrFallback("Booth_Minimize", "最小化");
+            var backLabel = Ink_Canvas.Properties.Strings.GetStringOrFallback("Booth_BackToWhiteboard", "回到白板");
 
             Set(window, "_isVideoPresenterSpecialMode", true);
             Set(window, "_boothOpenedFromWhiteboardToolbar", false);
             Ink_Canvas.Controls.Toolbar.BoardToolbar.Items.BoardVideoBoothToolItem.UpdateState(button, window);
-            Check(button.Label == minimizeLabel
+            Check(button.Label == backLabel
                   && ReferenceEquals(button.Background, Brushes.Transparent),
-                "Non-whiteboard video booth entry must show Minimize without an active highlight");
+                "Active video booth entry must show Back to Whiteboard without an active highlight");
 
             Set(window, "_boothOpenedFromWhiteboardToolbar", true);
             Ink_Canvas.Controls.Toolbar.BoardToolbar.Items.BoardVideoBoothToolItem.UpdateState(button, window);

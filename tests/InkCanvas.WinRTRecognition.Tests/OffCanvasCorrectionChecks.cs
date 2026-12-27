@@ -34,8 +34,6 @@ namespace InkCanvas.WinRTRecognition.Tests
             settings.Canvas.IsEnableAnnotationDotHint = false;
             settings.Canvas.AutoStraightenLine = false;
             settings.Canvas.DisablePressure = true;
-            settings.Canvas.FitToCurve = false;
-            settings.Canvas.UseAdvancedBezierSmoothing = false;
             settings.InkToShape.IsInkToShapeEnabled = true;
             settings.InkToShape.IsInkToShapeRounded = true;
             settings.InkToShape.IsInkToShapeRectangle = true;

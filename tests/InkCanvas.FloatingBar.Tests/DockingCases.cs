@@ -125,8 +125,8 @@ namespace InkCanvas.FloatingBar.Tests
             var grab = Head.TopLeft + new Vector(12, 12);
             // Move near the far edge, so the content can only fit on the other side of the dragged head.
             var headAnchor = Vertical
-                ? new Point(Head.X, Viewport.Height - Head.Height - 12)
-                : new Point(Viewport.Width - Head.Width - 12, Head.Y);
+                ? new Point(Head.X, OwnerViewport.Height - Head.Height - 12)
+                : new Point(OwnerViewport.Width - Head.Width - 12, Head.Y);
             var release = headAnchor + new Vector(12, 12);
             _window.BeginFloatingBarDrag(grab);
             _window.DragFloatingBarTo(release);
@@ -136,13 +136,13 @@ namespace InkCanvas.FloatingBar.Tests
             void VerifyAnchor()
             {
                 Near(expected, Axis(Head), "head kept its drag anchor", 2);
-                Check(Axis(Bar) >= -1 && Axis(Bar) + Span(Bar) <= Span(Viewport) + 1, "content pushed outside screen");
+                Check(Axis(OwnerBar) >= -1 && Axis(OwnerBar) + Span(OwnerBar) <= Span(OwnerViewport) + 1, "content pushed outside screen");
                 Check(CanHit(_window.BorderFloatingBarMoveControls, Root), "flipped head no longer accepts input");
             }
             await Hold("head flipped to far edge", () =>
             {
                 VerifyAnchor();
-                Check(Axis(Head) - Axis(Bar) > 35, "content stayed on the side with no space");
+                Check(Axis(Head) - Axis(OwnerBar) > 35, "content stayed on the side with no space");
             });
             var drift = new System.Collections.Generic.List<(bool show, double distance)>();
             foreach (bool show in new[] { false, true })
@@ -165,7 +165,7 @@ namespace InkCanvas.FloatingBar.Tests
             await Prepare();
             _window.pointDesktop = new Point(100, 100);
             _window.ShowFloatingBar(FloatingBarPlacement.DesktopExpanded);
-            await Until("bar moving", () => !_window.ViewboxFloatingBar.RenderTransform.Value.IsIdentity);
+            await Until("bar moving", () => !Idle);
             MainWindow.Settings.Appearance.DisableToolbarAnimation = true;
             var target = new Point(180, 170);
             _window.pointDesktop = target;

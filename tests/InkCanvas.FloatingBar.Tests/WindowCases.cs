@@ -29,7 +29,7 @@ namespace InkCanvas.FloatingBar.Tests
             await Case("instant startup fold and folded placement veto", async () =>
             {
                 await Prepare();
-                var trace = await Record("instant fold", () => _window.FoldFloatingBar(null, instant: true), () => Bar.Y, () => Idle);
+                var trace = await Record("instant fold", () => _window.FoldFloatingBar(null, instant: true), () => OwnerBar.Y, () => Idle);
                 Travel(trace, trace.First(), trace.Last(), false, "instant fold", 1);
                 _window.ShowFloatingBar(FloatingBarPlacement.DesktopExpanded);
                 _window.ShowFloatingBar(FloatingBarPlacement.PptExpanded);
@@ -39,9 +39,9 @@ namespace InkCanvas.FloatingBar.Tests
                 await Case($"interrupted fold: last request = {(lastFold ? "fold" : "unfold")}", async () =>
                 {
                     await Prepare();
-                    double start = Bar.Y;
+                    double start = OwnerBar.Y;
                     var pending = _window.FoldFloatingBar(_window);
-                    await Until("fold in flight", () => !pending.IsCompleted && Bar.Y > start + 2);
+                    await Until("fold in flight", () => !pending.IsCompleted && OwnerBar.Y > start + 2);
                     await _window.UnFoldFloatingBar(_window);
                     if (lastFold) await _window.FoldFloatingBar(_window);
                     await pending.WaitAsync(Deadline);
@@ -1790,18 +1790,21 @@ namespace InkCanvas.FloatingBar.Tests
             }
         }
 
+        private FrameworkElement SidePanelRoot(bool right) =>
+            (right ? _window.RightSidePanelChromeWindowInstance : _window.LeftSidePanelChromeWindowInstance).RootGrid;
+
         private void Folded()
         {
-            Check(_window.isFloatingBarFolded && !Bar.IntersectsWith(Viewport), $"folded bar {Bar} inside viewport {Viewport}");
+            Check(_window.isFloatingBarFolded && !OwnerBar.IntersectsWith(OwnerViewport), $"folded bar {OwnerBar} inside viewport {OwnerViewport}");
             Check(_window.LeftSidePanel.IsVisible && _window.RightSidePanel.IsVisible, "both handles must remain visible");
             Near(-10, _window.LeftSidePanel.Margin.Left, "left peek");
             Near(-10, _window.RightSidePanel.Margin.Right, "right peek");
-            Check(CanHit(_window.LeftSidePanel, _window) && CanHit(_window.RightSidePanel, _window), "both peek handles must be clickable");
+            Check(CanHit(_window.LeftSidePanel, SidePanelRoot(false)) && CanHit(_window.RightSidePanel, SidePanelRoot(true)), "both peek handles must be clickable");
         }
 
         private void Expanded()
         {
-            Check(!_window.isFloatingBarFolded && _window.ViewboxFloatingBar.IsVisible && Bar.IntersectsWith(Viewport), $"expanded bar {Bar} outside viewport {Viewport}");
+            Check(!_window.isFloatingBarFolded && _window.ViewboxFloatingBar.IsVisible && OwnerBar.IntersectsWith(OwnerViewport), $"expanded bar {OwnerBar} outside viewport {OwnerViewport}");
             Check(CanHit(_window.BorderFloatingBarMoveControls, Root), "expanded handle cannot be clicked");
             Check(!_window.LeftSidePanel.IsVisible && !_window.RightSidePanel.IsVisible && !_window.LeftUnFoldButtonQuickPanel.IsVisible &&
                 !_window.RightUnFoldButtonQuickPanel.IsVisible, "side handles and quick panels must be hidden after unfolding");
@@ -1811,8 +1814,8 @@ namespace InkCanvas.FloatingBar.Tests
         {
             await Prepare(position, animate, preset);
             bool vertical = position == ToolbarPosition.Top || position == ToolbarPosition.Bottom;
-            double Coordinate() => vertical ? Bar.X : Bar.Y;
-            var home = Bar;
+            double Coordinate() => vertical ? OwnerBar.X : OwnerBar.Y;
+            var home = OwnerBar;
             // 侧栏在收起时 Collapsed，实际宽度不可靠；用布局边距加上渲染偏移读两侧距边的视觉距离。
             (double bar, double left, double right) State() => (Coordinate(), VisualEdge(_window.LeftSidePanel, false),
                 VisualEdge(_window.RightSidePanel, true));
@@ -1826,7 +1829,7 @@ namespace InkCanvas.FloatingBar.Tests
                 Travel(frames.Select(f => f.right), from.right, fold ? -10 : -50, animate, "right handle");
                 await Hold("geometry after completion", () =>
                 {
-                    if (fold) Folded(); else { Expanded(); Near(home.X, Bar.X, "home X", 1); Near(home.Y, Bar.Y, "home Y", 1); }
+                    if (fold) Folded(); else { Expanded(); Near(home.X, OwnerBar.X, "home X", 1); Near(home.Y, OwnerBar.Y, "home Y", 1); }
                     foreach (var part in new FrameworkElement[] { _window.ViewboxFloatingBar, _window.LeftSidePanel, _window.RightSidePanel })
                         Check(part.RenderTransform.Value.IsIdentity, $"{part.Name}: residual translation {part.RenderTransform.Value}");
                 });

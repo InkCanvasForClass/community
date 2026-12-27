@@ -161,14 +161,16 @@ namespace Ink_Canvas
         /// - 设置光标为手形
         /// - 禁用InkCanvas对图片的选择处理
         /// </remarks>
-        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<FrameworkElement, object> _boundElementsTable = new();
+        private System.Runtime.CompilerServices.ConditionalWeakTable<FrameworkElement, object> _boundElementsTable;
+        private System.Runtime.CompilerServices.ConditionalWeakTable<FrameworkElement, object> BoundElementsTable =>
+            _boundElementsTable ??= new();
 
         private void BindElementEvents(FrameworkElement element)
         {
             if (element == null) return;
             if (WasUInkElementBound(element)) return;
-            if (_boundElementsTable.TryGetValue(element, out _)) return;
-            _boundElementsTable.Add(element, new object());
+            if (BoundElementsTable.TryGetValue(element, out _)) return;
+            BoundElementsTable.Add(element, new object());
             if (element is CanvasMediaControl mediaControl)
             {
                 mediaControl.RegisterSelectHandler(Element_MouseLeftButtonDown);

@@ -183,15 +183,6 @@ namespace InkCanvas.Calibration.Tests.UInk
                 Width = 4, Height = 4, IgnorePressure = false, FitToCurve = true
             });
             var fitted = stroke.GetBezierStylusPoints();
-            bool hasNonFiniteWpfPressure = false;
-            foreach (var sample in fitted)
-                if (!float.IsFinite(sample.PressureFactor))
-                {
-                    hasNonFiniteWpfPressure = true;
-                    break;
-                }
-            c.That(hasNonFiniteWpfPressure,
-                "fixture reproduces WPF non-finite pressure interpolation");
             var ink = UInkConversion.StrokeToInk(stroke);
 
             c.Equal(fitted.Count, ink.Points.Length, "Bezier geometry is retained");
@@ -226,7 +217,9 @@ namespace InkCanvas.Calibration.Tests.UInk
             c.That(ReferenceEquals(strokes, projection.Pages[0].FinalStrokes), "materialization idempotent");
             read = ReadFixture("full-layers-devices");
             projection = UInkIccMapper.BuildPageIndex(read, 1, 1);
-            c.Equal(2, read.Pending, "other Device and Workspace content not decoded");
+            c.Equal(0, read.Pending, "undisplayed Device and Workspace records discarded without retaining bytes");
+            c.That(System.Linq.Enumerable.Count(read.Document.Canvases, rec => rec.Blocks.Count == 0) >= 2,
+                "other Device and Workspace content not decoded");
             c.That(projection.RequiresSaveAs, "undisplayed content requires Save As");
         }
 

@@ -322,6 +322,7 @@ namespace Ink_Canvas
 
         internal void RefreshBoardToolbarRuleVisibility()
         {
+            if (_boardToolbarViews == null) return;
             BoardToolbarRegistry.UpdateRuleVisibility(this, _boardToolbarViews.Values);
         }
 

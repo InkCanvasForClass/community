@@ -385,7 +385,7 @@ namespace InkCanvas.Calibration.Tests.UInk
             string path = await next.LoadPptShowArchiveAsync(folder, 0);
             byte[] before = File.ReadAllBytes(path);
             var opening = next.RestorePptShowUInkAsync(path, 1);
-            typeof(MainWindow).GetField("isEnteredSlideShowEndEvent", fields).SetValue(next, true);
+            typeof(MainWindow).GetField("_pptPresentationEndRequested", fields).SetValue(next, true);
             await next.SavePptShowArchiveAsync(folder, 1);
             await opening;
             c.That(File.ReadAllBytes(path).SequenceEqual(before), "immediate end preserves the previous archive bytes");

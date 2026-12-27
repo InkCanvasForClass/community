@@ -222,23 +222,30 @@ namespace Ink_Canvas.UInk
                             continue;
                         }
                         objectStart = -1;
-                        if (geometry != null)
+                        try
                         {
-                            note?.Invoke("glyphOutline");
-                            // Convert the complete glyph outline before appending anything, so a bad
-                            // segment cannot leave a partially exported glyph in the document.
-                            var glyphInks = new List<UInkInk>();
-                            foreach (var outline in IccShapeDescriptor.OutlineGlyph(geometry, page.Strokes[i].DrawingAttributes))
+                            if (geometry != null)
                             {
-                                var glyphInk = UInkConversion.StrokeToInk(outline, map: map, note: note);
-                                if (glyphInk != null) glyphInks.Add(glyphInk);
+                                note?.Invoke("glyphOutline");
+                                // Convert the complete glyph outline before appending anything, so a bad
+                                // segment cannot leave a partially exported glyph in the document.
+                                var glyphInks = new List<UInkInk>();
+                                foreach (var outline in IccShapeDescriptor.OutlineGlyph(geometry, page.Strokes[i].DrawingAttributes))
+                                {
+                                    var glyphInk = UInkConversion.StrokeToInk(outline, map: map, note: note);
+                                    if (glyphInk != null) glyphInks.Add(glyphInk);
+                                }
+                                foreach (var glyphInk in glyphInks)
+                                    Append(glyphInk, page.StrokeOwners, i);
+                                continue;
                             }
-                            foreach (var glyphInk in glyphInks)
-                                Append(glyphInk, page.StrokeOwners, i);
-                            continue;
+                            var ink = UInkConversion.StrokeToInk(page.Strokes[i], map: map, note: note);
+                            if (ink != null) Append(ink, page.StrokeOwners, i);
                         }
-                        var ink = UInkConversion.StrokeToInk(page.Strokes[i], map: map, note: note);
-                        if (ink != null) Append(ink, page.StrokeOwners, i);
+                        catch (InvalidOperationException ex)
+                        {
+                            note?.Invoke($"strokeSkipped:{i}:{ex.Message}");
+                        }
                     }
 
                 // INK-3：交错的插入组必须合并。区间内遇到另一组则延长到其末端。

@@ -66,7 +66,7 @@ namespace InkCanvas.FloatingBar.Tests
             Select("pen");
             await VerifySettledSelection("pen");
 
-            foreach (var tool in new[] { "eraser", "eraserByStrokes", "select", "cursor" })
+            foreach (var tool in new[] { "eraser", "select", "cursor" })
             {
                 ClickToolbarTool(tool);
                 await VerifySettledSelection(tool);

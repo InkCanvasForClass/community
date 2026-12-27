@@ -26,7 +26,7 @@ namespace InkCanvas.FloatingBar.Tests
         private double Span(Rect bounds) => Vertical ? bounds.Height : bounds.Width;
         private double Center(Rect bounds) => Axis(bounds) + Span(bounds) / 2;
         private bool Vertical => _window.StackPanelFloatingBarRoot.Orientation == Orientation.Vertical;
-        private double ScreenCenter => Span(Viewport) / 2;
+        private double ScreenCenter => Span(OwnerViewport) / 2;
 
         private async Task ComponentCases()
         {
@@ -57,8 +57,9 @@ namespace InkCanvas.FloatingBar.Tests
             await Prepare(position);
             var item = View("pen");
             var segment = SurroundingSegment(item);
-            var home = Bar;
+            var home = OwnerBar;
             double wide = Span(home);
+            double startingHeadCenter = Center(Head);
             Near(ScreenCenter, Center(home), "starting center", 2);
 
             var drift = new List<(bool show, double distance)>();
@@ -68,13 +69,14 @@ namespace InkCanvas.FloatingBar.Tests
                     "head toggle",
                     () => Do(ToggleHead),
                     () => (
-                        bounds: Bar,
+                        bounds: OwnerBar,
+                        headCenter: Center(Head),
                         bar: ExpectedShadowBounds(_window.StackPanelFloatingBarRoot, _window.FloatingToolbarWindowInstance),
                         opacity: VisualOpacity(item),
                         shadow: _window.FloatingToolbarWindowInstance.IsFloatingBarShadowActive,
                         shadowBounds: _window.FloatingToolbarWindowInstance.FloatingBarShadowBoundsDip),
                     () => Idle);
-                Travel(samples.Select(f => Span(f.bounds)), Span(samples[0].bounds), Span(Bar), true, "capsule extent", 1);
+                Travel(samples.Select(f => Span(f.bounds)), Span(samples[0].bounds), Span(OwnerBar), true, "capsule extent", 1);
                 Travel(samples.Select(f => f.opacity), show ? 0 : 1, show ? 1 : 0, true, "content opacity", 0.005);
                 for (int frame = 0; frame < samples.Count; frame++)
                 {
@@ -84,24 +86,32 @@ namespace InkCanvas.FloatingBar.Tests
                         samples[frame].shadowBounds,
                         $"{position} head toggle frame {frame}");
                 }
-                drift.Add((show, samples.Max(s => Math.Abs(Center(s.bounds) - ScreenCenter))));
+                // 居中态点击把手收起/展开时把手锚定原地，内容折入/扇出并在展开后恢复原居中位置。
+                drift.Add((show, samples.Max(s => Math.Abs(s.headCenter - startingHeadCenter))));
                 await Hold("head toggle final state", () =>
                 {
                     Check(ToolbarRegistry.IsContentCollapsedByUser == !show, "wrong user collapse state");
                     Check(CanHit(_window.BorderFloatingBarMoveControls, Root), "bar head lost hit testing");
                     Check(item.IsVisible == show && segment.IsVisible == show, "capsule and child visibility disagree");
                     Check(CanHit(item, Root) == show, "collapsed component still clickable, or restored component lost hit testing");
-                    var head = Bounds(_window.BorderFloatingBarMoveControls, Root);
-                    if (show) Near(wide, Span(Bar), "restored extent", 1);
-                    else Check(Span(Bar) >= Span(head) - 1 && Span(Bar) <= Span(head) + 4, "collapsed content left layout space");
-                    Near(ScreenCenter, Center(Bar), "settled center", 2);
+                    var head = Head;
+                    if (show)
+                    {
+                        Near(wide, Span(OwnerBar), "restored extent", 1);
+                        Near(ScreenCenter, Center(OwnerBar), "settled center", 2);
+                    }
+                    else
+                    {
+                        Check(Span(OwnerBar) >= Span(head) - 1 && Span(OwnerBar) <= Span(head) + 4, "collapsed content left layout space");
+                        Near(startingHeadCenter, Center(head), "pinned collapsed head center", 2);
+                    }
                     Check(!segment.ClipToBounds && segment.RenderTransform.Value.IsIdentity, "capsule clip/transform left behind");
                     Check(_window.GridFloatingBarContainer.RenderTransform.Value.IsIdentity, "center compensation left behind");
                     Check(_window.FloatingToolbarWindowInstance.IsFloatingBarShadowActive, "shadow did not remain active");
                 });
             }
             foreach (var sample in drift)
-                Near(0, sample.distance, sample.show ? "center drift while expanding" : "center drift while collapsing", 3);
+                Near(0, sample.distance, sample.show ? "head drift while expanding" : "head drift while collapsing", 3);
         }
 
         private async Task HeadRapidClicks(ToolbarPosition position)
@@ -194,7 +204,7 @@ namespace InkCanvas.FloatingBar.Tests
                         Near(1, view.Opacity, $"{view.Name} final opacity");
                         Check(view.RenderTransform.Value.IsIdentity && !view.ClipToBounds, $"{view.Name} residual transform/clip");
                     }
-                    Near(ScreenCenter, Center(Bar), "settled center", 2);
+                    Near(ScreenCenter, Center(OwnerBar), "settled center", 2);
                     if (!show) Near(Span(original), Span(Bar), "no leftover footprint", 1);
                     else Check(Span(Bar) > Span(original) + 40, "visible components did not get layout space");
                 });
@@ -221,7 +231,7 @@ namespace InkCanvas.FloatingBar.Tests
             {
                 Check(square.IsVisible && CanHit(View("exit"), Root), "stale close hid the reopened capsule");
                 Check(square.RenderTransform.Value.IsIdentity, "reopened capsule still transformed");
-                Near(ScreenCenter, Center(Bar), "reopened bar center", 2);
+                Near(ScreenCenter, Center(OwnerBar), "reopened bar center", 2);
             });
             SetPpt(false);
             await Until("PPT capsule closed", () => Idle && !square.IsVisible);

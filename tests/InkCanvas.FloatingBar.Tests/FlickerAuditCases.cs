@@ -271,8 +271,8 @@ namespace InkCanvas.FloatingBar.Tests
                         return Math.Abs(c.X - HeadCenterX());
                     }
 
-                    // 找一个离把手足够远的组件（自定义反转后 pen/fold 位置会互换，取距离最大的那一个）
-                    var farItem = tracked.OrderByDescending(ItemDist).First();
+                    // 找一个离把手足够远的组件（自定义反转后 pen/fold 位置会互换，取距离最大的那一个；忽略因 HasInkOnly 等规则隐藏的组件）
+                    var farItem = tracked.Where(el => el.IsVisible && el.ActualWidth > 0 && el.ActualHeight > 0).OrderByDescending(ItemDist).First();
                     double startDist = ItemDist(farItem);
                     Check(startDist > 150.0, $"{cfg.name}: expected a far item >150px from handle, got {startDist:F1}");
 
@@ -338,59 +338,76 @@ namespace InkCanvas.FloatingBar.Tests
         private async Task FlickerModeSwitchNeighborTrajectory()
         {
             await Prepare(ToolbarPosition.Right, animated: true, scale: 1.0);
-            var clear = View("clear");
-            var eraser = View("eraser");
-
-            double CenterX(FrameworkElement el) => el.PointToScreen(new Point(el.ActualWidth / 2.0, el.ActualHeight / 2.0)).X;
-
-            // 鼠标 → 批注：面积擦应从“清空”附近冒出，而不是从最左侧拖动把手冒出
-            var enterDistsToClear = new List<double>();
-            void SampleEnter()
+            // builtin.clear 默认带 HasInkOnly 规则，画布有墨迹时才显示为真实邻位。
+            var dummyStroke = new System.Windows.Ink.Stroke(new System.Windows.Input.StylusPointCollection
             {
-                if (eraser.IsVisible && eraser.Opacity > 0.01)
-                    enterDistsToClear.Add(Math.Abs(CenterX(eraser) - CenterX(clear)));
-            }
-            ToolbarRegistry.ExtentFrame += SampleEnter;
+                new System.Windows.Input.StylusPoint(100, 100),
+                new System.Windows.Input.StylusPoint(140, 120)
+            });
+            _window.inkCanvas.Strokes.Add(dummyStroke);
+            _window.UpdateToolbarComponentVisibility();
             try
             {
-                await Record("traj-mode-enter",
-                    () => Do(() => _window.SetAnnotationModeFromAutomation(true)),
-                    () => { SampleEnter(); return SampleScreen(); },
-                    () => Idle);
+                var clear = View("clear");
+                var eraser = View("eraser");
+                await Until("clear visible with ink", () => Idle && clear.IsVisible);
+
+                double CenterX(FrameworkElement el) => el.PointToScreen(new Point(el.ActualWidth / 2.0, el.ActualHeight / 2.0)).X;
+
+                // 鼠标 → 批注：面积擦应从“清空”附近冒出，而不是从最左侧拖动把手冒出
+                var enterDistsToClear = new List<double>();
+                void SampleEnter()
+                {
+                    if (eraser.IsVisible && eraser.Opacity > 0.01)
+                        enterDistsToClear.Add(Math.Abs(CenterX(eraser) - CenterX(clear)));
+                }
+                ToolbarRegistry.ExtentFrame += SampleEnter;
+                try
+                {
+                    await Record("traj-mode-enter",
+                        () => Do(() => _window.SetAnnotationModeFromAutomation(true)),
+                        () => { SampleEnter(); return SampleScreen(); },
+                        () => Idle);
+                }
+                finally
+                {
+                    ToolbarRegistry.ExtentFrame -= SampleEnter;
+                }
+
+                double finalDistToClear = Math.Abs(CenterX(eraser) - CenterX(clear));
+                Check(enterDistsToClear.Count >= 2, $"mode enter captured too few frames ({enterDistsToClear.Count})");
+                Check(enterDistsToClear[0] < finalDistToClear * 0.75,
+                    $"eraser did not emerge from Clear neighbor: firstDist={enterDistsToClear[0]:F1}, finalDist={finalDistToClear:F1}");
+
+                // 批注 → 鼠标：面积擦应退回“清空”附近后消失
+                var exitDistsToClear = new List<double>();
+                void SampleExit()
+                {
+                    if (eraser.IsVisible && eraser.Opacity > 0.02)
+                        exitDistsToClear.Add(Math.Abs(CenterX(eraser) - CenterX(clear)));
+                }
+                ToolbarRegistry.ExtentFrame += SampleExit;
+                try
+                {
+                    await Record("traj-mode-exit",
+                        () => Do(() => _window.SetAnnotationModeFromAutomation(false)),
+                        () => { SampleExit(); return SampleScreen(); },
+                        () => Idle);
+                }
+                finally
+                {
+                    ToolbarRegistry.ExtentFrame -= SampleExit;
+                }
+
+                Check(exitDistsToClear.Count >= 2, $"mode exit captured too few frames ({exitDistsToClear.Count})");
+                Check(exitDistsToClear.Min() < finalDistToClear * 0.45,
+                    $"eraser did not return to Clear neighbor on exit: startDist={finalDistToClear:F1}, minDist={exitDistsToClear.Min():F1}");
             }
             finally
             {
-                ToolbarRegistry.ExtentFrame -= SampleEnter;
+                _window.inkCanvas.Strokes.Remove(dummyStroke);
+                _window.UpdateToolbarComponentVisibility();
             }
-
-            double finalDistToClear = Math.Abs(CenterX(eraser) - CenterX(clear));
-            Check(enterDistsToClear.Count >= 2, $"mode enter captured too few frames ({enterDistsToClear.Count})");
-            Check(enterDistsToClear[0] < finalDistToClear * 0.75,
-                $"eraser did not emerge from Clear neighbor: firstDist={enterDistsToClear[0]:F1}, finalDist={finalDistToClear:F1}");
-
-            // 批注 → 鼠标：面积擦应退回“清空”附近后消失
-            var exitDistsToClear = new List<double>();
-            void SampleExit()
-            {
-                if (eraser.IsVisible && eraser.Opacity > 0.02)
-                    exitDistsToClear.Add(Math.Abs(CenterX(eraser) - CenterX(clear)));
-            }
-            ToolbarRegistry.ExtentFrame += SampleExit;
-            try
-            {
-                await Record("traj-mode-exit",
-                    () => Do(() => _window.SetAnnotationModeFromAutomation(false)),
-                    () => { SampleExit(); return SampleScreen(); },
-                    () => Idle);
-            }
-            finally
-            {
-                ToolbarRegistry.ExtentFrame -= SampleExit;
-            }
-
-            Check(exitDistsToClear.Count >= 2, $"mode exit captured too few frames ({exitDistsToClear.Count})");
-            Check(exitDistsToClear.Min() < finalDistToClear * 0.45,
-                $"eraser did not return to Clear neighbor on exit: startDist={finalDistToClear:F1}, minDist={exitDistsToClear.Min():F1}");
         }
 
         private async Task FlickerInkeysOpacityCurves()

@@ -731,9 +731,11 @@ namespace InkCanvas.Calibration.Tests
             var left = layout.Areas.Single(area => area.Id == "left");
             var right = layout.Areas.Single(area => area.Id == "right");
 
-            Check(left.Groups.SelectMany(group => group.Components).All(component =>
-                    component.Id is not ("board.previousPage" or "board.pageInfo" or "board.nextPage")),
-                "Video booth default layout must not duplicate page navigation on the left");
+            Check(left.Groups.Any(group => group.Id == "page"
+                                           && group.Components.Any(component => component.Id == "board.pageInfo"))
+                  && left.Groups.Any(group => group.Id == "videoBooth"
+                                              && group.Components.Any(component => component.Id == "board.videoBooth")),
+                "Video booth default layout must keep page navigation and return-to-whiteboard groups on the left");
             Check(right.Groups.SelectMany(group => group.Components).Any(component => component.Id == "board.pageInfo"),
                 "Video booth default layout must keep page navigation on the right");
             var boothCenter = layout.Areas.Single(area => area.Id == "center");
@@ -760,11 +762,11 @@ namespace InkCanvas.Calibration.Tests
             partialToolsGroup.Components.RemoveAll(component => component.Id is "board.pen" or "board.eraser");
             Check(BoardToolbarRegistry.EnsureVideoBoothAnnotationTools(partialBoothLayout),
                 "Video booth writing-tool migration must report missing pen/eraser");
-            var migratedIds = partialBoothLayout.Areas.SelectMany(area => area.Groups)
+            var migratedCenterIds = partialBoothLayout.Areas.Single(area => area.Id == "center").Groups
                 .SelectMany(group => group.Components).Select(component => component.Id).ToList();
-            Check(migratedIds.Contains("board.pen") && migratedIds.Contains("board.eraser"),
+            Check(migratedCenterIds.Contains("board.pen") && migratedCenterIds.Contains("board.eraser"),
                 "Video booth writing-tool migration did not restore pen/eraser");
-            Check(migratedIds.GroupBy(id => id, StringComparer.OrdinalIgnoreCase).All(group => group.Count() == 1),
+            Check(migratedCenterIds.GroupBy(id => id, StringComparer.OrdinalIgnoreCase).All(group => group.Count() == 1),
                 "Video booth writing-tool migration duplicated existing components");
 
             var boardLayout = BoardToolbarLayoutSettings.CreateDefault();
@@ -973,20 +975,23 @@ namespace InkCanvas.Calibration.Tests
             var floatingDefault = ToolbarRegistry.CreateDefaultLayout();
             Check(floatingDefault.Components.Select(component => component.Id).SequenceEqual(new[]
                 {
-                    "builtin.cursor", "builtin.pen", "builtin.group", "builtin.quickColorPalette",
-                    "builtin.inkFreeze", "builtin.separator", "builtin.whiteboard",
-                    "builtin.videoBooth", "builtin.tools", "builtin.fold", "builtin.gesture", "builtin.exit"
+                    "builtin.cursor", "builtin.pen", "builtin.quickColorPalette", "builtin.inkFreeze",
+                    "builtin.clear", "builtin.group", "builtin.separator", "builtin.whiteboard",
+                    "builtin.tools", "builtin.fold", "builtin.gesture", "builtin.exit"
                 }),
                 "Floating toolbar default layout order is not the expected task-oriented order");
+            var floatingClear = floatingDefault.Components.Single(component => component.Id == "builtin.clear");
+            Check(floatingClear.HidingRuleset != null
+                  && floatingClear.HidingRuleset.Groups.SelectMany(g => g.Rules).Any(r =>
+                      string.Equals(r.ConditionId, "hasInk", StringComparison.OrdinalIgnoreCase)),
+                "Floating toolbar default clear button must be visibility-driven by the hasInk rule");
             var floatingGroup = floatingDefault.Components.Single(component => component.Id == "builtin.group");
             Check(floatingGroup.Children.Select(component => component.Id).SequenceEqual(new[]
                 {
-                    "builtin.select", "builtin.roaming", "builtin.clear", "builtin.eraser",
-                    "builtin.shapeDraw", "builtin.undo", "builtin.redo"
+                    "builtin.eraser", "builtin.select", "builtin.roaming",
+                    "builtin.shapeDraw", "builtin.undo", "builtin.redo", "builtin.cursorWithDel"
                 }),
-                "Floating toolbar default group must follow the semantic order and omit optional line eraser");
-            Check(floatingDefault.Components.All(component => component.Id != "builtin.cursorWithDel"),
-                "Floating toolbar default layout should not duplicate clear and cursor actions");
+                "Floating toolbar default group must follow the restored layout order and omit optional line eraser");
 
             var completedBoardIds = new[]
             {
@@ -1198,40 +1203,116 @@ namespace InkCanvas.Calibration.Tests
             var boardLeft = boardDefault.Areas.Single(area => area.Id == "left");
             var boardCenter = boardDefault.Areas.Single(area => area.Id == "center");
             var boardRight = boardDefault.Areas.Single(area => area.Id == "right");
-            var previousWhiteboardDefault = BoardToolbarLayoutSettings.CreateDefault();
-            previousWhiteboardDefault.Areas.Single(area => area.Id == "center")
-                .Groups.Single(group => group.Id == "tools").Components = new List<BoardToolbarComponentEntry>
+            var previousWhiteboardDefault = new BoardToolbarLayoutSettings
+            {
+                Areas = new List<BoardToolbarAreaEntry>
                 {
-                    new() { Id = "board.select" }, new() { Id = "board.roaming" }, new() { Id = "board.pen" },
-                    new() { Id = "board.inkFreeze" }, new() { Id = "board.eraser" },
-                    new() { Id = "board.strokeEraser" }, new() { Id = "board.shape" },
-                    new() { Id = "board.insertImage" }, new() { Id = "board.undo" },
-                    new() { Id = "board.redo" }, new() { Id = "board.clear" }
-                };
+                    new()
+                    {
+                        Id = "left",
+                        Groups = new List<BoardToolbarGroupEntry>
+                        {
+                            new()
+                            {
+                                Id = "workspace",
+                                Components = new List<BoardToolbarComponentEntry>
+                                {
+                                    new() { Id = "board.videoBooth" }, new() { Id = "board.exit" }
+                                }
+                            }
+                        }
+                    },
+                    new()
+                    {
+                        Id = "center",
+                        Groups = new List<BoardToolbarGroupEntry>
+                        {
+                            new()
+                            {
+                                Id = "view",
+                                Components = new List<BoardToolbarComponentEntry>
+                                {
+                                    new() { Id = "board.gesture" }, new() { Id = "board.backgroundColor" }
+                                }
+                            },
+                            new()
+                            {
+                                Id = "tools",
+                                Components = new List<BoardToolbarComponentEntry>
+                                {
+                                    new() { Id = "board.select" }, new() { Id = "board.roaming" }, new() { Id = "board.pen" },
+                                    new() { Id = "board.inkFreeze" }, new() { Id = "board.eraser" },
+                                    new() { Id = "board.strokeEraser" }, new() { Id = "board.shape" },
+                                    new() { Id = "board.insertImage" }, new() { Id = "board.undo" },
+                                    new() { Id = "board.redo" }, new() { Id = "board.clear" }
+                                }
+                            }
+                        }
+                    },
+                    new()
+                    {
+                        Id = "right",
+                        Groups = new List<BoardToolbarGroupEntry>
+                        {
+                            new()
+                            {
+                                Id = "page",
+                                Components = new List<BoardToolbarComponentEntry>
+                                {
+                                    new() { Id = "board.previousPage" }, new() { Id = "board.pageInfo" },
+                                    new() { Id = "board.nextPage" }, new() { Id = "board.addNewPage" }
+                                }
+                            },
+                            new()
+                            {
+                                Id = "tools",
+                                Components = new List<BoardToolbarComponentEntry>
+                                {
+                                    new() { Id = "board.tools" }
+                                }
+                            }
+                        }
+                    }
+                }
+            };
             Check(BoardToolbarRegistry.IsLegacyWhiteboardDefaultLayout(previousWhiteboardDefault),
                 "Previous untouched whiteboard default must still be recognized and migrated");
             Check(boardLeft.Groups.SelectMany(group => group.Components).Select(component => component.Id)
-                    .SequenceEqual(new[] { "board.videoBooth", "board.exit" }),
-                "Whiteboard default left area should keep only workspace and exit actions");
+                    .SequenceEqual(new[] { "board.previousPage", "board.pageInfo", "board.nextPage", "board.videoBooth" }),
+                "Whiteboard default left area should keep page navigation and video booth entry");
             Check(boardCenter.Groups.Single(group => group.Id == "tools").Components.Select(component => component.Id)
                     .SequenceEqual(new[]
                     {
-                        "board.select", "board.pen", "board.roaming", "board.eraser",
+                        "board.select", "board.pen", "board.inkFreeze", "board.roaming", "board.eraser",
                         "board.shape", "board.insertImage", "board.undo", "board.redo"
                     }),
-                "Whiteboard default tool group must follow the semantic order without optional erasers, clear, or freeze");
+                "Whiteboard default tool group must follow the restored layout order without optional line eraser or clear");
+            Check(boardCenter.Groups.Single(group => group.Id == "system").Components.Select(component => component.Id)
+                    .SequenceEqual(new[] { "board.tools", "board.exit" }),
+                "Whiteboard default center area should keep tools and exit actions in the system group");
             Check(boardRight.Groups.Single(group => group.Id == "page").Components.Select(component => component.Id)
                     .SequenceEqual(new[]
                     {
-                        "board.previousPage", "board.pageInfo", "board.nextPage", "board.addNewPage"
+                        "board.addNewPage", "board.previousPage", "board.pageInfo", "board.nextPage"
                     }),
-                "Whiteboard default right area should own all page navigation controls");
-            Check(boardRight.Groups.Single(group => group.Id == "tools").Components.Single().Id == "board.tools",
-                "Whiteboard default right area should keep the tools menu entry");
+                "Whiteboard default right area should own add-page and page navigation controls");
 
             var boothDefault = BoardToolbarLayoutSettings.CreateDefaultVideoBooth();
             var boothCenter = boothDefault.Areas.Single(area => area.Id == "center");
             var previousBoothDefault = BoardToolbarLayoutSettings.CreateDefaultVideoBooth();
+            previousBoothDefault.Areas.Single(area => area.Id == "left").Groups = new List<BoardToolbarGroupEntry>
+            {
+                new()
+                {
+                    Id = "workspace",
+                    Components = new List<BoardToolbarComponentEntry>
+                    {
+                        new() { Id = "board.videoBooth" }, new() { Id = "board.exit" }
+                    }
+                }
+            };
+            previousBoothDefault.Areas.Single(area => area.Id == "center").Groups
+                .RemoveAll(group => string.Equals(group.Id, "system", StringComparison.OrdinalIgnoreCase));
             previousBoothDefault.Areas.Single(area => area.Id == "center")
                 .Groups.Single(group => group.Id == "tools").Components = new List<BoardToolbarComponentEntry>
                 {
@@ -1374,7 +1455,7 @@ namespace InkCanvas.Calibration.Tests
                 var migratedBoard = BoardToolbarRegistry.LoadConfigFile("default");
                 Check(migratedBoard.Areas.Single(area => area.Id == "left").Groups
                         .SelectMany(group => group.Components).Select(component => component.Id)
-                        .SequenceEqual(new[] { "board.videoBooth", "board.exit" }),
+                        .SequenceEqual(new[] { "board.previousPage", "board.pageInfo", "board.nextPage", "board.videoBooth" }),
                     "Legacy untouched whiteboard default config was not migrated to the new default order");
 
                 BoardToolbarRegistry.SaveConfigFile("default", CreateLegacyVideoBoothLayout(), true);
@@ -1629,7 +1710,13 @@ namespace InkCanvas.Calibration.Tests
                 var gestureMarkup = style == "Outline"
                     ? ToolbarSvgIcons.Outline("gesture")
                     : ToolbarSvgIcons.Solid("gesture");
-                var gestureBounds = Geometry.Parse(gestureMarkup).Bounds;
+                var viewportBounds = Geometry.Parse(gestureMarkup).Bounds;
+                Check(Math.Abs(viewportBounds.Top + viewportBounds.Height / 2d - 12d) < 0.02
+                      && Math.Abs(viewportBounds.Left + viewportBounds.Width / 2d - 12d) < 0.02,
+                    $"Gesture icon [{style}] must stay centered in the 24x24 viewport");
+                var glyphOnlyMarkup = gestureMarkup
+                    .Replace("M0,0z M24,24z ", string.Empty, StringComparison.Ordinal);
+                var gestureBounds = Geometry.Parse(glyphOnlyMarkup).Bounds;
                 Check(gestureBounds.Height > 18d
                       && gestureBounds.Width < gestureBounds.Height - 2d
                       && Math.Abs(gestureBounds.Top + gestureBounds.Height / 2d - 12d) < 0.02,

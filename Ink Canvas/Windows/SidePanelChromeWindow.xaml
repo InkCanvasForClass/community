@@ -32,7 +32,7 @@
     -->
     <Grid x:Name="RootGrid" Background="{x:Null}">
         <localControls:SidePanelToggle x:Name="SidePanelToggleControl" Click="SidePanelToggle_Click"
-                                       Visibility="Visible" Margin="-60,0,0,-150"
+                                       Visibility="Collapsed" Margin="-60,0,0,-150"
                                        CacheMode="BitmapCache"
                                        HorizontalAlignment="Left" VerticalAlignment="Center" />
         <Viewbox x:Name="QuickPanelViewbox" Width="50" Visibility="Collapsed"

@@ -40,17 +40,18 @@ namespace InkCanvas.FloatingBar.Tests
         {
             await Prepare();
             var initial = Head.TopLeft;
-            var ppt = new Point(60, Viewport.Height * 0.23);
-            var desktop = new Point(130, Viewport.Height * 0.45);
+            var ppt = new Point(60, OwnerViewport.Height * 0.23);
+            var desktop = new Point(130, OwnerViewport.Height * 0.45);
             _window.pointPPT = ppt;
             _window.pointDesktop = desktop;
             _window.IsInPPTPresentationMode = true;
             _window.ShowFloatingBar(FloatingBarPlacement.PptExpanded);
-            await Until("movement towards PPT", () => Head.Y < initial.Y - 12 && Head.Y > ppt.Y + 60);
+            await Until("movement towards PPT", () => Head.Y < initial.Y - 12 && Head.Y > ppt.Y + 60,
+                System.Windows.Threading.DispatcherPriority.Render);
             var beforeRetarget = Head.TopLeft;
             _window.IsInPPTPresentationMode = false;
             _window.ShowFloatingBar(FloatingBarPlacement.DesktopExpanded);
-            await Until("desktop retarget queued", () => Math.Abs(_window.ViewboxFloatingBar.Margin.Top - desktop.Y) < 1);
+            await Until("desktop retarget queued", () => Math.Abs(_window.FloatingBarTargetMargin.Top - desktop.Y) < 1);
             Check((Head.TopLeft - beforeRetarget).Length < 80, $"jump when retargeting: {beforeRetarget} -> {Head.TopLeft}");
             await Until("desktop placement settled", () => Idle);
             await Hold("saved desktop position", () => AtPoint(desktop, Head.TopLeft, "desktop head"));
@@ -170,7 +171,7 @@ namespace InkCanvas.FloatingBar.Tests
             {
                 Check(_window.isFloatingBarFolded && QuickPanelOpen(right) && !QuickPanel(!right).IsVisible && !_window.RightSidePanel.IsVisible,
                     "opening a quick panel must not unfold the bar or leave an opposite panel/handle");
-                Check(Descendants<QuickPanelButton>(panel).Any(button => CanHit(button, _window)), "quick panel has no clickable buttons");
+                Check(Descendants<QuickPanelButton>(panel).Any(button => CanHit(button, SidePanelRoot(right))), "quick panel has no clickable buttons");
             });
             var hide = await Record("close quick panel", () => Do(() => CloseQuickPanel(right)), () => VisualEdge(panel, right), () => Idle && !panel.IsVisible);
             Travel(hide, 8, -60, animate, "quick panel closes");
@@ -205,7 +206,8 @@ namespace InkCanvas.FloatingBar.Tests
             await Until("quick panel shown", () => QuickPanelOpen(right));
             CloseQuickPanel(right);
             await Until("quick panel hiding and handle clickable", () => panel.IsVisible &&
-                VisualEdge(panel, right) < 4 && !panel.RenderTransform.Value.IsIdentity && CanHit(handle, _window));
+                VisualEdge(panel, right) < 4 && !panel.RenderTransform.Value.IsIdentity && CanHit(handle, SidePanelRoot(right)),
+                System.Windows.Threading.DispatcherPriority.Render);
             double beforeReopen = VisualEdge(panel, right);
             OpenQuickPanel(right);
             Near(beforeReopen, VisualEdge(panel, right), "panel reverses without jumping to the hidden target");
