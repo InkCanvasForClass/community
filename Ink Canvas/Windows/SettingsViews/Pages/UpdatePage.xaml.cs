@@ -64,7 +64,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 : Environment.Is64BitProcess
                     ? UpdateStrings.Update_PackageArch_X64
                     : UpdateStrings.Update_PackageArch_X86;
-            string dotnet = Environment.Version.Major >= 10
+            string dotnet = AutoUpdateHelper.IsRunningNet10Build()
                 ? UpdateStrings.Update_PackageDotNet_Net10
                 : UpdateStrings.Update_PackageDotNet_Net6;
 #if SELF_CONTAINED_BUILD

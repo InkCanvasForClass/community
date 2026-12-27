@@ -17,9 +17,9 @@ on:
           - major
           - build
       release_scope:
-        description: "Stable runtime set: both waits for net6 + net10 assets before publishing"
+        description: "Runtime set to publish. 1.8.1.6 defaults to the net6 migration bridge."
         required: true
-        default: "both"
+        default: "net6-only"
         type: choice
         options:
           - both
@@ -183,11 +183,19 @@ jobs:
         env:
           REQUESTED_SCOPE: ${{ github.event.inputs.release_scope }}
         run: |
-          $scope = if ("$env:REQUESTED_SCOPE") { "$env:REQUESTED_SCOPE".Trim().ToLowerInvariant() } else { "both" }
+          $scope = if ("$env:REQUESTED_SCOPE") { "$env:REQUESTED_SCOPE".Trim().ToLowerInvariant() } else { "net6-only" }
           if ($scope -notin @("both", "net6-only")) {
             throw "Invalid release_scope '$scope'. Expected both or net6-only."
           }
           echo "release_scope=$scope" >> $env:GITHUB_OUTPUT
+
+      - name: Validate release tag and runtime identity
+        shell: pwsh
+        run: |
+          ./build/validate-release-identity.ps1 `
+            -ExpectedTfm "net6.0-windows10.0.19041.0" `
+            -TagName "${{ steps.get_tag.outputs.tag_name }}" `
+            -ExpectedCommit "${{ github.sha }}"
 
       # ========== 使用 git-cliff 生成变更日志 ==========
       - name: Generate changelog with git-cliff (for pushed tag)
@@ -296,6 +304,16 @@ jobs:
         with:
           fetch-depth: 1
           submodules: recursive
+
+      - name: Apply exact release version
+        shell: pwsh
+        run: |
+          $version = "${{ needs.prepare.outputs.version }}"
+          $path = "version.json"
+          $config = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+          $config.version = $version
+          $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $path -Encoding UTF8
+          Write-Host "Applied exact release version $version to version.json"
 
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v3
@@ -408,6 +426,18 @@ jobs:
             echo "build_success=false" >> $env:GITHUB_OUTPUT
             exit 1
           }
+
+      - name: Validate release artifact runtime and version
+        if: steps.check-exe.outputs.build_success == 'true'
+        shell: pwsh
+        run: |
+          $version = "${{ needs.prepare.outputs.version }}"
+          ./build/validate-release-artifacts.ps1 `
+            -ExpectedTfm "net6.0" `
+            -ExpectedRuntimeTarget ".NETCoreApp,Version=v6.0" `
+            -ExpectedVersion $version `
+            -AppDir "artifacts/publish/${{ matrix.architecture }}-${{ matrix.mode }}" `
+            -SingleFileBundle:$${{ matrix.single_file == 'true' }}
 
       - name: Install Inno Setup Unofficial Language Files
         if: steps.check-exe.outputs.build_success == 'true'
@@ -563,10 +593,10 @@ jobs:
               echo "## ✅ Release Build Successful"
               echo ""
               echo "**Version:** ${{ needs.prepare.outputs.version }}"
-              echo "**Tag:** `${{ needs.prepare.outputs.tag_name }}`"
+              echo "**Tag:** ${{ needs.prepare.outputs.tag_name }}"
               echo "**Release Type:** ${{ needs.prepare.outputs.is_prerelease == 'true' && 'Pre-release' || 'Release' }}"
               echo "**Architecture:** ${{ matrix.architecture }} (${{ matrix.mode }})"
-              echo "**Commit:** `${{ github.sha }}`"
+              echo "**Commit:** ${{ github.sha }}"
               echo "**Run:** #${{ github.run_number }}"
               echo ""
 
@@ -582,10 +612,10 @@ jobs:
               echo "## ❌ Release Build Failed"
               echo ""
               echo "**Version:** ${{ needs.prepare.outputs.version }}"
-              echo "**Tag:** `${{ needs.prepare.outputs.tag_name }}`"
+              echo "**Tag:** ${{ needs.prepare.outputs.tag_name }}"
               echo "**Architecture:** ${{ matrix.architecture }} (${{ matrix.mode }})"
               echo "**Event:** ${{ github.event_name }} (${{ github.event.action || 'N/A' }})"
-              echo "**Commit:** `${{ github.sha }}`"
+              echo "**Commit:** ${{ github.sha }}"
               echo "**Run:** #${{ github.run_number }}"
               echo ""
               echo "Check build logs for details."
@@ -855,6 +885,7 @@ jobs:
           gh api \
             --method PATCH \
             "/repos/${GITHUB_REPOSITORY}/releases/${release_id}" \
+            -f target_commitish="$GITHUB_SHA" \
             -F draft=false \
             -F prerelease=false \
             -f name="$release_title" \
@@ -877,7 +908,7 @@ jobs:
           merge-multiple: true
 
       - name: Get beta token
-        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_scope == 'both'
+        if: github.repository == 'InkCanvasForClass/community'
         uses: octo-sts/action@main
         continue-on-error: true
         id: octo-sts-beta
@@ -886,7 +917,7 @@ jobs:
           identity: repo-sync
 
       - name: Update AutomaticUpdateVersionControl in beta repo
-        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_scope == 'both' && steps.octo-sts-beta.outputs.token != ''
+        if: github.repository == 'InkCanvasForClass/community' && steps.octo-sts-beta.outputs.token != ''
         env:
           GITHUB_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
         run: |
@@ -903,15 +934,21 @@ jobs:
           done
 
       - name: Create GitHub Release on beta repo
-        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_scope == 'both' && steps.octo-sts-beta.outputs.token != ''
+        if: github.repository == 'InkCanvasForClass/community' && steps.octo-sts-beta.outputs.token != ''
         env:
           GH_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
           COMMUNITY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.prepare.outputs.tag_name }}
           VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_SCOPE: ${{ needs.prepare.outputs.release_scope }}
           ENHANCED_CHANGELOG: ${{ needs.release.outputs.enhanced_changelog }}
         run: |
           set -euo pipefail
+          if [ "$RELEASE_SCOPE" = "both" ]; then
+            release_title="ICC CE $VERSION (.NET 6 / .NET 10)"
+          else
+            release_title="ICC CE $VERSION (.NET 6)"
+          fi
           SYNC_DIR=$(mktemp -d)
           GH_TOKEN="$COMMUNITY_TOKEN" gh release download "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
@@ -924,13 +961,13 @@ jobs:
               --repo InkCanvasForClass/community-beta --clobber
             gh release edit "$TAG" \
               --repo InkCanvasForClass/community-beta \
-              --title "ICC CE $VERSION (.NET 6 / .NET 10)" \
+              --title "$release_title" \
               --notes-file "$SYNC_DIR/beta-release-body.md" \
               --prerelease=false
           else
             gh release create "$TAG" "$SYNC_DIR"/InkCanvasForClass.CE."${VERSION}"* \
               --repo InkCanvasForClass/community-beta \
-              --title "ICC CE $VERSION (.NET 6 / .NET 10)" \
+              --title "$release_title" \
               --notes-file "$SYNC_DIR/beta-release-body.md"
           fi
 
@@ -938,10 +975,15 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_SCOPE: ${{ needs.prepare.outputs.release_scope }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           CONTENT=$(echo -n "${{ needs.prepare.outputs.version }}" | base64 -w0)
           branches=(net6)
-          if [ "$RELEASE_SCOPE" = "both" ]; then branches+=(net10); else branches=(net6); fi
+          # 1.8.1.6 is the universal legacy entry point. Even though its public
+          # build is net6, old net10 clients still need to discover this bridge.
+          if [ "$RELEASE_SCOPE" = "both" ] || [ "$VERSION" = "1.8.1.6" ]; then
+            branches+=(net10)
+          fi
           for branch in "${branches[@]}"; do
             SHA=$(gh api "/repos/${GITHUB_REPOSITORY}/contents/AutomaticUpdateVersionControl.txt?ref=${branch}" --jq '.sha' 2>/dev/null || echo "")
             gh api \
@@ -956,7 +998,7 @@ jobs:
       # Mirror synchronization is optional: both token minting and sync failures
       # must not turn an otherwise successful release into a failed workflow.
       - name: Get download token
-        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_scope == 'both'
+        if: github.repository == 'InkCanvasForClass/community'
         uses: octo-sts/action@main
         id: octo-sts-downloads
         continue-on-error: true
@@ -965,11 +1007,11 @@ jobs:
           identity: repo-sync
 
       - name: Warn when downloads token is unavailable
-        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_scope == 'both' && steps.octo-sts-downloads.outputs.token == ''
+        if: github.repository == 'InkCanvasForClass/community' && steps.octo-sts-downloads.outputs.token == ''
         run: echo "::warning::Could not acquire the downloads mirror token; skipping optional mirror synchronization."
 
       - name: Sync downloads repos(Universal)
-        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.release_scope == 'both' && steps.octo-sts-downloads.outputs.token != ''
+        if: github.repository == 'InkCanvasForClass/community' && steps.octo-sts-downloads.outputs.token != ''
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ steps.octo-sts-downloads.outputs.token }}

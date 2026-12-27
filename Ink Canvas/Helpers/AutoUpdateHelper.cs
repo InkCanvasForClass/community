@@ -14,6 +14,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -98,12 +99,9 @@ namespace Ink_Canvas.Helpers
         {
             if (TryGetUpdateRepositoryOverride(out string repository))
                 return repository;
-            // The net6 1.8.1.6 bridge reads future net6 releases from the new
-            // update repository. When it is repairing a net10 target it still
-            // needs the legacy community 1.8.1.6 package.
-            return GetUpdateBranch() == "net6"
-                ? "InkCanvasForClass/community-update"
-                : "InkCanvasForClass/community";
+            // 1.8.1.6 is the migration bridge. Both the net6 fallback and the
+            // net10 successor path are served by the new repository.
+            return "InkCanvasForClass/community-update";
         }
 
         internal static string GetGithubReleasesApiUrl(UpdateChannel channel)
@@ -197,9 +195,9 @@ namespace Ink_Canvas.Helpers
 
         public static bool IsSelfContainedUpdatePackageSelected()
         {
-            // 1.8.1.7+ net6 releases only ship framework-dependent packages.
-            // The 1.8.1.6 bridge therefore always selects that package family.
-            if (GetUpdateBranch() == "net6") return false;
+            // 1.8.1.7+ only ships framework-dependent packages. The 1.8.1.6
+            // bridge also forces this family while handing off to net10.
+            if (GetUpdateBranch() == "net6" || IsRuntimeRepairRequired()) return false;
 
             try
             {
@@ -235,11 +233,13 @@ namespace Ink_Canvas.Helpers
 #if NET10_0_OR_GREATER
             return "net10";
 #else
-            return "net6";
+            // In the 1.8.1.6 net6 migration bridge, Auto means "continue to
+            // the net10 successor". Users can still explicitly pin net6.
+            return "net10";
 #endif
         }
 
-        private static bool IsRunningNet10Build()
+        internal static bool IsRunningNet10Build()
         {
 #if NET10_0_OR_GREATER
             return true;
@@ -288,16 +288,6 @@ namespace Ink_Canvas.Helpers
             bool isSelfContained,
             bool includeRuntimeSuffix = true)
         {
-            // The legacy 1.8.1.6 net10 x86 framework-dependent package was
-            // published as InkCanvasForClass.CE.<version>-net10.zip.
-            if (GetUpdateBranch() == "net10" &&
-                IsRuntimeRepairRequired() &&
-                architecture == UpdatePackageArchitecture.X86 &&
-                !isSelfContained)
-            {
-                return includeRuntimeSuffix ? "-net10" : "-x86";
-            }
-
             string suffix = isSelfContained
                 ? (architecture == UpdatePackageArchitecture.X86
                     ? "-x86-selfcontained"
@@ -920,32 +910,29 @@ namespace Ink_Canvas.Helpers
         {
             if (TryGetUpdateRepositoryOverride(out string repository))
             {
-                string branch = GetUpdateBranch();
+                string overrideBranch = GetUpdateBranch();
                 string repositoryUrl = $"https://github.com/{repository}";
                 return new List<UpdateLineGroup>
                 {
                     new UpdateLineGroup
                     {
                         GroupName = "GitHub主线（测试仓库）",
-                        VersionUrl = $"{repositoryUrl}/raw/refs/heads/{branch}/AutomaticUpdateVersionControl.txt",
+                        VersionUrl = $"{repositoryUrl}/raw/refs/heads/{overrideBranch}/AutomaticUpdateVersionControl.txt",
                         DownloadUrlFormat = $"{repositoryUrl}/releases/download/{{0}}/InkCanvasForClass.CE.{{0}}.zip",
-                        LogUrl = $"{repositoryUrl}/raw/refs/heads/{branch}/UpdateLog.md"
+                        LogUrl = $"{repositoryUrl}/raw/refs/heads/{overrideBranch}/UpdateLog.md"
                     }
                 };
             }
 
             channel = GetEffectiveUpdateChannel(channel);
-            if (GetUpdateBranch() == "net6")
-                return BuildCommunityUpdateLineGroups("net6");
-
-            return ChannelLineGroups[channel].Select(g => new UpdateLineGroup
-            {
-                GroupName = g.GroupName,
-                VersionUrl = ApplyUpdateBranch(g.VersionUrl),
-                DownloadUrlFormat = ApplyUpdateBranch(g.DownloadUrlFormat),
-                LogUrl = ApplyUpdateBranch(g.LogUrl),
-                IsDirectDownloadUrl = g.IsDirectDownloadUrl
-            }).ToList();
+            string updateBranch = GetUpdateBranch() == "net6"
+                ? "net6"
+                : channel == UpdateChannel.Beta
+                    ? "beta"
+                    : channel == UpdateChannel.Preview
+                        ? "preview"
+                        : "stable";
+            return BuildCommunityUpdateLineGroups(updateBranch);
         }
 
         private static List<UpdateLineGroup> BuildCommunityUpdateLineGroups(string branch)
@@ -1613,7 +1600,7 @@ namespace Ink_Canvas.Helpers
                             : $"AutoUpdate | 通过GitHub Releases API发现新版本: {apiVersion}");
 
                         // 检查是否应该根据用户优先级推送更新（版本修复功能不受限制）
-                        if (!isVersionFix && !repairCurrentVersion)
+                        if (!isVersionFix && !repairCurrentVersion && !runtimeRepairRequired)
                         {
                             DateTime releaseTime = apiReleaseTime ?? DateTime.Now;
 
@@ -1634,7 +1621,7 @@ namespace Ink_Canvas.Helpers
                         }
                         else
                         {
-                            LogHelper.WriteLogToFile(repairCurrentVersion
+                            LogHelper.WriteLogToFile(runtimeRepairRequired
                                 ? "AutoUpdate | 运行时修复模式，跳过分级策略检查"
                                 : "AutoUpdate | 版本修复模式，跳过分级策略检查");
                         }
@@ -1683,7 +1670,7 @@ namespace Ink_Canvas.Helpers
                                 : $"AutoUpdate | 发现新版本或强制获取: {remoteVersion}");
 
                             // 检查是否应该根据用户优先级推送更新（版本修复功能不受限制）
-                            if (!isVersionFix && !repairCurrentVersion)
+                            if (!isVersionFix && !repairCurrentVersion && !runtimeRepairRequired)
                             {
                                 // 尝试获取当前版本的发布时间
                                 DateTime? currentVersionReleaseTime = await GetVersionReleaseTime(localVersion, channel);
@@ -1698,7 +1685,7 @@ namespace Ink_Canvas.Helpers
                             }
                             else
                             {
-                                LogHelper.WriteLogToFile(repairCurrentVersion
+                                LogHelper.WriteLogToFile(runtimeRepairRequired
                                     ? "AutoUpdate | 运行时修复模式，跳过分级策略检查"
                                     : "AutoUpdate | 版本修复模式，跳过分级策略检查");
                             }
@@ -2903,6 +2890,22 @@ namespace Ink_Canvas.Helpers
                 {
                     // 使用递归复制方法，支持重试机制
                     bool copySuccess = await CopyDirectoryWithRetryAsync(extractPath, targetPath);
+                    if (copySuccess && !VerifyInstalledBridgePayload(extractPath, targetPath))
+                    {
+                        LogHelper.WriteLogToFile(
+                            "AutoUpdate | 安装后文件校验失败，重新覆盖核心文件",
+                            LogHelper.LogType.Warning);
+                        copySuccess = await CopyDirectoryWithRetryAsync(extractPath, targetPath);
+                    }
+
+                    if (copySuccess && !VerifyInstalledBridgePayload(extractPath, targetPath))
+                    {
+                        LogHelper.WriteLogToFile(
+                            "AutoUpdate | 安装后核心文件仍不一致，取消启动新版本以避免混合运行时",
+                            LogHelper.LogType.Error);
+                        copySuccess = false;
+                    }
+
                     if (copySuccess)
                     {
                         LogHelper.WriteLogToFile("AutoUpdate | 文件复制完成");
@@ -3164,6 +3167,57 @@ namespace Ink_Canvas.Helpers
             }
 
             return allFilesCopied;
+        }
+
+        private static bool VerifyInstalledBridgePayload(string sourceDir, string destinationDir)
+        {
+            foreach (string fileName in UpdateFilesToOverwrite)
+            {
+                string sourcePath = Path.Combine(sourceDir, fileName);
+                if (!File.Exists(sourcePath)) continue;
+
+                string destinationPath = Path.Combine(destinationDir, fileName);
+                if (!File.Exists(destinationPath))
+                {
+                    LogHelper.WriteLogToFile(
+                        $"AutoUpdate | 安装校验缺少文件: {fileName}",
+                        LogHelper.LogType.Error);
+                    return false;
+                }
+
+                try
+                {
+                    var sourceInfo = new FileInfo(sourcePath);
+                    var destinationInfo = new FileInfo(destinationPath);
+                    if (sourceInfo.Length != destinationInfo.Length ||
+                        !string.Equals(
+                            ComputeFileSha256(sourcePath),
+                            ComputeFileSha256(destinationPath),
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        LogHelper.WriteLogToFile(
+                            $"AutoUpdate | 安装校验不一致: {fileName}",
+                            LogHelper.LogType.Error);
+                        return false;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    LogHelper.WriteLogToFile(
+                        $"AutoUpdate | 安装校验读取 {fileName} 失败: {ex.Message}",
+                        LogHelper.LogType.Error);
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static string ComputeFileSha256(string path)
+        {
+            using var sha256 = SHA256.Create();
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            return Convert.ToHexString(sha256.ComputeHash(stream));
         }
 
         // 异步复制目录的辅助方法（原版本，保留兼容性）
