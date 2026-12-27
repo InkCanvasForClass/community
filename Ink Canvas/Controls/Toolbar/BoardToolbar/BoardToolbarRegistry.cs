@@ -27,7 +27,8 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
             var itemType = typeof(IBoardToolbarItem);
             _items = Assembly.GetExecutingAssembly()
                 .GetTypes()
-                .Where(t => !t.IsAbstract && !t.IsInterface && itemType.IsAssignableFrom(t))
+                .Where(t => !t.IsAbstract && !t.IsInterface && itemType.IsAssignableFrom(t)
+                            && t.GetConstructor(Type.EmptyTypes) != null)
                 .Select(t =>
                 {
                     try { return (IBoardToolbarItem)Activator.CreateInstance(t); }
