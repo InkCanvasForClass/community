@@ -22,7 +22,7 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
     public static class BoardToolbarRegistry
     {
         private static List<IBoardToolbarItem> _items;
-        private static readonly List<PluginToolbarItemInfo> _pluginItems = new List<PluginToolbarItemInfo>();
+        internal static readonly PluginToolbarRegistrations Plugins = new();
         private static readonly string ConfigSubDir = Path.Combine("Configs", "BoardToolbarConfigs");
         private static readonly string VideoBoothConfigSubDir = Path.Combine("Configs", "VideoBoothToolbarConfigs");
 
@@ -150,19 +150,6 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                 .Where(i => i != null)
                 .ToList());
 
-            // 追加插件注册的白板工具栏组件。
-            foreach (var pluginItem in _pluginItems)
-            {
-                if (_items.Any(item => string.Equals(item.Id, pluginItem.Id, StringComparison.OrdinalIgnoreCase)))
-                {
-                    LogHelper.WriteLogToFile(
-                        $"BoardToolbarRegistry: 插件白板工具栏项 ID 冲突 [{pluginItem.Id}]",
-                        LogHelper.LogType.Warning);
-                    continue;
-                }
-                _items.Add(new PluginBoardToolbarItemWrapper(pluginItem));
-            }
-
             return _items;
         }
 
@@ -238,24 +225,51 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
             PluginToolbarItemInfo itemInfo,
             bool autoAddToActiveConfig = true)
         {
-            if (itemInfo == null || string.IsNullOrWhiteSpace(itemInfo.Id)) return false;
-            if (_pluginItems.Any(item =>
-                    string.Equals(item.Id, itemInfo.Id, StringComparison.OrdinalIgnoreCase))) return false;
+            var builtinIds = Discover().Where(item => item is not PluginBoardToolbarItemWrapper).Select(item => item.Id);
+            if (!Plugins.TryRegister(itemInfo, builtinIds, out bool replacesBuiltin)) return false;
 
-            _pluginItems.Add(itemInfo);
-            LogHelper.WriteLogToFile($"BoardToolbarRegistry: 插件注册白板工具栏组件 [{itemInfo.Id}] (autoAddToActiveConfig={autoAddToActiveConfig})", LogHelper.LogType.Info);
-            if (autoAddToActiveConfig) EnsurePluginItemInActiveConfig(itemInfo.Id);
-            if (_items == null) return true;
-            if (_items.Any(item => string.Equals(item.Id, itemInfo.Id, StringComparison.OrdinalIgnoreCase)))
-            {
-                LogHelper.WriteLogToFile(
-                    $"BoardToolbarRegistry: 插件白板工具栏项 ID 冲突 [{itemInfo.Id}]",
-                    LogHelper.LogType.Warning);
-                _pluginItems.Remove(itemInfo);
-                return false;
-            }
             _items.Add(new PluginBoardToolbarItemWrapper(itemInfo));
+            LogHelper.WriteLogToFile($"BoardToolbarRegistry: 插件注册白板工具栏组件 [{itemInfo.Id}] (autoAddToActiveConfig={autoAddToActiveConfig})", LogHelper.LogType.Info);
+            if (autoAddToActiveConfig && !replacesBuiltin)
+                EnsurePluginItemInActiveConfig(itemInfo.Id);
             return true;
+        }
+
+        private static BoardToolbarLayoutSettings ApplyPluginReplacements(BoardToolbarLayoutSettings layout)
+        {
+            if (layout?.Areas == null || !Plugins.HasReplacements) return layout;
+
+            return new BoardToolbarLayoutSettings
+            {
+                Areas = layout.Areas.Select(area => area == null ? null : new BoardToolbarAreaEntry
+                {
+                    Id = area.Id,
+                    Groups = area.Groups?.Select(group => group == null ? null : new BoardToolbarGroupEntry
+                    {
+                        Id = group.Id,
+                        Settings = group.Settings == null ? null : new Dictionary<string, object>(group.Settings),
+                        Components = group.Components?.Select(CloneAndReplaceEntry).ToList()
+                    }).ToList()
+                }).ToList()
+            };
+        }
+
+        private static BoardToolbarComponentEntry CloneAndReplaceEntry(BoardToolbarComponentEntry entry)
+        {
+            if (entry == null) return null;
+
+            return new BoardToolbarComponentEntry
+            {
+                Id = ResolveReplacementId(entry.Id),
+                Position = entry.Position,
+                HidingRuleset = entry.HidingRuleset?.Clone(),
+                Settings = entry.Settings == null ? null : new Dictionary<string, object>(entry.Settings)
+            };
+        }
+
+        private static string ResolveReplacementId(string itemId)
+        {
+            return Plugins.FindReplacement(itemId)?.Id ?? itemId;
         }
 
         private static void EnsurePluginItemInActiveConfig(string itemId)
@@ -305,9 +319,7 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
         {
             if (string.IsNullOrEmpty(itemId)) return false;
 
-            var removed = _pluginItems.RemoveAll(
-                item => string.Equals(item.Id, itemId, StringComparison.OrdinalIgnoreCase)) > 0;
-
+            var removed = Plugins.Unregister(itemId);
             _items?.RemoveAll(item => item is PluginBoardToolbarItemWrapper
                                       && string.Equals(item.Id, itemId, StringComparison.OrdinalIgnoreCase));
 
@@ -321,7 +333,29 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
         /// 当前注册到白板工具栏的插件组件列表的只读快照。
         /// PluginManager 卸载前会读取此列表以便从 *.json 配置文件里一并清除残留条目。
         /// </summary>
-        public static IReadOnlyList<PluginToolbarItemInfo> GetPluginItems() => _pluginItems.AsReadOnly();
+        public static IReadOnlyList<PluginToolbarItemInfo> GetPluginItems() => Plugins.Items;
+
+        internal static FrameworkElement CreatePluginReplacementView(string builtinItemId)
+        {
+            var pluginItem = Plugins.FindReplacement(builtinItemId);
+            if (pluginItem == null) return null;
+
+            try
+            {
+                return pluginItem.ReplacementViewFactory?.Invoke(PluginToolbarReplacementSurface.ToolsMenu)
+                    ?? new PluginBoardToolbarItemWrapper(pluginItem).BuildView(null);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile(
+                    $"BoardToolbarRegistry: 构建替换组件 [{pluginItem.Id}] 失败: {ex.Message}",
+                    LogHelper.LogType.Error);
+                return null;
+            }
+        }
+
+        internal static string GetPluginReplacementItemId(string builtinItemId)
+            => Plugins.FindReplacement(builtinItemId)?.Id;
 
         /// <summary>
         /// 从所有白板工具栏配置文件里移除指定 Id 的组件条目。Area → Group → Components
@@ -537,7 +571,7 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
                 view.Visibility = Visibility.Collapsed;
 
             // 插件自定义设置：通过 PluginToolbarItemInfo.ApplySettings 回调应用。
-            var pluginItem = _pluginItems.FirstOrDefault(p => p.Id == entry.Id);
+            var pluginItem = Plugins.Items.FirstOrDefault(p => p.Id == entry.Id);
             if (pluginItem != null)
             {
                 pluginItem.ApplySettings?.Invoke(view, entry.Settings);
@@ -1158,6 +1192,7 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
         {
             if (layout == null)
                 layout = BoardToolbarLayoutSettings.CreateDefault();
+            layout = ApplyPluginReplacements(layout);
 
             RenderInBoothMode = boothMode;
 
@@ -1263,11 +1298,8 @@ namespace Ink_Canvas.Controls.Toolbar.BoardToolbar
 
                 ToolbarPopupPlacementHelper.Configure(popup);
 
-                // 注册到 PopupManagerHelper，宿主点击画布/切换面板时统一收起。
-                btn.Loaded += (s, e) =>
-                {
-                    ResolveHostMainWindow(btn)?.GetPopupManager()?.RegisterPopup(popup);
-                };
+                BoardToolbarRegistry.Plugins.BindPopup(_info, btn, popup, ResolveHostMainWindow,
+                    host == null ? window => window.BoardBorderToolsPopup : null);
 
                 void SetPopupOpen(bool isOpen)
                 {

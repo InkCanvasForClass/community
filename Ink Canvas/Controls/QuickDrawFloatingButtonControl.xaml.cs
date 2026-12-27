@@ -5,6 +5,8 @@ using System.Windows.Input;
 using System.Windows.Media.Effects;
 using System.Windows.Threading;
 using Ink_Canvas.Windows;
+using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
+using Ink_Canvas.Plugins;
 using HorizontalAlignment = System.Windows.HorizontalAlignment;
 using MouseEventArgs = System.Windows.Input.MouseEventArgs;
 using VerticalAlignment = System.Windows.VerticalAlignment;
@@ -19,6 +21,7 @@ namespace Ink_Canvas.Controls
         private bool _isDragging = false;
         private Point _dragStartPoint;
         private Point _controlStartPoint;
+        private bool _replacementPressed;
 
         public QuickDrawFloatingButtonControl()
         {
@@ -29,6 +32,57 @@ namespace Ink_Canvas.Controls
         {
             if (RootBorder.Effect is DropShadowEffect effect)
                 host?.RegisterBorderShadow(RootBorder, effect);
+        }
+
+        internal void RefreshReplacement()
+        {
+            var replacement = ToolbarRegistry.CreatePluginReplacementView(
+                "builtin.quickDrawFloatingButton", PluginToolbarReplacementSurface.FloatingQuickDrawButton);
+            ReplacementHost.Content = replacement;
+            ReplacementHost.Visibility = replacement == null ? Visibility.Collapsed : Visibility.Visible;
+            RootBorder.Visibility = replacement == null ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void ReplacementHost_MouseDown(object sender, MouseButtonEventArgs e)
+        {
+            _replacementPressed = true;
+            RecordDragStart(e);
+        }
+
+        private void ReplacementHost_MouseMove(object sender, MouseEventArgs e)
+        {
+            if (!_replacementPressed || e.LeftButton != MouseButtonState.Pressed)
+                return;
+
+            if (!_isDragging)
+            {
+                var offset = PointToScreen(e.GetPosition(this)) - _dragStartPoint;
+                if (Math.Abs(offset.X) <= SystemParameters.MinimumHorizontalDragDistance &&
+                    Math.Abs(offset.Y) <= SystemParameters.MinimumVerticalDragDistance)
+                    return;
+
+                if (!ReplacementHost.CaptureMouse())
+                    return;
+            }
+
+            DragArea_MouseMove(sender, e);
+            e.Handled = true;
+        }
+
+        private void ReplacementHost_MouseUp(object sender, MouseButtonEventArgs e)
+        {
+            _replacementPressed = false;
+            if (_isDragging)
+                DragArea_MouseLeftButtonUp(sender, e);
+        }
+
+        private void ReplacementHost_LostMouseCapture(object sender, MouseEventArgs e)
+        {
+            if (!ReplacementHost.IsMouseCaptured)
+            {
+                _replacementPressed = false;
+                _isDragging = false;
+            }
         }
 
         /// <summary>
@@ -60,6 +114,13 @@ namespace Ink_Canvas.Controls
         /// </summary>
         private void DragArea_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
+            RecordDragStart(e);
+            ((UIElement)sender).CaptureMouse();
+            e.Handled = true;
+        }
+
+        private void RecordDragStart(MouseButtonEventArgs e)
+        {
             _isDragging = false;
 
             // 记录鼠标在屏幕上的初始位置
@@ -81,8 +142,6 @@ namespace Ink_Canvas.Controls
                     double.IsNaN(currentMargin.Top) ? 0 : currentMargin.Top);
             }
 
-            ((UIElement)sender).CaptureMouse();
-            e.Handled = true;
         }
 
         /// <summary>

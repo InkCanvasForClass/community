@@ -84,12 +84,14 @@ namespace Ink_Canvas
             {
                 _leftSidePanelChromeWindow = new SidePanelChromeWindow(this, isRightSide: false);
                 WindowTopmostManager.ExcludeWindow(_leftSidePanelChromeWindow);
+                _leftSidePanelChromeWindow.RefreshQuickDrawReplacement();
             }
 
             if (_rightSidePanelChromeWindow == null)
             {
                 _rightSidePanelChromeWindow = new SidePanelChromeWindow(this, isRightSide: true);
                 WindowTopmostManager.ExcludeWindow(_rightSidePanelChromeWindow);
+                _rightSidePanelChromeWindow.RefreshQuickDrawReplacement();
             }
 
             if (!_chromeWindowHooksAttached)

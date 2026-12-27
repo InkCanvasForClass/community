@@ -6,6 +6,8 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using Ink_Canvas.Controls;
+using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
+using Ink_Canvas.Plugins;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.UI.WindowsAndMessaging;
@@ -78,6 +80,28 @@ namespace Ink_Canvas.Windows
         internal Border QuickPanelBorderControl => QuickPanelBorder;
         internal DropShadowEffect QuickPanelShadowEffect => QuickPanelShadow;
         internal QuickPanelButton ExitPptButton => BtnExitPPTFromSidebar;
+
+        internal void RefreshQuickDrawReplacement()
+        {
+            var single = SetReplacement("builtin.singleDraw", SingleReplacementHost, SingleDrawButton, null);
+            SetReplacement("builtin.randomDraw", RandomReplacementHost, RandomDrawButton, single);
+        }
+
+        private string SetReplacement(string builtinId, System.Windows.Controls.ContentControl host,
+            QuickPanelButton builtin, string renderedId)
+        {
+            var id = ToolbarRegistry.GetPluginReplacementItemId(builtinId);
+            var duplicate = id != null && string.Equals(id, renderedId, StringComparison.OrdinalIgnoreCase);
+            var view = duplicate ? null : ToolbarRegistry.CreatePluginReplacementView(
+                builtinId, PluginToolbarReplacementSurface.CollapsedQuickPanel);
+            if (view is QuickPanelButton quickDraw)
+                quickDraw.ButtonMouseUp += _owner.HideQuickPanel_MouseUp;
+
+            host.Content = view;
+            host.Visibility = view == null ? Visibility.Collapsed : Visibility.Visible;
+            builtin.Visibility = view == null && !duplicate ? Visibility.Visible : Visibility.Collapsed;
+            return view == null ? null : id;
+        }
 
         private void OnSourceInitialized(object sender, EventArgs e)
         {

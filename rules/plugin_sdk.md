@@ -85,6 +85,7 @@ var sdk = host.GetService<ISettingsService>(); // 取宿主提供的服务（见
 host.RegisterToolbarItem(new PluginToolbarItemInfo
 {
     Id = "btn1",
+    Surface = PluginToolbarSurface.Floating,
     DisplayName = "按钮",
     IconGeometry = "M0,0 L24,0 ...",
     ViewFactory = () => new MyView(),
@@ -93,6 +94,41 @@ host.RegisterToolbarItem(new PluginToolbarItemInfo
 });
 host.RegisterBoardToolbarItem(...);   // 白板工具栏，行为同浮动工具栏
 ```
+
+### 替换内置工具栏项
+
+插件可以在内置组件原来的位置显示自己的按钮。`ReplacesBuiltinItemIds` 只接受当前工具栏的内置项。浮动工具栏还支持独立快抽悬浮按钮 `builtin.quickDrawFloatingButton`。浮动栏的组合容器 `builtin.group` 需要保留，组内的按钮可以单独替换。
+
+宿主在注册时一次检查全部目标，ID 不区分大小写。如果目标不存在、属于另一个面板、是插件项或已被占用，宿主会拒绝整项注册并记录原因。注册后修改原列表不会改变替换关系。要更换目标，请在下次加载插件时用新的列表注册。
+
+浮动工具栏的抽签组件 ID 是 `builtin.randomDraw` 和 `builtin.singleDraw`，白板工具栏对应 `board.randomDraw` 和 `board.singleDraw`。
+
+```csharp
+host.RegisterToolbarItem(new PluginToolbarItemInfo
+{
+    Id = "com.example.draw.random",
+    Surface = PluginToolbarSurface.Floating,
+    DisplayName = "随机抽取",
+    ViewFactory = () => new RandomDrawButton(),
+    ReplacesBuiltinItemIds = { "builtin.randomDraw" }
+});
+
+host.RegisterToolbarItem(new PluginToolbarItemInfo
+{
+    Id = "com.example.draw.board-random",
+    Surface = PluginToolbarSurface.Whiteboard,
+    DisplayName = "随机抽取",
+    ViewFactory = () => new BoardRandomDrawButton(),
+    ReplacesBuiltinItemIds = { "board.randomDraw" }
+});
+```
+
+替换项必须提供 `ViewFactory`。插件视图沿用原来的布局位置和显隐规则。替换不会改写工具栏配置文件，也不会把插件 ID 额外追加到配置。插件卸载、停用或初始化回滚后，内置组件按原布局重新显示。
+
+两个“更多功能”菜单的所有内置入口都支持替换。菜单和工具栏各自按自己的布局显示按钮。例如，计时器只放在菜单里时，替换 `builtin.timer` 仍会作用于浮动栏菜单。几何图形在浮动栏和白板上分别用 `builtin.shapeDraw` 和 `board.shape`。可用 `ReplacementViewFactory` 为不同入口创建专用控件。未提供时菜单沿用 `ViewFactory`，收纳面板与独立悬浮按钮保留原生控件。
+
+`ToolsMenu` 对应“更多功能”菜单，`CollapsedQuickPanel` 对应侧边栏收纳面板，`FloatingQuickDrawButton` 对应 ICC-CE 界面中的独立快抽按钮。宿主管理独立快抽按钮的显示开关和拖动。
+一个插件项声明多个内置 ID 时，工具栏布局仍沿用各内置项的位置；同一个“更多功能”菜单中若多个内置项都映射到同一插件项，只显示一份插件视图。随机抽取和单人抽取需要不同操作时，分别注册两个插件项。
 
 `PluginToolbarSettingInfo` 支持三类型（`ComboBox` / `Slider` / `Toggle`）：
 
@@ -338,5 +374,5 @@ formats.RegisterFormat("文档", new[] { "docx", "pdf" }, path => OpenDocument(p
 4. 新增服务接口 = 对外契约变更，走 NuGet 发版，同步更新插件市场
 5. UI 文案做 i18n（默认/en-US/zh-ME），插件内同理
 6. 修改 `InkCanvas.PluginSdk` 后构建校验：主解决方案 Debug x64 + PowerPointAddIn 双构建
-7. 当前 net10 分支新增画布工具状态与元素选中 API 后，`HostApiRequirement.CurrentApiVersion` 为 `1.15.0`；仅使用 `IOpenFileFormatService` 的插件至少声明 `ApiVersion: 1.14.0`，使用 `ICanvasInkService.CurrentTool` 或 `ICanvasElementService.TrySelectElement` 的插件应声明 `ApiVersion: 1.15.0`。
+7. `1.14.0` 提供打开格式服务，`1.15.0` 增加画布工具状态与元素选中 API，`1.16.0` 增加内置工具栏替换和专用视图工厂。使用替换功能的插件 manifest 应声明 `ApiVersion: 1.16.0`。
 8. 屏幕截图/UIA 数据属于敏感上下文：插件默认只在用户主动触发时读取，发送到模型前应在 UI 中明确提示并提供关闭选项。

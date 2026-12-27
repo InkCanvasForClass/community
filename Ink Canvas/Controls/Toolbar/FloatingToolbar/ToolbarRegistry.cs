@@ -270,7 +270,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
         internal static double GetEnteringVisualExtent(bool vertical) => 0.0;
 
         private static List<IToolbarItem> _items;
-        private static readonly List<PluginToolbarItemInfo> _pluginItems = new List<PluginToolbarItemInfo>();
+        internal static readonly PluginToolbarRegistrations Plugins = new();
         internal const string InjectedTag = "ToolbarRegistryInjected";
         internal const string ContentBorderTag = "ToolbarContentBorder";
         internal const string SelectionCanvasTag = "ToolbarSelectionCanvas";
@@ -474,12 +474,6 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
                 .Where(i => i != null)
                 .ToList());
 
-            // 添加插件注册的工具栏项
-            foreach (var pluginItem in _pluginItems)
-            {
-                _items.Add(new PluginToolbarItemWrapper(pluginItem));
-            }
-
             return _items;
         }
 
@@ -541,22 +535,48 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
 
         public static bool RegisterPluginItem(PluginToolbarItemInfo itemInfo, bool autoAddToActiveConfig = true)
         {
-            if (itemInfo == null || string.IsNullOrEmpty(itemInfo.Id)) return false;
-            if (_pluginItems.Any(item => string.Equals(item.Id, itemInfo.Id, StringComparison.OrdinalIgnoreCase))) return false;
+            var builtinIds = Discover().Where(item => item is not PluginToolbarItemWrapper).Select(item => item.Id)
+                .Append("builtin.quickDrawFloatingButton");
+            if (!Plugins.TryRegister(itemInfo, builtinIds, out bool replacesBuiltin)) return false;
 
-            _pluginItems.Add(itemInfo);
+            _items.Add(new PluginToolbarItemWrapper(itemInfo));
             LogHelper.WriteLogToFile($"ToolbarRegistry: 插件注册工具栏项 [{itemInfo.Id}] (autoAddToActiveConfig={autoAddToActiveConfig})", LogHelper.LogType.Info);
-
-            if (autoAddToActiveConfig)
-            {
+            if (autoAddToActiveConfig && !replacesBuiltin)
                 EnsurePluginItemInActiveConfig(itemInfo.Id);
-            }
-
-            if (_items != null)
-            {
-                _items.Add(new PluginToolbarItemWrapper(itemInfo));
-            }
             return true;
+        }
+
+        private static ToolbarLayoutSettings ApplyPluginReplacements(ToolbarLayoutSettings layout)
+        {
+            if (layout?.Components == null || !Plugins.HasReplacements) return layout;
+
+            var result = new ToolbarLayoutSettings
+            {
+                Components = layout.Components.Select(CloneAndReplaceEntry).ToList()
+            };
+            return result;
+        }
+
+        private static ToolbarComponentEntry CloneAndReplaceEntry(ToolbarComponentEntry entry)
+        {
+            if (entry == null) return null;
+
+            return new ToolbarComponentEntry
+            {
+                Id = ResolveReplacementId(entry.Id),
+                InstanceId = entry.InstanceId,
+                HidingRule = entry.HidingRule,
+                ShowSeparateBorder = entry.ShowSeparateBorder,
+                PreventHideOnDragClick = entry.PreventHideOnDragClick,
+                Settings = entry.Settings == null ? null : new Dictionary<string, object>(entry.Settings),
+                Children = entry.Children?.Select(CloneAndReplaceEntry).ToList(),
+                HidingRuleset = entry.HidingRuleset?.Clone()
+            };
+        }
+
+        private static string ResolveReplacementId(string itemId)
+        {
+            return Plugins.FindReplacement(itemId)?.Id ?? itemId;
         }
 
         private static void EnsurePluginItemInActiveConfig(string itemId)
@@ -594,7 +614,35 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             return false;
         }
 
-        public static IReadOnlyList<PluginToolbarItemInfo> GetPluginItems() => _pluginItems.AsReadOnly();
+        public static IReadOnlyList<PluginToolbarItemInfo> GetPluginItems() => Plugins.Items;
+
+        internal static FrameworkElement CreatePluginReplacementView(string builtinItemId, PluginToolbarReplacementSurface surface)
+        {
+            var pluginItem = Plugins.FindReplacement(builtinItemId);
+            if (pluginItem == null) return null;
+
+            try
+            {
+                var adaptedView = pluginItem.ReplacementViewFactory?.Invoke(surface);
+                if (adaptedView != null || surface != PluginToolbarReplacementSurface.ToolsMenu)
+                    return adaptedView;
+
+                var view = new PluginToolbarItemWrapper(pluginItem).BuildView(null);
+                if (view != null)
+                    pluginItem.ApplyOrientation?.Invoke(view, Orientation.Horizontal);
+                return view;
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile(
+                    $"ToolbarRegistry: 构建替换组件 [{pluginItem.Id}] 失败: {ex.Message}",
+                    LogHelper.LogType.Error);
+                return null;
+            }
+        }
+
+        internal static string GetPluginReplacementItemId(string builtinItemId)
+            => Plugins.FindReplacement(builtinItemId)?.Id;
 
         /// <summary>
         /// 注销插件注册的工具栏组件，断开对插件程序集中委托（ViewFactory 等）的引用。
@@ -606,8 +654,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
         {
             if (string.IsNullOrEmpty(itemId)) return false;
 
-            var removed = _pluginItems.RemoveAll(
-                item => string.Equals(item.Id, itemId, StringComparison.OrdinalIgnoreCase)) > 0;
+            var removed = Plugins.Unregister(itemId);
 
             // _items 里存的是包着 PluginToolbarItemInfo 的 wrapper，同样持有插件委托，必须一并移除。
             if (_items != null)
@@ -1432,6 +1479,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             {
                 layout = CreateDefaultLayout();
             }
+            layout = ApplyPluginReplacements(layout);
 
             var discovered = Discover();
             var itemMap = discovered.ToDictionary(i => i.Id, i => i);
@@ -1814,7 +1862,7 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
             }
 
             // 插件自定义设置：通过 PluginToolbarItemInfo.ApplySettings 回调应用
-            var pluginItem = _pluginItems.FirstOrDefault(p => p.Id == entry.Id);
+            var pluginItem = Plugins.Items.FirstOrDefault(p => p.Id == entry.Id);
             if (pluginItem != null)
             {
                 pluginItem.ApplySettings?.Invoke(view, entry.Settings);
@@ -1935,11 +1983,8 @@ namespace Ink_Canvas.Controls.Toolbar.FloatingToolbar
 
                 ToolbarPopupPlacementHelper.Configure(popup);
 
-                // 注册 Popup 到 PopupManagerHelper
-                btn.Loaded += (s, e) =>
-                {
-                    ToolbarRegistry.FindOwningMainWindow(btn)?.GetPopupManager()?.RegisterPopup(popup);
-                };
+                ToolbarRegistry.Plugins.BindPopup(_info, btn, popup, ToolbarRegistry.FindOwningMainWindow,
+                    host == null ? window => window.BorderTools : null);
 
                 btn.ButtonMouseUp += (s, e) =>
                 {

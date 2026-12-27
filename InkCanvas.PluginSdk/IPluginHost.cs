@@ -136,6 +136,14 @@ namespace Ink_Canvas.Plugins
         Whiteboard = 1
     }
 
+    /// <summary>复用内置组件替换时，可为各快捷入口提供适配后的视图。</summary>
+    public enum PluginToolbarReplacementSurface
+    {
+        ToolsMenu,
+        CollapsedQuickPanel,
+        FloatingQuickDrawButton
+    }
+
     public class PluginToolbarItemInfo
     {
         /// <summary>组件唯一标识（在目标工具栏内必须唯一，建议用反域名风格如 "com.example.tool"）。</summary>
@@ -143,6 +151,18 @@ namespace Ink_Canvas.Plugins
 
         /// <summary>组件注册的目标工具栏（浮动/白板）。</summary>
         public PluginToolbarSurface Surface { get; set; }
+
+        /// <summary>
+        /// 在此工具栏的布局位置替换的内置组件 ID。替换只影响运行时渲染，插件停用或卸载后原组件会按原布局恢复。
+        /// 替换组件不会自动追加插件项，插件视图会沿用被替换组件的布局位置和通用设置。
+        /// </summary>
+        public List<string> ReplacesBuiltinItemIds { get; set; } = new List<string>();
+
+        /// <summary>
+        /// 快捷入口适配工厂。更多菜单未提供适配时沿用 ViewFactory，收纳面板和独立悬浮按钮未提供适配时保留内置视图。
+        /// 独立快抽悬浮按钮的替换 ID 是 builtin.quickDrawFloatingButton。
+        /// </summary>
+        public Func<PluginToolbarReplacementSurface, FrameworkElement> ReplacementViewFactory { get; set; }
 
         /// <summary>组件在工具栏上显示的名称。</summary>
         public string DisplayName { get; set; }
