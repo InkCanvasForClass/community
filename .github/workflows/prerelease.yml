@@ -597,6 +597,7 @@ jobs:
           version='${{ needs.prepare.outputs.version }}'
           channelMarker='<!-- icc-update-channel: stable -->'
           scopeMarker="<!-- icc-release-scope: ${RELEASE_SCOPE} -->"
+          releasePageLink=$'> **新版本发布与下载：[前往新版发版页面](https://github.com/InkCanvasForClass/community-update/releases)**\n\n'
 
           # 读取git-cliff生成的changelog内容
           originalChangelog='${{ needs.prepare.outputs.changelog }}'
@@ -650,7 +651,7 @@ jobs:
           signingPolicy+="$signingPolicyLine"
 
           # 将表格附加到原始changelog
-          enhancedChangelog="${channelMarker}"$'\n'"${scopeMarker}"$'\n\n'"${originalChangelog}${packageGuide}${fileTable}${signingPolicy}"
+          enhancedChangelog="${channelMarker}"$'\n'"${scopeMarker}"$'\n\n'"${releasePageLink}${originalChangelog}${packageGuide}${fileTable}${signingPolicy}"
 
           # 输出增强版changelog内容
           {

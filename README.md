@@ -1,3 +1,5 @@
+> **新版本发布与下载：[前往新版发版页面](https://github.com/InkCanvasForClass/community-update/releases)**
+
 <div align="center">
 
 <img src="icc.png" width="128">
