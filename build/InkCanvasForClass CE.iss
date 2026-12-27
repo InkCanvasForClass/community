@@ -22,6 +22,13 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
+#if LowerCase(MyAppRuntimeArch) == "x64"
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+#elif LowerCase(MyAppRuntimeArch) == "arm64"
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+#endif
 DefaultDirName={localappdata}\{#MyAppName}
 UninstallDisplayIcon={app}\{#MyAppExeName}
 ChangesAssociations=yes
@@ -134,6 +141,8 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
   DotNetInstallerPath: String;
+  LaunchSucceeded: Boolean;
+  InstallFailed: Boolean;
 begin
   if CurStep = ssPostInstall then
   begin
@@ -145,10 +154,28 @@ begin
         WizardForm.StatusLabel.Caption := '正在安装 .NET 10 Desktop Runtime...';
         WizardForm.StatusLabel.Visible := True;
         Log('Installing .NET 10 Desktop Runtime...');
-        Exec(DotNetInstallerPath, '/install /quiet /norestart', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-        Log(Format('Installation completed with code: %d', [ResultCode]));
+        ResultCode := 0;
+        if IsAdminInstallMode then
+        begin
+          LaunchSucceeded := Exec(DotNetInstallerPath, '/install /quiet /norestart', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+          Log(Format('Installation completed via Exec (launched=%d, code=%d)', [Ord(LaunchSucceeded), ResultCode]));
+          InstallFailed := (not LaunchSucceeded) or ((ResultCode <> 0) and (ResultCode <> 3010) and (ResultCode <> 1641));
+        end
+        else
+        begin
+          { ShellExec only sets ResultCode to a Win32 error when it returns False; it does not return the child process exit code. }
+          LaunchSucceeded := ShellExec('runas', DotNetInstallerPath, '/install /quiet /norestart', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+          Log(Format('Installation completed via ShellExec (launched=%d, error=%d)', [Ord(LaunchSucceeded), ResultCode]));
+          InstallFailed := not LaunchSucceeded;
+        end;
         WizardForm.StatusLabel.Visible := False;
         DeleteFile(DotNetInstallerPath);
+        if InstallFailed then
+        begin
+          SuppressibleMsgBox(
+            Format('未能完成 .NET 10 Desktop Runtime 安装（错误码: %d）。首次启动程序时仍会自动尝试安装运行时。', [ResultCode]),
+            mbError, MB_OK, IDOK);
+        end;
       end;
     end;
   end

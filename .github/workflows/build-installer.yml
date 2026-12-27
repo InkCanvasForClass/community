@@ -106,6 +106,18 @@ jobs:
           "setup_path=$setupPath" >> $env:GITHUB_OUTPUT
           "artifact_name=installer-$artifactVersion-$architecture-$mode" >> $env:GITHUB_OUTPUT
 
+      - name: Apply exact release version
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.vars.outputs.version }}
+        run: |
+          $version = $env:VERSION.Trim().TrimStart('v', 'V')
+          $path = "version.json"
+          $config = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+          $config.version = $version
+          $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $path -Encoding UTF8
+          Write-Host "Applied exact release version $version to version.json"
+
       - name: Restore packages
         env:
           PLATFORM: ${{ steps.vars.outputs.platform }}
@@ -321,12 +333,14 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "build/languages" | Out-Null
-          Invoke-WebRequest `
-            -Uri "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/ChineseSimplified.isl" `
-            -OutFile "build/languages/ChineseSimplified.isl"
-          Invoke-WebRequest `
-            -Uri "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Unofficial/EnglishBritish.isl" `
-            -OutFile "build/languages/EnglishBritish.isl"
+          & curl.exe --fail --location --silent --show-error --retry 5 --retry-delay 2 `
+            --output "build/languages/ChineseSimplified.isl" `
+            "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/ChineseSimplified.isl"
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download ChineseSimplified.isl" }
+          & curl.exe --fail --location --silent --show-error --retry 5 --retry-delay 2 `
+            --output "build/languages/EnglishBritish.isl" `
+            "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Unofficial/EnglishBritish.isl"
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download EnglishBritish.isl" }
 
       - name: Prepare generated Inno Setup script
         shell: pwsh

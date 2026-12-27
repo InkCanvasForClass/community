@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "*"
+      - "!sdk-v*"
   workflow_dispatch:
     inputs:
       version_type:
@@ -61,15 +62,17 @@ jobs:
       - name: Get current version from Git tag
         id: get_version
         run: |
-          # 获取最新的tag
-          $latestTag = git describe --tags --abbrev=0 2>$null
+          # 仅匹配 4 段数字版本标签（允许可选 v 前缀），避免命中 sdk-v* 等非主程序标签
+          $latestTag = git tag --list --sort=-v:refname |
+            Where-Object { $_ -match '^[vV]?\d+\.\d+\.\d+\.\d+$' } |
+            Select-Object -First 1
           if ($latestTag) {
-            $version = $latestTag
-            echo "Found latest tag: $latestTag"
+            $version = $latestTag.TrimStart('v', 'V')
+            echo "Found latest version tag: $latestTag (normalized: $version)"
           } else {
-            # 如果没有tag，使用默认值
+            # 如果没有版本 tag，使用默认值
             $version = "1.0.0.0"
-            echo "No tag found, using default version: $version"
+            echo "No version tag found, using default version: $version"
           }
           echo "current_version=$version" >> $env:GITHUB_OUTPUT
           echo "Current version: $version"
@@ -81,10 +84,14 @@ jobs:
           RELEASE_VERSION_OVERRIDE: ${{ github.event.inputs.release_version }}
         run: |
           if ("${{ github.event_name }}" -eq "push") {
-            # 从 push tag 事件获取原始标签名
-            $tagName = "${{ github.ref }}".Replace("refs/tags/", "")
-            $cleanVersion = $tagName
-            
+            # 从 push tag 事件获取原始标签名，并将版本号规范化为无 v 前缀的 4 段数字格式
+            $tagName = "${{ github.ref }}".Replace("refs/tags/", "").Trim()
+            $cleanVersion = $tagName.TrimStart('v', 'V')
+            if ($cleanVersion -notmatch '^\d+\.\d+\.\d+\.\d+$') {
+              Write-Error "Invalid release tag '$tagName'. Expected format: x.y.z.w or vx.y.z.w"
+              exit 1
+            }
+
             echo "tag_name=$tagName" >> $env:GITHUB_OUTPUT
             echo "version=$cleanVersion" >> $env:GITHUB_OUTPUT
             echo "Using pushed tag: $tagName, version: $cleanVersion"
@@ -244,9 +251,10 @@ jobs:
           } else {
             $changelogContent = "Runtime-specific package update."
           }
-          echo "changelog<<EOF" >> $env:GITHUB_OUTPUT
-          echo $changelogContent >> $env:GITHUB_OUTPUT
-          echo "EOF" >> $env:GITHUB_OUTPUT
+          $delimiter = "EOF_" + [Guid]::NewGuid().ToString("N")
+          "changelog<<$delimiter" >> $env:GITHUB_OUTPUT
+          $changelogContent >> $env:GITHUB_OUTPUT
+          $delimiter >> $env:GITHUB_OUTPUT
 
   build:
     needs: prepare
@@ -521,8 +529,8 @@ jobs:
           # 更新输出目录为当前目录
           $issContent = $issContent -replace 'OutputDir=.*', 'OutputDir=.'
 
-          # 更新默认安装目录
-          $issContent = $issContent -replace 'DefaultDirName=.*', 'DefaultDirName={autopf}/{#MyAppName}'
+          # 保持与 build-installer.yml 一致的用户可写默认安装目录（{localappdata}\{#MyAppName}），
+          # 避免覆盖为 Program Files 导致普通用户启动/保存 data/自动更新无写权限。
 
           # 更新许可证文件路径为相对路径（考虑到ISS文件在build目录下，需要返回上级目录）
           $issContent = $issContent -replace 'LicenseFile=.*', 'LicenseFile=../LICENSE'
@@ -726,14 +734,18 @@ jobs:
 
       - name: Create enhanced changelog with file table
         id: enhanced_changelog
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          IS_PRERELEASE: ${{ needs.prepare.outputs.is_prerelease }}
+          ORIGINAL_CHANGELOG: ${{ needs.prepare.outputs.changelog }}
         run: |
-          version='${{ needs.prepare.outputs.version }}'
+          version="$RELEASE_VERSION"
 
-          # 读取git-cliff生成的changelog内容
-          originalChangelog='${{ needs.prepare.outputs.changelog }}'
+          # 通过环境变量读取 git-cliff 生成的 changelog，避免提交信息含单引号等字符导致脚本语法错误或命令注入
+          originalChangelog="$ORIGINAL_CHANGELOG"
 
           # 检查是否为预发布版本，如果是则添加警告提示
-          if [ '${{ needs.prepare.outputs.is_prerelease }}' = "true" ]; then
+          if [ "$IS_PRERELEASE" = "true" ]; then
             warningText=$'\n> [!CAUTION]\n'
             warningText+=$'> **注意：此版本为预览或测试版**\n'
             warningText+=$'> \n'
@@ -781,11 +793,12 @@ jobs:
           # 将表格附加到原始changelog
           enhancedChangelog="${originalChangelog}${packageGuide}${fileTable}${signingPolicy}"
 
-          # 输出增强版changelog内容
+          # 使用随机分隔符输出增强版 changelog，避免正文含 EOF 截断
+          delimiter="EOF_$(date +%s%N)_$$"
           {
-            echo "enhanced_changelog<<EOF"
-            echo "$enhancedChangelog"
-            echo "EOF"
+            echo "enhanced_changelog<<$delimiter"
+            printf '%s\n' "$enhancedChangelog"
+            echo "$delimiter"
           } >> "$GITHUB_OUTPUT"
 
           echo "Enhanced changelog created with file information table"
@@ -819,18 +832,19 @@ jobs:
         if: needs.prepare.outputs.append_to_existing != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag_name }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
-          TAG='${{ needs.prepare.outputs.tag_name }}'
           ACTUAL=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | sort)
           EXPECTED=$(cat <<EOF
-          InkCanvasForClass.CE.${TAG}-arm64-net10.Setup.exe
-          InkCanvasForClass.CE.${TAG}-arm64-net10.zip
-          InkCanvasForClass.CE.${TAG}-x64-net10.Setup.exe
-          InkCanvasForClass.CE.${TAG}-x64-net10.zip
-          InkCanvasForClass.CE.${TAG}-x86-net10.Setup.exe
-          InkCanvasForClass.CE.${TAG}-x86-net10.zip
-          InkCanvasForClass.CE.${TAG}.manifest.json
+          InkCanvasForClass.CE.${VERSION}-arm64-net10.Setup.exe
+          InkCanvasForClass.CE.${VERSION}-arm64-net10.zip
+          InkCanvasForClass.CE.${VERSION}-x64-net10.Setup.exe
+          InkCanvasForClass.CE.${VERSION}-x64-net10.zip
+          InkCanvasForClass.CE.${VERSION}-x86-net10.Setup.exe
+          InkCanvasForClass.CE.${VERSION}-x86-net10.zip
+          InkCanvasForClass.CE.${VERSION}.manifest.json
           EOF
           )
           EXPECTED=$(printf '%s\n' "$EXPECTED" | sort)
@@ -844,23 +858,24 @@ jobs:
         if: needs.prepare.outputs.append_to_existing == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag_name }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
-          TAG='${{ needs.prepare.outputs.tag_name }}'
           ASSETS=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
           for required in \
-            "InkCanvasForClass.CE.${TAG}-x64.zip" \
-            "InkCanvasForClass.CE.${TAG}-x64.Setup.exe" \
-            "InkCanvasForClass.CE.${TAG}-x86.zip" \
-            "InkCanvasForClass.CE.${TAG}-x86.Setup.exe" \
-            "InkCanvasForClass.CE.${TAG}-arm64.zip" \
-            "InkCanvasForClass.CE.${TAG}-arm64.Setup.exe" \
-            "InkCanvasForClass.CE.${TAG}-x64-selfcontained.zip" \
-            "InkCanvasForClass.CE.${TAG}-x64-selfcontained.Setup.exe" \
-            "InkCanvasForClass.CE.${TAG}-x86-selfcontained.zip" \
-            "InkCanvasForClass.CE.${TAG}-x86-selfcontained.Setup.exe" \
-            "InkCanvasForClass.CE.${TAG}-arm64-selfcontained.zip" \
-            "InkCanvasForClass.CE.${TAG}-arm64-selfcontained.Setup.exe"; do
+            "InkCanvasForClass.CE.${VERSION}-x64.zip" \
+            "InkCanvasForClass.CE.${VERSION}-x64.Setup.exe" \
+            "InkCanvasForClass.CE.${VERSION}.zip" \
+            "InkCanvasForClass.CE.${VERSION}.Setup.exe" \
+            "InkCanvasForClass.CE.${VERSION}-arm64.zip" \
+            "InkCanvasForClass.CE.${VERSION}-arm64.Setup.exe" \
+            "InkCanvasForClass.CE.${VERSION}-x64-selfcontained.zip" \
+            "InkCanvasForClass.CE.${VERSION}-x64-selfcontained.Setup.exe" \
+            "InkCanvasForClass.CE.${VERSION}-x86-selfcontained.zip" \
+            "InkCanvasForClass.CE.${VERSION}-x86-selfcontained.Setup.exe" \
+            "InkCanvasForClass.CE.${VERSION}-arm64-selfcontained.zip" \
+            "InkCanvasForClass.CE.${VERSION}-arm64-selfcontained.Setup.exe"; do
             if ! grep -Fxq "$required" <<< "$ASSETS"; then
               echo "::error::Existing release $TAG is missing .NET 6 asset: $required. Publish the .NET 6 artifacts first."
               exit 1
@@ -871,9 +886,9 @@ jobs:
         if: needs.prepare.outputs.append_to_existing == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag_name }}
         run: |
           set -euo pipefail
-          TAG='${{ needs.prepare.outputs.tag_name }}'
           mapfile -t STALE < <(
             gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' |
               grep -E '^(InkCanvasForClass\.CE\..+\.manifest\.json(\.sigstore\.json)?|InkCanvasForClass\.CE\..*-net10\.(zip|Setup\.exe)|InkCanvasForClass\.CE\..*-net10.*\.sigstore\.json)$' ||
@@ -888,12 +903,13 @@ jobs:
         if: needs.prepare.outputs.append_to_existing == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag_name }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          TAG='${{ needs.prepare.outputs.tag_name }}'
           gh release upload "$TAG" \
-            InkCanvasForClass.CE."${TAG}"*-net10.zip \
-            InkCanvasForClass.CE."${TAG}".manifest.json \
-            InkCanvasForClass.CE."${TAG}"*-net10.Setup.exe \
+            InkCanvasForClass.CE."${VERSION}"*-net10.zip \
+            InkCanvasForClass.CE."${VERSION}".manifest.json \
+            InkCanvasForClass.CE."${VERSION}"*-net10.Setup.exe \
             --repo "$GITHUB_REPOSITORY" \
             --clobber
 
@@ -940,30 +956,31 @@ jobs:
         if: needs.prepare.outputs.append_to_existing == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag_name }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
-          TAG='${{ needs.prepare.outputs.tag_name }}'
           ASSETS=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
           required_assets=(
-            "InkCanvasForClass.CE.${TAG}-x64.zip"
-            "InkCanvasForClass.CE.${TAG}-x64.Setup.exe"
-            "InkCanvasForClass.CE.${TAG}.zip"
-            "InkCanvasForClass.CE.${TAG}.Setup.exe"
-            "InkCanvasForClass.CE.${TAG}-arm64.zip"
-            "InkCanvasForClass.CE.${TAG}-arm64.Setup.exe"
-            "InkCanvasForClass.CE.${TAG}-x64-selfcontained.zip"
-            "InkCanvasForClass.CE.${TAG}-x64-selfcontained.Setup.exe"
-            "InkCanvasForClass.CE.${TAG}-x86-selfcontained.zip"
-            "InkCanvasForClass.CE.${TAG}-x86-selfcontained.Setup.exe"
-            "InkCanvasForClass.CE.${TAG}-arm64-selfcontained.zip"
-            "InkCanvasForClass.CE.${TAG}-arm64-selfcontained.Setup.exe"
-            "InkCanvasForClass.CE.${TAG}-x64-net10.zip"
-            "InkCanvasForClass.CE.${TAG}-x64-net10.Setup.exe"
-            "InkCanvasForClass.CE.${TAG}-x86-net10.zip"
-            "InkCanvasForClass.CE.${TAG}-x86-net10.Setup.exe"
-            "InkCanvasForClass.CE.${TAG}-arm64-net10.zip"
-            "InkCanvasForClass.CE.${TAG}-arm64-net10.Setup.exe"
-            "InkCanvasForClass.CE.${TAG}.manifest.json"
+            "InkCanvasForClass.CE.${VERSION}-x64.zip"
+            "InkCanvasForClass.CE.${VERSION}-x64.Setup.exe"
+            "InkCanvasForClass.CE.${VERSION}.zip"
+            "InkCanvasForClass.CE.${VERSION}.Setup.exe"
+            "InkCanvasForClass.CE.${VERSION}-arm64.zip"
+            "InkCanvasForClass.CE.${VERSION}-arm64.Setup.exe"
+            "InkCanvasForClass.CE.${VERSION}-x64-selfcontained.zip"
+            "InkCanvasForClass.CE.${VERSION}-x64-selfcontained.Setup.exe"
+            "InkCanvasForClass.CE.${VERSION}-x86-selfcontained.zip"
+            "InkCanvasForClass.CE.${VERSION}-x86-selfcontained.Setup.exe"
+            "InkCanvasForClass.CE.${VERSION}-arm64-selfcontained.zip"
+            "InkCanvasForClass.CE.${VERSION}-arm64-selfcontained.Setup.exe"
+            "InkCanvasForClass.CE.${VERSION}-x64-net10.zip"
+            "InkCanvasForClass.CE.${VERSION}-x64-net10.Setup.exe"
+            "InkCanvasForClass.CE.${VERSION}-x86-net10.zip"
+            "InkCanvasForClass.CE.${VERSION}-x86-net10.Setup.exe"
+            "InkCanvasForClass.CE.${VERSION}-arm64-net10.zip"
+            "InkCanvasForClass.CE.${VERSION}-arm64-net10.Setup.exe"
+            "InkCanvasForClass.CE.${VERSION}.manifest.json"
           )
           missing=0
           for required in "${required_assets[@]}"; do
@@ -977,13 +994,13 @@ jobs:
           fi
           actual_net10=$(grep -E '^(InkCanvasForClass\.CE\..+\.manifest\.json|InkCanvasForClass\.CE\..*-net10\.(zip|Setup\.exe))$' <<< "$ASSETS" | sort)
           expected_net10=$(printf '%s\n' \
-            "InkCanvasForClass.CE.${TAG}-arm64-net10.Setup.exe" \
-            "InkCanvasForClass.CE.${TAG}-arm64-net10.zip" \
-            "InkCanvasForClass.CE.${TAG}-x64-net10.Setup.exe" \
-            "InkCanvasForClass.CE.${TAG}-x64-net10.zip" \
-            "InkCanvasForClass.CE.${TAG}-x86-net10.Setup.exe" \
-            "InkCanvasForClass.CE.${TAG}-x86-net10.zip" \
-            "InkCanvasForClass.CE.${TAG}.manifest.json" | sort)
+            "InkCanvasForClass.CE.${VERSION}-arm64-net10.Setup.exe" \
+            "InkCanvasForClass.CE.${VERSION}-arm64-net10.zip" \
+            "InkCanvasForClass.CE.${VERSION}-x64-net10.Setup.exe" \
+            "InkCanvasForClass.CE.${VERSION}-x64-net10.zip" \
+            "InkCanvasForClass.CE.${VERSION}-x86-net10.Setup.exe" \
+            "InkCanvasForClass.CE.${VERSION}-x86-net10.zip" \
+            "InkCanvasForClass.CE.${VERSION}.manifest.json" | sort)
           if [ "$actual_net10" != "$expected_net10" ]; then
             echo "::error::Combined release $TAG contains unexpected or stale .NET 10 assets."
             echo "$actual_net10"
@@ -1021,11 +1038,18 @@ jobs:
         if: github.repository == 'InkCanvasForClass/community'
         env:
           GITHUB_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
+          NEW_VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          CONTENT=$(echo -n "${{ needs.prepare.outputs.version }}" | base64 -w0)
+          set -euo pipefail
+          EXISTING_JSON=$(gh api "/repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt?ref=main" 2>/dev/null || echo "")
+          SHA=$(printf '%s' "$EXISTING_JSON" | jq -r '.sha // empty' 2>/dev/null || echo "")
+          CURRENT_VERSION=$(printf '%s' "$EXISTING_JSON" | jq -r '.content // empty' 2>/dev/null | tr -d '\n' | base64 -d 2>/dev/null | tr -d '[:space:]' | sed 's/^[vV]//' || echo "")
+          if [ -n "$CURRENT_VERSION" ] && [ "$(printf '%s\n%s\n' "$CURRENT_VERSION" "$NEW_VERSION" | sort -V | tail -n 1)" = "$CURRENT_VERSION" ] && [ "$CURRENT_VERSION" != "$NEW_VERSION" ]; then
+            echo "Skip downgrading community-beta AutomaticUpdateVersionControl.txt ($CURRENT_VERSION -> $NEW_VERSION)"
+            exit 0
+          fi
 
-          SHA=$(gh api "/repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt?ref=main" --jq '.sha' 2>/dev/null || echo "")
-
+          CONTENT=$(printf '%s' "$NEW_VERSION" | base64 -w0)
           gh api \
             --method PUT \
             /repos/InkCanvasForClass/community-beta/contents/AutomaticUpdateVersionControl.txt \
@@ -1034,61 +1058,72 @@ jobs:
             -f branch="main" \
             ${SHA:+-f sha="$SHA"}
 
-      - name: Create GitHub Release on beta repo
-        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.append_to_existing != 'true'
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ needs.prepare.outputs.tag_name }}
-          name: ICC CE ${{ needs.prepare.outputs.version }} (.NET 10)
-          body: |
-            ${{ needs.release.outputs.enhanced_changelog }}
-          draft: false
-          prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
-          files: |
-            InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}*-net10.zip
-            InkCanvasForClass.CE.${{ needs.prepare.outputs.version }}.manifest.json
-          fail_on_unmatched_files: true
-          repository: "InkCanvasForClass/community-beta"
-          token: ${{ steps.octo-sts-beta.outputs.token }}
-        env:
-          GITHUB_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
-
-      - name: Upload artifacts to existing GitHub Release on beta repo
-        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.append_to_existing == 'true'
+      - name: Sync GitHub Release on beta repo
+        if: github.repository == 'InkCanvasForClass/community'
         env:
           GH_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
-        run: |
-          TAG='${{ needs.prepare.outputs.tag_name }}'
-          gh release upload "$TAG" \
-            InkCanvasForClass.CE."${TAG}"*-net10.zip \
-            InkCanvasForClass.CE."${TAG}".manifest.json \
-            --repo InkCanvasForClass/community-beta \
-            --clobber
-
-      - name: Update beta release metadata for both runtimes
-        if: github.repository == 'InkCanvasForClass/community' && needs.prepare.outputs.append_to_existing == 'true'
-        env:
-          GH_TOKEN: ${{ steps.octo-sts-beta.outputs.token }}
+          TAG: ${{ needs.prepare.outputs.tag_name }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          IS_PRERELEASE: ${{ needs.prepare.outputs.is_prerelease }}
+          ENHANCED_CHANGELOG: ${{ needs.release.outputs.enhanced_changelog }}
         run: |
           set -euo pipefail
-          TAG='${{ needs.prepare.outputs.tag_name }}'
-          ASSETS=$(gh release view "$TAG" --repo InkCanvasForClass/community-beta --json assets --jq '.assets[].name')
-          if grep -Fxq "InkCanvasForClass.CE.${TAG}-x64.zip" <<< "$ASSETS"; then
-            TITLE="ICC CE $TAG (.NET 6 / .NET 10)"
+          if gh release view "$TAG" --repo InkCanvasForClass/community-beta >/dev/null 2>&1; then
+            mapfile -t STALE < <(
+              gh release view "$TAG" --repo InkCanvasForClass/community-beta --json assets --jq '.assets[].name' |
+                grep -E '^(InkCanvasForClass\.CE\..+\.manifest\.json(\.sigstore\.json)?|InkCanvasForClass\.CE\..*-net10\.zip|InkCanvasForClass\.CE\..*-net10.*\.sigstore\.json)$' ||
+                true
+            )
+            for asset in "${STALE[@]}"; do
+              echo "Removing stale beta .NET 10 asset: $asset"
+              gh release delete-asset "$TAG" "$asset" --repo InkCanvasForClass/community-beta --yes
+            done
+
+            gh release upload "$TAG" \
+              InkCanvasForClass.CE."${VERSION}"*-net10.zip \
+              InkCanvasForClass.CE."${VERSION}".manifest.json \
+              --repo InkCanvasForClass/community-beta \
+              --clobber
+
+            ASSETS=$(gh release view "$TAG" --repo InkCanvasForClass/community-beta --json assets --jq '.assets[].name')
+            if grep -Fxq "InkCanvasForClass.CE.${VERSION}-x64.zip" <<< "$ASSETS"; then
+              TITLE="ICC CE $VERSION (.NET 6 / .NET 10)"
+            else
+              TITLE="ICC CE $VERSION (.NET 10)"
+            fi
+            gh release edit "$TAG" --repo InkCanvasForClass/community-beta --title "$TITLE"
           else
-            TITLE="ICC CE $TAG (.NET 10)"
+            printf '%s\n' "$ENHANCED_CHANGELOG" > beta-release-body.md
+            create_args=(
+              release create "$TAG"
+              InkCanvasForClass.CE."${VERSION}"*-net10.zip
+              InkCanvasForClass.CE."${VERSION}".manifest.json
+              --repo InkCanvasForClass/community-beta
+              --title "ICC CE $VERSION (.NET 10)"
+              --notes-file beta-release-body.md
+            )
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              create_args+=(--prerelease)
+            fi
+            gh "${create_args[@]}"
           fi
-          gh release edit "$TAG" --repo InkCanvasForClass/community-beta --title "$TITLE"
 
       - name: Update community repo AutomaticUpdateVersionControl
         if: ${{needs.prepare.outputs.is_prerelease == 'false'}}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NEW_VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          CONTENT=$(echo -n "${{ needs.prepare.outputs.version }}" | base64 -w0)
+          set -euo pipefail
+          EXISTING_JSON=$(gh api "/repos/${GITHUB_REPOSITORY}/contents/AutomaticUpdateVersionControl.txt?ref=net10" 2>/dev/null || echo "")
+          SHA=$(printf '%s' "$EXISTING_JSON" | jq -r '.sha // empty' 2>/dev/null || echo "")
+          CURRENT_VERSION=$(printf '%s' "$EXISTING_JSON" | jq -r '.content // empty' 2>/dev/null | tr -d '\n' | base64 -d 2>/dev/null | tr -d '[:space:]' | sed 's/^[vV]//' || echo "")
+          if [ -n "$CURRENT_VERSION" ] && [ "$(printf '%s\n%s\n' "$CURRENT_VERSION" "$NEW_VERSION" | sort -V | tail -n 1)" = "$CURRENT_VERSION" ] && [ "$CURRENT_VERSION" != "$NEW_VERSION" ]; then
+            echo "Skip downgrading community AutomaticUpdateVersionControl.txt ($CURRENT_VERSION -> $NEW_VERSION)"
+            exit 0
+          fi
 
-          SHA=$(gh api "/repos/${GITHUB_REPOSITORY}/contents/AutomaticUpdateVersionControl.txt?ref=net10" --jq '.sha' 2>/dev/null || echo "")
-
+          CONTENT=$(printf '%s' "$NEW_VERSION" | base64 -w0)
           gh api \
             --method PUT \
             "/repos/${GITHUB_REPOSITORY}/contents/AutomaticUpdateVersionControl.txt" \
@@ -1126,6 +1161,21 @@ jobs:
           MANIFEST_FILES="InkCanvasForClass.CE.$VERSION.manifest.json"
           PACKAGE_FILES="$ZIP_FILES $MANIFEST_FILES"
 
+          update_version_file() {
+            local target="$1"
+            local new_ver="$2"
+            local cur_ver=""
+            if [ -f "$target" ]; then
+              cur_ver=$(tr -d '[:space:]' < "$target" | sed 's/^[vV]//')
+            fi
+            if [ -n "$cur_ver" ] && [ "$(printf '%s\n%s\n' "$cur_ver" "$new_ver" | sort -V | tail -n 1)" = "$cur_ver" ] && [ "$cur_ver" != "$new_ver" ]; then
+              echo "Skip downgrading $target ($cur_ver -> $new_ver)"
+              return
+            fi
+            printf '%s' "$new_ver" > "$target"
+            git add "$target"
+          }
+
           if [ "$IS_PRERELEASE" == "true" ]; then
             mkdir -p Beta
             for f in $PACKAGE_FILES; do
@@ -1134,8 +1184,7 @@ jobs:
                 git add "Beta/$f"
               fi
             done
-            printf '%s' "$VERSION" > Beta/AutomaticUpdateVersionControl.txt
-            git add "Beta/AutomaticUpdateVersionControl.txt"
+            update_version_file "Beta/AutomaticUpdateVersionControl.txt" "$VERSION"
             COMMIT_MESSAGE="Add $VERSION PreRelease"
           else
             mkdir -p Release Beta
@@ -1146,9 +1195,8 @@ jobs:
                 git add "Release/$f" "Beta/$f"
               fi
             done
-            printf '%s' "$VERSION" > Release/AutomaticUpdateVersionControl.txt
-            printf '%s' "$VERSION" > Beta/AutomaticUpdateVersionControl.txt
-            git add "Release/AutomaticUpdateVersionControl.txt" "Beta/AutomaticUpdateVersionControl.txt"
+            update_version_file "Release/AutomaticUpdateVersionControl.txt" "$VERSION"
+            update_version_file "Beta/AutomaticUpdateVersionControl.txt" "$VERSION"
             COMMIT_MESSAGE="Add $VERSION Release"
           fi
 
