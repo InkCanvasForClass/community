@@ -618,6 +618,21 @@ jobs:
           pattern: build-files-${{ needs.prepare.outputs.version }}-*
           merge-multiple: true
 
+      - name: Create legacy x64 aliases
+        shell: pwsh
+        run: |
+          $version = "${{ needs.prepare.outputs.version }}"
+          $sourceZip = "InkCanvasForClass.CE.$version-x64.zip"
+          $sourceSetup = "InkCanvasForClass.CE.$version-x64.Setup.exe"
+          if (-not (Test-Path -LiteralPath $sourceZip)) {
+            throw "Missing x64 archive for legacy alias: $sourceZip"
+          }
+          if (-not (Test-Path -LiteralPath $sourceSetup)) {
+            throw "Missing x64 installer for legacy alias: $sourceSetup"
+          }
+          Copy-Item -LiteralPath $sourceZip -Destination "InkCanvasForClass.CE.$version.zip" -Force
+          Copy-Item -LiteralPath $sourceSetup -Destination "InkCanvasForClass.CE.$version.Setup.exe" -Force
+
       - name: Create enhanced changelog with file table
         id: enhanced_changelog
         env:
@@ -626,7 +641,7 @@ jobs:
           version='${{ needs.prepare.outputs.version }}'
           channelMarker='<!-- icc-update-channel: stable -->'
           scopeMarker="<!-- icc-release-scope: ${RELEASE_SCOPE} -->"
-          releasePageLink=$'> **新版本发布与下载：[前往新版发版页面](https://github.com/InkCanvasForClass/community-update/releases)**\n\n'
+          releasePageLink=$'> **新版本发布与下载：[前往新版发版页面](https://github.com/InkCanvasForClass/community/releases)**\n\n'
 
           # 读取git-cliff生成的changelog内容
           originalChangelog='${{ needs.prepare.outputs.changelog }}'
