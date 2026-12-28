@@ -169,7 +169,10 @@ namespace InkCanvas.Launcher
             if (IsSafeVersion(preferredVersion))
             {
                 string preferredEntry = GetAppEntryPoint(installRoot, preferredVersion);
-                if (File.Exists(preferredEntry))
+                if (IsCompleteAppDirectory(
+                        Path.GetDirectoryName(preferredEntry),
+                        preferredVersion,
+                        out _))
                 {
                     activeVersion = preferredVersion;
                     return preferredEntry;
@@ -180,7 +183,10 @@ namespace InkCanvas.Launcher
             if (IsSafeVersion(stateVersion))
             {
                 string stateEntry = GetAppEntryPoint(installRoot, stateVersion);
-                if (File.Exists(stateEntry))
+                if (IsCompleteAppDirectory(
+                        Path.GetDirectoryName(stateEntry),
+                        stateVersion,
+                        out _))
                 {
                     activeVersion = stateVersion;
                     return stateEntry;
@@ -296,6 +302,13 @@ namespace InkCanvas.Launcher
         {
             string sourceEntry = Path.Combine(sourceDirectory, LauncherFileName);
             if (!File.Exists(sourceEntry)) return false;
+            string expectedVersion = destinationDirectoryName.StartsWith(
+                VersionedAppDirectoryPrefix,
+                StringComparison.OrdinalIgnoreCase)
+                ? destinationDirectoryName.Substring(VersionedAppDirectoryPrefix.Length)
+                : null;
+            if (!IsCompleteAppDirectory(sourceDirectory, expectedVersion, out _))
+                return false;
 
             string targetDirectory = Path.Combine(installRoot, destinationDirectoryName);
             string backupDirectory = null;
@@ -505,7 +518,7 @@ namespace InkCanvas.Launcher
                         Version = Path.GetFileName(path).Substring(VersionedAppDirectoryPrefix.Length),
                         EntryPoint = Path.Combine(path, LauncherFileName)
                     })
-                    .Where(item => File.Exists(item.EntryPoint))
+                    .Where(item => IsCompleteAppDirectory(item.Path, item.Version, out _))
                     .OrderByDescending(item => ParseVersion(item.Version))
                     .ThenByDescending(item => item.Version, StringComparer.OrdinalIgnoreCase)
                     .ToList();
@@ -598,6 +611,102 @@ namespace InkCanvas.Launcher
                 installRoot,
                 VersionedAppDirectoryPrefix + version,
                 LauncherFileName);
+        }
+
+        private static bool IsCompleteAppDirectory(
+            string directory,
+            string expectedVersion,
+            out string reason)
+        {
+            reason = null;
+            try
+            {
+                if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
+                {
+                    reason = "directory-missing";
+                    return false;
+                }
+
+                string[] requiredFiles =
+                {
+                    LauncherFileName,
+                    "InkCanvasForClass.dll",
+                    "InkCanvasForClass.runtimeconfig.json",
+                    "InkCanvasForClass.deps.json"
+                };
+                foreach (string fileName in requiredFiles)
+                {
+                    if (!File.Exists(Path.Combine(directory, fileName)))
+                    {
+                        reason = "missing-" + fileName;
+                        return false;
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(expectedVersion))
+                {
+                    string appDllPath = Path.Combine(directory, "InkCanvasForClass.dll");
+                    string productVersion = FileVersionInfo.GetVersionInfo(appDllPath)?.ProductVersion;
+                    if (string.IsNullOrWhiteSpace(productVersion) &&
+                        Path.IsPathFullyQualified(appDllPath) &&
+                        !appDllPath.StartsWith(@"\\?\", StringComparison.Ordinal))
+                    {
+                        try
+                        {
+                            productVersion = FileVersionInfo.GetVersionInfo(
+                                @"\\?\" + appDllPath)?.ProductVersion;
+                        }
+                        catch
+                        {
+                        }
+                    }
+                    if (!string.IsNullOrWhiteSpace(productVersion))
+                    {
+                        string releaseTag = ReadReleaseTagFromProductVersion(productVersion);
+                        if (!string.Equals(releaseTag, expectedVersion, StringComparison.OrdinalIgnoreCase))
+                        {
+                            reason = "metadata-mismatch:" + releaseTag;
+                            return false;
+                        }
+                    }
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                reason = ex.Message;
+                return false;
+            }
+        }
+
+        private static string ReadReleaseTagFromProductVersion(string productVersion)
+        {
+            string raw = (productVersion ?? string.Empty).Trim();
+            int plusIndex = raw.IndexOf('+');
+            if (plusIndex >= 0)
+                return raw.Substring(0, plusIndex).Trim();
+
+            int dotIndex = raw.LastIndexOf('.');
+            if (dotIndex > 0 && dotIndex + 1 < raw.Length)
+            {
+                string suffix = raw.Substring(dotIndex + 1).Trim();
+                bool looksLikeCommit = suffix.Length >= 7 &&
+                    suffix.All(c => (c >= '0' && c <= '9') ||
+                                    (c >= 'a' && c <= 'f') ||
+                                    (c >= 'A' && c <= 'F'));
+                if (looksLikeCommit)
+                {
+                    string prefix = raw.Substring(0, dotIndex).Trim();
+                    int dashIndex = prefix.IndexOf('-');
+                    string numericPart = dashIndex >= 0
+                        ? prefix.Substring(0, dashIndex)
+                        : prefix;
+                    string[] parts = numericPart.Split('.');
+                    if (parts.Length == 4 && parts.All(part => part.Length > 0 && int.TryParse(part, out _)))
+                        return prefix;
+                }
+            }
+            return raw;
         }
 
         private static string PickHigherVersion(string current, string candidate)

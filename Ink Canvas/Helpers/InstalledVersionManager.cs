@@ -8,6 +8,8 @@ namespace Ink_Canvas.Helpers
     internal sealed class InstalledAppVersion
     {
         public string Version { get; set; }
+        public string DisplayVersion { get; set; }
+        public string CommitHash { get; set; }
         public string DirectoryPath { get; set; }
         public long SizeBytes { get; set; }
         public bool IsActive { get; set; }
@@ -74,6 +76,67 @@ namespace Ink_Canvas.Helpers
             }
         }
 
+        internal static bool TryInspectInstalledAppDirectory(
+            string appDirectory,
+            string expectedVersion,
+            out string displayVersion,
+            out string commitHash,
+            out string error)
+        {
+            displayVersion = null;
+            commitHash = null;
+            error = null;
+            expectedVersion = VersionedUpdateManifest.NormalizeVersion(expectedVersion);
+            if (string.IsNullOrWhiteSpace(appDirectory) ||
+                !Directory.Exists(appDirectory) ||
+                !AppPaths.IsSafeVersionName(expectedVersion))
+            {
+                error = "版本目录不存在或版本号无效";
+                return false;
+            }
+
+            string[] requiredFiles =
+            {
+                AppPaths.LauncherFileName,
+                "InkCanvasForClass.dll",
+                "InkCanvasForClass.runtimeconfig.json",
+                "InkCanvasForClass.deps.json"
+            };
+            foreach (string fileName in requiredFiles)
+            {
+                string path = Path.Combine(appDirectory, fileName);
+                if (!File.Exists(path))
+                {
+                    error = "缺少文件: " + fileName;
+                    return false;
+                }
+            }
+
+            string appDllPath = Path.Combine(appDirectory, "InkCanvasForClass.dll");
+            if (AppVersionFormatter.TryReadFileMetadata(
+                    appDllPath,
+                    out string metadataReleaseTag,
+                    out string metadataDisplayVersion,
+                    out string metadataCommit))
+            {
+                if (!string.Equals(metadataReleaseTag, expectedVersion, StringComparison.OrdinalIgnoreCase))
+                {
+                    displayVersion = metadataDisplayVersion;
+                    commitHash = metadataCommit;
+                    error = $"程序集版本 {metadataDisplayVersion} 与目录版本 {expectedVersion} 不一致";
+                    return false;
+                }
+                displayVersion = metadataDisplayVersion;
+                commitHash = metadataCommit;
+            }
+            else
+            {
+                displayVersion = expectedVersion;
+            }
+
+            return true;
+        }
+
         internal static IReadOnlyList<InstalledAppVersion> ListInstalledVersions(
             string installRoot,
             string dataRoot = null,
@@ -131,10 +194,21 @@ namespace Ink_Canvas.Helpers
                     string version = VersionedUpdateManifest.NormalizeVersion(
                         AppPaths.GetVersionFromAppDirectoryName(directoryName));
                     if (!AppPaths.IsSafeVersionName(version)) continue;
+                    if (!TryInspectInstalledAppDirectory(
+                            directory,
+                            version,
+                            out string displayVersion,
+                            out string commitHash,
+                            out _))
+                    {
+                        continue;
+                    }
 
                     result.Add(new InstalledAppVersion
                     {
                         Version = version,
+                        DisplayVersion = displayVersion,
+                        CommitHash = commitHash,
                         DirectoryPath = AppPaths.NormalizeDirectory(directory),
                         SizeBytes = TryGetDirectorySize(directory),
                         IsCurrentProcess = VersionsEqual(version, currentVersion),
@@ -326,10 +400,15 @@ namespace Ink_Canvas.Helpers
                     return false;
                 }
 
-                string entryPoint = AppPaths.GetVersionedEntryPoint(installRoot, version);
-                if (!File.Exists(entryPoint))
+                string appDirectory = AppPaths.GetVersionedAppDirectory(installRoot, version);
+                if (!TryInspectInstalledAppDirectory(
+                        appDirectory,
+                        version,
+                        out _,
+                        out _,
+                        out string validationError))
                 {
-                    error = $"本地版本 {version} 不存在或文件不完整";
+                    error = $"本地版本 {version} 不可用: {validationError}";
                     return false;
                 }
 

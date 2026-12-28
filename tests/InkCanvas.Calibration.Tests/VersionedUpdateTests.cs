@@ -1,5 +1,6 @@
 using Ink_Canvas;
 using Ink_Canvas.Helpers;
+using Ink_Canvas.Windows.SettingsViews.Pages;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using Newtonsoft.Json;
 using System;
@@ -10,11 +11,13 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Reflection;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Controls;
 
 namespace InkCanvas.Calibration.Tests
 {
@@ -34,9 +37,14 @@ namespace InkCanvas.Calibration.Tests
             DownloadArchiveEntryRetriesTransientRangeFailure();
             ProcessProtectionExcludesVersionedUpdateDirectory();
             PreparedInstallAndStateFilesRoundTrip();
+            VersionFormatterFormatsModernAndLegacyMetadata();
+            AboutPageDisplaysAssemblyVersionWithCommit();
+            UpdatePayloadValidationRejectsIncompletePackages();
             RetainedOldVersionsSettingIsClamped();
             InstalledVersionsListAndCleanupRespectRetentionAndProtection();
             InstalledVersionCleanupKeepZeroStillProtectsActiveAndPending();
+            InstalledVersionsIgnoreIncompleteAndMismatchedDirectories();
+            UpdateInstallGateRejectsConcurrentOwners();
             InstalledVersionSwitchPreparesTransactionWithoutDownload();
             LayoutUpdateCommandSwitchesStateAndLauncher();
             ManifestUrlDerivesFromPackageAsset();
@@ -182,6 +190,29 @@ namespace InkCanvas.Calibration.Tests
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             File.WriteAllText(path, content);
+        }
+
+        private static string WriteCompleteFakeAppDirectory(
+            string installRoot,
+            string version,
+            string contentPrefix = null)
+        {
+            string appDirectory = AppPaths.GetVersionedAppDirectory(installRoot, version);
+            Directory.CreateDirectory(appDirectory);
+            string prefix = contentPrefix ?? version;
+            WriteTestFile(
+                Path.Combine(appDirectory, "InkCanvasForClass.exe"),
+                "fake-entry-" + prefix);
+            WriteTestFile(
+                Path.Combine(appDirectory, "InkCanvasForClass.dll"),
+                "fake-library-" + prefix);
+            WriteTestFile(
+                Path.Combine(appDirectory, "InkCanvasForClass.runtimeconfig.json"),
+                "{\"runtimeOptions\":{\"tfm\":\"net10.0\"}}");
+            WriteTestFile(
+                Path.Combine(appDirectory, "InkCanvasForClass.deps.json"),
+                "{\"runtimeTarget\":{\"name\":\"" + prefix + "\"}}");
+            return appDirectory;
         }
 
         private static void ManifestValidationRejectsUnsafeOrMismatchedPackages()
@@ -364,9 +395,8 @@ namespace InkCanvas.Calibration.Tests
                 App.InstallRootPath = root;
                 App.RootPath = dataRoot;
                 string version = "1.8.1.6";
+                string appDirectory = WriteCompleteFakeAppDirectory(root, version);
                 string entryPoint = AppPaths.GetVersionedEntryPoint(root, version);
-                Directory.CreateDirectory(Path.GetDirectoryName(entryPoint));
-                File.WriteAllBytes(entryPoint, Array.Empty<byte>());
 
                 var pending = new VersionedPendingTransaction
                 {
@@ -388,8 +418,8 @@ namespace InkCanvas.Calibration.Tests
                 AssertEqual(version, readState.ActiveVersion, "state version roundtrip");
                 AssertEqual("1.8.1.5", readState.PreviousVersion, "previous state version roundtrip");
 
-                File.Delete(entryPoint);
-                AssertEqual(false, VersionedUpdateManager.IsPreparedInstall(version), "missing entry is not prepared");
+                File.Delete(Path.Combine(appDirectory, "InkCanvasForClass.runtimeconfig.json"));
+                AssertEqual(false, VersionedUpdateManager.IsPreparedInstall(version), "incomplete app is not prepared");
             }
             finally
             {
@@ -416,16 +446,25 @@ namespace InkCanvas.Calibration.Tests
                 byte[] stableData = System.Text.Encoding.UTF8.GetBytes("stable-same");
                 byte[] changedData = System.Text.Encoding.UTF8.GetBytes("changed-new");
                 byte[] entryData = System.Text.Encoding.UTF8.GetBytes("entry-new");
+                byte[] libraryData = System.Text.Encoding.UTF8.GetBytes("library-same");
+                byte[] runtimeConfigData = System.Text.Encoding.UTF8.GetBytes("{\"runtimeOptions\":{}}");
+                byte[] depsData = System.Text.Encoding.UTF8.GetBytes("{\"runtimeTarget\":{}}");
 
                 File.WriteAllBytes(AppPaths.GetLauncherPath(root), launcherData);
                 File.WriteAllBytes(Path.Combine(currentRuntime, "Stable.dll"), stableData);
                 File.WriteAllBytes(Path.Combine(currentRuntime, "Changed.dll"), System.Text.Encoding.UTF8.GetBytes("changed-old"));
+                File.WriteAllBytes(Path.Combine(currentRuntime, "InkCanvasForClass.dll"), libraryData);
+                File.WriteAllBytes(Path.Combine(currentRuntime, "InkCanvasForClass.runtimeconfig.json"), runtimeConfigData);
+                File.WriteAllBytes(Path.Combine(currentRuntime, "InkCanvasForClass.deps.json"), depsData);
 
                 string zipPath = Path.Combine(root, "full-package.zip");
                 var archiveFiles = new Dictionary<string, byte[]>
                 {
                     ["InkCanvasForClass.exe"] = launcherData,
                     [$"app-{version}/InkCanvasForClass.exe"] = entryData,
+                    [$"app-{version}/InkCanvasForClass.dll"] = libraryData,
+                    [$"app-{version}/InkCanvasForClass.runtimeconfig.json"] = runtimeConfigData,
+                    [$"app-{version}/InkCanvasForClass.deps.json"] = depsData,
                     [$"app-{version}/Stable.dll"] = stableData,
                     [$"app-{version}/Changed.dll"] = changedData
                 };
@@ -456,6 +495,9 @@ namespace InkCanvas.Calibration.Tests
                 };
                 manifest.Files.Add(BuildManifestFile("InkCanvasForClass.exe", archiveFiles, zipEntries));
                 manifest.Files.Add(BuildManifestFile($"app-{version}/InkCanvasForClass.exe", archiveFiles, zipEntries));
+                manifest.Files.Add(BuildManifestFile($"app-{version}/InkCanvasForClass.dll", archiveFiles, zipEntries));
+                manifest.Files.Add(BuildManifestFile($"app-{version}/InkCanvasForClass.runtimeconfig.json", archiveFiles, zipEntries));
+                manifest.Files.Add(BuildManifestFile($"app-{version}/InkCanvasForClass.deps.json", archiveFiles, zipEntries));
                 manifest.Files.Add(BuildManifestFile($"app-{version}/Stable.dll", archiveFiles, zipEntries));
                 manifest.Files.Add(BuildManifestFile($"app-{version}/Changed.dll", archiveFiles, zipEntries));
 
@@ -507,9 +549,21 @@ namespace InkCanvas.Calibration.Tests
                 string targetLibraryPath = Path.Combine(
                     AppPaths.GetVersionedAppDirectory(root, version),
                     "Lib.dll");
+                string targetManagedDllPath = Path.Combine(
+                    AppPaths.GetVersionedAppDirectory(root, version),
+                    "InkCanvasForClass.dll");
+                string targetRuntimeConfigPath = Path.Combine(
+                    AppPaths.GetVersionedAppDirectory(root, version),
+                    "InkCanvasForClass.runtimeconfig.json");
+                string targetDepsJsonPath = Path.Combine(
+                    AppPaths.GetVersionedAppDirectory(root, version),
+                    "InkCanvasForClass.deps.json");
                 WriteTestFile(launcherPath, "launcher-same");
                 WriteTestFile(targetEntryPoint, "entry-same");
                 WriteTestFile(targetLibraryPath, "library-same");
+                WriteTestFile(targetManagedDllPath, "library-core-same");
+                WriteTestFile(targetRuntimeConfigPath, "{}");
+                WriteTestFile(targetDepsJsonPath, "{}");
 
                 var manifest = new VersionedUpdateManifest
                 {
@@ -535,6 +589,18 @@ namespace InkCanvas.Calibration.Tests
                     $"app-{version}/Lib.dll",
                     $"app-{version}/Lib.dll",
                     targetLibraryPath));
+                manifest.Files.Add(CreateFile(
+                    $"app-{version}/InkCanvasForClass.dll",
+                    $"app-{version}/InkCanvasForClass.dll",
+                    targetManagedDllPath));
+                manifest.Files.Add(CreateFile(
+                    $"app-{version}/InkCanvasForClass.runtimeconfig.json",
+                    $"app-{version}/InkCanvasForClass.runtimeconfig.json",
+                    targetRuntimeConfigPath));
+                manifest.Files.Add(CreateFile(
+                    $"app-{version}/InkCanvasForClass.deps.json",
+                    $"app-{version}/InkCanvasForClass.deps.json",
+                    targetDepsJsonPath));
 
                 var handler = new FailingHttpHandler();
                 using var client = new HttpClient(handler);
@@ -588,16 +654,25 @@ namespace InkCanvas.Calibration.Tests
                 byte[] entryData = File.ReadAllBytes(harmlessExecutable);
                 byte[] goodDllData = Encoding.UTF8.GetBytes("repaired-good-dll");
                 byte[] corruptedDllData = Encoding.UTF8.GetBytes("corrupted-old-dll");
+                byte[] libraryData = Encoding.UTF8.GetBytes("library-same");
+                byte[] runtimeConfigData = Encoding.UTF8.GetBytes("{\"runtimeOptions\":{}}");
+                byte[] depsData = Encoding.UTF8.GetBytes("{\"runtimeTarget\":{}}");
 
                 File.WriteAllBytes(AppPaths.GetLauncherPath(root), launcherData);
                 File.WriteAllBytes(Path.Combine(currentRuntime, AppPaths.LauncherFileName), entryData);
                 File.WriteAllBytes(Path.Combine(currentRuntime, "Corrupted.dll"), corruptedDllData);
+                File.WriteAllBytes(Path.Combine(currentRuntime, "InkCanvasForClass.dll"), libraryData);
+                File.WriteAllBytes(Path.Combine(currentRuntime, "InkCanvasForClass.runtimeconfig.json"), runtimeConfigData);
+                File.WriteAllBytes(Path.Combine(currentRuntime, "InkCanvasForClass.deps.json"), depsData);
 
                 string zipPath = Path.Combine(root, "repair-package.zip");
                 var archiveFiles = new Dictionary<string, byte[]>
                 {
                     ["InkCanvasForClass.exe"] = launcherData,
                     [$"app-{version}/InkCanvasForClass.exe"] = entryData,
+                    [$"app-{version}/InkCanvasForClass.dll"] = libraryData,
+                    [$"app-{version}/InkCanvasForClass.runtimeconfig.json"] = runtimeConfigData,
+                    [$"app-{version}/InkCanvasForClass.deps.json"] = depsData,
                     [$"app-{version}/Corrupted.dll"] = goodDllData
                 };
                 using (var stream = new FileStream(zipPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
@@ -627,6 +702,9 @@ namespace InkCanvas.Calibration.Tests
                 };
                 manifest.Files.Add(BuildManifestFile("InkCanvasForClass.exe", archiveFiles, zipEntries));
                 manifest.Files.Add(BuildManifestFile($"app-{version}/InkCanvasForClass.exe", archiveFiles, zipEntries));
+                manifest.Files.Add(BuildManifestFile($"app-{version}/InkCanvasForClass.dll", archiveFiles, zipEntries));
+                manifest.Files.Add(BuildManifestFile($"app-{version}/InkCanvasForClass.runtimeconfig.json", archiveFiles, zipEntries));
+                manifest.Files.Add(BuildManifestFile($"app-{version}/InkCanvasForClass.deps.json", archiveFiles, zipEntries));
                 manifest.Files.Add(BuildManifestFile($"app-{version}/Corrupted.dll", archiveFiles, zipEntries));
 
                 var handler = new RangeResponseHandler(zipBytes);
@@ -889,6 +967,176 @@ namespace InkCanvas.Calibration.Tests
             }
         }
 
+        private static void VersionFormatterFormatsModernAndLegacyMetadata()
+        {
+            AssertEqual(
+                "1.8.1.10-preview2 (cedd5cc)",
+                AppVersionFormatter.FormatInformationalVersion(
+                    "1.8.1.10-preview2+cedd5cc9730856ce9224473bed519f4f6b571cce"),
+                "modern preview metadata");
+            AssertEqual(
+                "1.8.1.8 (abcdef0)",
+                AppVersionFormatter.FormatInformationalVersion(
+                    "1.8.1.8+abcdef0123456789"),
+                "stable metadata uses seven-character commit");
+            AssertEqual(
+                "1.8.1.6 (abcdef0)",
+                AppVersionFormatter.FormatInformationalVersion(
+                    "1.8.1.6.abcdef0",
+                    new Version(1, 8, 1, 6)),
+                "legacy net6 metadata");
+            AssertEqual(
+                "1.8.1.8",
+                AppVersionFormatter.FormatInformationalVersion("1.8.1.8"),
+                "metadata without commit");
+            AssertEqual(
+                "1.8.1.6",
+                AppVersionFormatter.GetReleaseTag("1.8.1.6.abcdef0", new Version(1, 8, 1, 6)),
+                "legacy release tag extraction");
+            AssertEqual(
+                "abcdef0",
+                AppVersionFormatter.GetCommit("1.8.1.6.abcdef0"),
+                "legacy commit extraction");
+        }
+
+        private static void AboutPageDisplaysAssemblyVersionWithCommit()
+        {
+            var page = new AboutPage();
+            MethodInfo loadSettings = typeof(AboutPage).GetMethod(
+                "LoadSettings",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            Check(loadSettings != null, "AboutPage.LoadSettings must exist");
+            loadSettings.Invoke(page, null);
+
+            FieldInfo versionField = typeof(AboutPage).GetField(
+                "AppVersionTextBlock",
+                BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+            var versionText = versionField?.GetValue(page) as TextBlock;
+            Check(versionText != null, "AboutPage version text block must exist");
+
+            string expected = AppVersionFormatter.FormatAssembly(typeof(AboutPage).Assembly);
+            AssertEqual(expected, versionText.Text, "About page uses the shared version formatter");
+            Check(
+                AppVersionFormatter.TryReadFileMetadata(
+                    typeof(AboutPage).Assembly.Location,
+                    out _,
+                    out _,
+                    out string commit),
+                "test app assembly must expose commit metadata");
+            Check(
+                versionText.Text.Contains("(" + commit + ")"),
+                "About page must display the built commit hash");
+        }
+
+        private static void UpdatePayloadValidationRejectsIncompletePackages()
+        {
+            string root = CreateCaseDirectory("payload-validation");
+            string transportRoot = Path.Combine(root, "transport");
+            string bootstrapApp = Path.Combine(
+                transportRoot,
+                "runtimes",
+                "_icc_bootstrap",
+                "app-1.8.1.10-preview3");
+            WriteTestFile(Path.Combine(transportRoot, "InkCanvasForClass.exe"), "launcher");
+            WriteTestFile(Path.Combine(bootstrapApp, "InkCanvasForClass.exe"), "app");
+            WriteTestFile(Path.Combine(bootstrapApp, "InkCanvasForClass.dll"), "dll");
+
+            AssertEqual(
+                false,
+                AutoUpdateHelper.TryValidateUpdatePayload(
+                    transportRoot,
+                    "1.8.1.10-preview3",
+                    out string error),
+                "transport package with missing runtime files must be rejected");
+            Check(error.Contains("runtimeconfig"), "incomplete package error should describe missing file");
+
+            WriteTestFile(Path.Combine(bootstrapApp, "InkCanvasForClass.runtimeconfig.json"), "{}");
+            WriteTestFile(Path.Combine(bootstrapApp, "InkCanvasForClass.deps.json"), "{}");
+            AssertEqual(
+                true,
+                AutoUpdateHelper.TryValidateUpdatePayload(
+                    transportRoot,
+                    "1.8.1.10-preview3",
+                    out _),
+                "complete transport package is accepted");
+
+            string flatRoot = Path.Combine(root, "flat");
+            WriteTestFile(Path.Combine(flatRoot, "InkCanvasForClass.exe"), "single-file-app");
+            AssertEqual(
+                true,
+                AutoUpdateHelper.TryValidateUpdatePayload(flatRoot, "1.8.1.6", out _),
+                "self-contained single-file legacy package remains accepted");
+        }
+
+        private static void InstalledVersionsIgnoreIncompleteAndMismatchedDirectories()
+        {
+            string root = CreateCaseDirectory("installed-invalid");
+            string dataRoot = Path.Combine(root, "data");
+            string realAppAssembly = typeof(Ink_Canvas.App).Assembly.Location;
+            Check(
+                AppVersionFormatter.TryReadFileMetadata(
+                    realAppAssembly,
+                    out string realVersionTag,
+                    out string realDisplayVersion,
+                    out string realCommit),
+                "test app assembly must expose release metadata");
+
+            string matching = WriteCompleteFakeAppDirectory(root, realVersionTag);
+            File.Copy(
+                realAppAssembly,
+                Path.Combine(matching, "InkCanvasForClass.dll"),
+                overwrite: true);
+
+            string incomplete = AppPaths.GetVersionedAppDirectory(root, "1.8.1.10-preview1");
+            WriteTestFile(Path.Combine(incomplete, "InkCanvasForClass.exe"), "host");
+            WriteTestFile(Path.Combine(incomplete, "InkCanvasForClass.dll"), "dll");
+
+            string mismatched = WriteCompleteFakeAppDirectory(root, "9.9.9.9");
+            File.Copy(
+                realAppAssembly,
+                Path.Combine(mismatched, "InkCanvasForClass.dll"),
+                overwrite: true);
+
+            IReadOnlyList<InstalledAppVersion> installed =
+                InstalledVersionManager.ListInstalledVersions(root, dataRoot);
+            AssertEqual(
+                realVersionTag,
+                string.Join(",", installed.Select(item => item.Version)),
+                "incomplete and metadata-mismatched directories are hidden from local versions");
+            AssertEqual(
+                realDisplayVersion,
+                installed.Single().DisplayVersion,
+                "matching version directory displays real assembly version and commit");
+            AssertEqual(
+                realCommit,
+                installed.Single().CommitHash,
+                "matching version directory exposes commit hash");
+            AssertEqual(
+                false,
+                InstalledVersionManager.TryPrepareInstalledVersionSwitch(
+                    "1.8.1.10-preview1",
+                    out string switchError),
+                "incomplete local version cannot be activated");
+            Check(switchError.Contains("不可用"), "rejected local switch should explain invalid directory");
+        }
+
+        private static void UpdateInstallGateRejectsConcurrentOwners()
+        {
+            string root = CreateCaseDirectory("install-gate");
+            using UpdateInstallGate first = UpdateInstallGate.TryAcquire(root, TimeSpan.Zero);
+            Check(first != null, "first update gate owner should acquire lock");
+            using (UpdateInstallGate second = UpdateInstallGate.TryAcquire(
+                       root,
+                       TimeSpan.FromMilliseconds(50)))
+            {
+                Check(second == null, "concurrent update gate owner must be rejected");
+            }
+
+            first.Dispose();
+            using UpdateInstallGate third = UpdateInstallGate.TryAcquire(root, TimeSpan.Zero);
+            Check(third != null, "released update gate should be acquirable");
+        }
+
         private static void RetainedOldVersionsSettingIsClamped()
         {
             var startup = new Startup();
@@ -921,9 +1169,10 @@ namespace InkCanvas.Calibration.Tests
                          "1.8.1.10", "1.8.1.11", "1.8.1.12"
                      })
             {
-                WriteTestFile(
-                    AppPaths.GetVersionedEntryPoint(root, version),
-                    "payload-" + version + "-" + new string('x', 1024));
+                WriteCompleteFakeAppDirectory(
+                    root,
+                    version,
+                    version + "-" + new string('x', 1024));
             }
 
             WriteTestFile(Path.Combine(root, "app-broken", "readme.txt"), "keep-broken");
@@ -1014,9 +1263,7 @@ namespace InkCanvas.Calibration.Tests
             string dataRoot = Path.Combine(root, "data");
             foreach (string version in new[] { "1.8.1.2", "1.8.1.3", "1.8.1.4" })
             {
-                WriteTestFile(
-                    AppPaths.GetVersionedEntryPoint(root, version),
-                    "payload-" + version);
+                WriteCompleteFakeAppDirectory(root, version);
             }
 
             VersionedLayoutStore.WriteState(dataRoot, new VersionedInstallState
@@ -1059,10 +1306,9 @@ namespace InkCanvas.Calibration.Tests
                 App.InstallRootPath = root;
                 App.RootPath = dataRoot;
 
-                string currentRuntime = AppPaths.GetVersionedAppDirectory(root, "1.8.1.3");
+                string currentRuntime = WriteCompleteFakeAppDirectory(root, "1.8.1.3");
+                WriteCompleteFakeAppDirectory(root, "1.8.1.2");
                 string targetEntryPoint = AppPaths.GetVersionedEntryPoint(root, "1.8.1.2");
-                Directory.CreateDirectory(currentRuntime);
-                Directory.CreateDirectory(Path.GetDirectoryName(targetEntryPoint));
                 string harmlessExecutable = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.System),
                     "where.exe");
@@ -1167,9 +1413,7 @@ namespace InkCanvas.Calibration.Tests
                 App.InstallRootPath = root;
                 App.RootPath = dataRoot;
                 const string version = "1.8.1.6";
-                string entryPoint = AppPaths.GetVersionedEntryPoint(root, version);
-                Directory.CreateDirectory(Path.GetDirectoryName(entryPoint));
-                File.WriteAllText(entryPoint, "placeholder");
+                WriteCompleteFakeAppDirectory(root, version);
 
                 string candidateRelative = Path.Combine("Update", "payload", version, "launcher.exe");
                 string candidatePath = Path.Combine(dataRoot, candidateRelative);
@@ -1254,7 +1498,22 @@ namespace InkCanvas.Calibration.Tests
                         $"app-{version}/InkCanvasForClass.exe",
                         $"app-{version}/InkCanvasForClass.exe",
                         null,
-                        "app-test")
+                        "app-test"),
+                    CreateFile(
+                        $"app-{version}/InkCanvasForClass.dll",
+                        $"app-{version}/InkCanvasForClass.dll",
+                        null,
+                        "app-library-test"),
+                    CreateFile(
+                        $"app-{version}/InkCanvasForClass.runtimeconfig.json",
+                        $"app-{version}/InkCanvasForClass.runtimeconfig.json",
+                        null,
+                        "{}"),
+                    CreateFile(
+                        $"app-{version}/InkCanvasForClass.deps.json",
+                        $"app-{version}/InkCanvasForClass.deps.json",
+                        null,
+                        "{}")
                 }
             };
         }

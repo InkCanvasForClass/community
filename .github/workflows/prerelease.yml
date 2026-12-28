@@ -439,11 +439,13 @@ jobs:
       - name: Publish root launcher (Release)
         shell: pwsh
         run: |
+          $version = "${{ needs.prepare.outputs.version }}"
           $launcherOut = "artifacts/publish/${{ matrix.architecture }}-${{ matrix.mode }}/launcher"
           $launcherRid = "win-${{ matrix.architecture }}"
           dotnet restore "InkCanvas.Launcher/InkCanvas.Launcher.csproj" `
             --runtime $launcherRid `
             -p:Platform=${{ matrix.platform }} `
+            -p:InkCanvasReleaseTag=$version `
             -p:PublishAot=true
           $launcherArgs = @(
             "InkCanvas.Launcher/InkCanvas.Launcher.csproj",
@@ -453,6 +455,7 @@ jobs:
             "--self-contained", "true",
             "--output", $launcherOut,
             "-p:Platform=${{ matrix.platform }}",
+            "-p:InkCanvasReleaseTag=$version",
             "-p:PublishAot=true",
             "-p:StripSymbols=true",
             "-p:DebugType=None",
@@ -467,6 +470,26 @@ jobs:
           $packageRoot = "artifacts/publish/${{ matrix.architecture }}-${{ matrix.mode }}/package"
           New-Item -ItemType Directory -Force -Path $packageRoot | Out-Null
           Copy-Item -LiteralPath $launcherExe -Destination (Join-Path $packageRoot "InkCanvasForClass.exe") -Force
+
+      - name: Validate release version metadata
+        shell: pwsh
+        run: |
+          $version = "${{ needs.prepare.outputs.version }}"
+          $commit = "${{ github.sha }}".Substring(0, 7)
+          $expected = "$version+$commit"
+          $appDll = "artifacts/publish/${{ matrix.architecture }}-${{ matrix.mode }}/package/app-$version/InkCanvasForClass.dll"
+          $launcher = "artifacts/publish/${{ matrix.architecture }}-${{ matrix.mode }}/package/InkCanvasForClass.exe"
+
+          foreach ($path in @($appDll, $launcher)) {
+            if (-not (Test-Path -LiteralPath $path)) {
+              throw "Version metadata target does not exist: $path"
+            }
+            $actual = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($path).ProductVersion
+            Write-Host "$path -> $actual"
+            if ($actual -ne $expected) {
+              throw "Release metadata mismatch for $path. Expected '$expected', got '$actual'."
+            }
+          }
 
       - name: Install VSTO Runtime
         shell: pwsh

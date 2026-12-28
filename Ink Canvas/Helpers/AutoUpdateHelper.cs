@@ -58,6 +58,7 @@ namespace Ink_Canvas.Helpers
         // 并发下载会话互不取消（避免静默更新定时器二次触发把正在进行的下载误判为用户取消）。
         private static readonly HashSet<CancellationTokenSource> _activeDownloadSessions = new HashSet<CancellationTokenSource>();
         private static readonly object _activeDownloadLock = new object();
+        private static int _installHandoffActive;
 
         // 下载失败原因分类，供 UI 展示精确提示（避免把完整性/文件占用错误统一显示为"网络错误"）
         public enum DownloadFailureReason
@@ -416,10 +417,7 @@ namespace Ink_Canvas.Helpers
                     .InformationalVersion;
                 if (!string.IsNullOrWhiteSpace(informationalVersion))
                 {
-                    int metadataIndex = informationalVersion.IndexOf('+');
-                    string candidate = metadataIndex > 0
-                        ? informationalVersion.Substring(0, metadataIndex)
-                        : informationalVersion;
+                    string candidate = AppVersionFormatter.GetReleaseTag(informationalVersion);
                     if (TryParseReleaseVersion(candidate, out _, out _, out _))
                         return NormalizeVersionForUpdate(candidate);
                 }
@@ -2846,8 +2844,17 @@ namespace Ink_Canvas.Helpers
         /// <param name="isInSilence">指示是否以静默模式启动新版本（影响传递给新进程的参数和可能的用户提示）。</param>
         public static bool InstallNewVersionApp(string version, bool isInSilence)
         {
+            if (Interlocked.CompareExchange(ref _installHandoffActive, 1, 0) != 0)
+            {
+                LogHelper.WriteLogToFile(
+                    "AutoUpdate | 已有更新安装或版本交接正在进行，拒绝重复启动更新流程",
+                    LogHelper.LogType.Warning);
+                return false;
+            }
+
             bool wasProcessProtectionEnabled = false;
             bool handoffStarted = false;
+            UpdateInstallGate installGate = null;
             try
             {
                 wasProcessProtectionEnabled = ProcessProtectionManager.Enabled;
@@ -2860,6 +2867,15 @@ namespace Ink_Canvas.Helpers
             try
             {
                 App.IsUpdateInstalling = true;
+                installGate = UpdateInstallGate.TryAcquire(App.RootPath, TimeSpan.FromSeconds(3));
+                if (installGate == null)
+                {
+                    LogHelper.WriteLogToFile(
+                        "AutoUpdate | 另一个进程正在准备或安装更新，取消本次更新",
+                        LogHelper.LogType.Warning);
+                    return false;
+                }
+
                 if (wasProcessProtectionEnabled)
                 {
                     try { ProcessProtectionManager.DisableSynchronously(); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
@@ -2902,6 +2918,8 @@ namespace Ink_Canvas.Helpers
                         LogHelper.WriteLogToFile(
                             $"AutoUpdate | 已启动版本 {version} 的版本化更新事务");
                         handoffStarted = true;
+                        installGate.Dispose();
+                        installGate = null;
                         App.IsAppExitByUser = true;
                         Application.Current.Dispatcher.Invoke(() =>
                         {
@@ -2945,20 +2963,10 @@ namespace Ink_Canvas.Helpers
                 LogHelper.WriteLogToFile($"AutoUpdate | 当前进程ID: {currentProcessId}");
                 LogHelper.WriteLogToFile($"AutoUpdate | 静默更新模式: {isInSilence}");
 
-                // 创建解压目录
-                string extractPath = Path.Combine(UpdateStagingPath, $"Extract_{version}");
-                if (Directory.Exists(extractPath))
-                {
-                    try
-                    {
-                        Directory.Delete(extractPath, true);
-                        LogHelper.WriteLogToFile($"AutoUpdate | 清理已存在的解压目录: {extractPath}");
-                    }
-                    catch (Exception ex)
-                    {
-                        LogHelper.WriteLogToFile($"AutoUpdate | 清理解压目录失败: {ex.Message}", LogHelper.LogType.Warning);
-                    }
-                }
+                // 每次安装使用独立目录，避免重复触发时误删另一个更新进程正在运行的入口。
+                string extractPath = Path.Combine(
+                    UpdateStagingPath,
+                    $"Extract_{version}_{Guid.NewGuid():N}");
 
                 try
                 {
@@ -3005,6 +3013,14 @@ namespace Ink_Canvas.Helpers
                     return false;
                 }
 
+                if (!TryValidateUpdatePayload(extractPath, version, out string payloadError))
+                {
+                    LogHelper.WriteLogToFile(
+                        $"AutoUpdate | 解压后的更新包不完整，拒绝启动更新: {payloadError}",
+                        LogHelper.LogType.Error);
+                    return false;
+                }
+
                 // 若当前为 .NET 10 版本化布局而目标包是 .NET 6 扁平包（不含 _icc_bootstrap），
                 // .NET 6 的 PerformUpdate 只覆盖核心白名单文件，不会把百余个依赖 DLL 复制到根目录；
                 // 这里预先把非核心依赖文件复制到根目录（不触碰用户数据目录），确保切回 .NET 6 后可正常启动。
@@ -3019,7 +3035,7 @@ namespace Ink_Canvas.Helpers
                     // 只在路径包含空格时才加引号，避免Windows命令行解析将引号后的参数吞入
                     string escExtract = extractPath.TrimEnd('\\').Contains(" ") ? $"\"{extractPath.TrimEnd('\\')}\"" : extractPath.TrimEnd('\\');
                     string escTarget = currentAppDir.TrimEnd('\\').Contains(" ") ? $"\"{currentAppDir.TrimEnd('\\')}\"" : currentAppDir.TrimEnd('\\');
-                    string arguments = $"--update-mode --old-process-id={currentProcessId} --extract-path={escExtract} --target-path={escTarget} --is-silence={isInSilence}";
+                    string arguments = $"--update-mode --old-process-id={currentProcessId} --extract-path={escExtract} --target-path={escTarget} --target-version={version} --is-silence={isInSilence}";
 
                     LogHelper.WriteLogToFile($"AutoUpdate | 启动新进程的命令行: {newAppPath} {arguments}");
 
@@ -3069,6 +3085,8 @@ namespace Ink_Canvas.Helpers
                     // 关闭当前旧软件进程
                     LogHelper.WriteLogToFile("AutoUpdate | 关闭当前旧软件进程");
                     handoffStarted = true;
+                    installGate.Dispose();
+                    installGate = null;
                     App.IsAppExitByUser = true;
                     Application.Current.Dispatcher.Invoke(() =>
                     {
@@ -3093,10 +3111,12 @@ namespace Ink_Canvas.Helpers
             }
             finally
             {
+                installGate?.Dispose();
                 // 仅在更新交接失败时恢复标志位和进程保护；交接成功后主程序即将退出，不得重新加锁干扰更新进程。
                 if (!handoffStarted)
                 {
                     App.IsUpdateInstalling = false;
+                    Interlocked.Exchange(ref _installHandoffActive, 0);
                     if (wasProcessProtectionEnabled)
                     {
                         try
@@ -3110,6 +3130,192 @@ namespace Ink_Canvas.Helpers
                     }
                 }
             }
+        }
+
+        internal static bool TryValidateUpdatePayload(
+            string payloadRoot,
+            string expectedVersion,
+            out string error)
+        {
+            error = null;
+            try
+            {
+                if (string.IsNullOrWhiteSpace(payloadRoot) || !Directory.Exists(payloadRoot))
+                {
+                    error = "更新包解压目录不存在";
+                    return false;
+                }
+
+                string normalizedVersion = VersionedUpdateManifest.NormalizeVersion(expectedVersion);
+                string bootstrapRoot = Path.Combine(payloadRoot, "runtimes", "_icc_bootstrap");
+                if (Directory.Exists(bootstrapRoot))
+                {
+                    if (string.IsNullOrWhiteSpace(normalizedVersion))
+                    {
+                        string[] bootstrapApps = Directory.GetDirectories(
+                            bootstrapRoot,
+                            AppPaths.VersionedAppDirectoryPrefix + "*");
+                        if (bootstrapApps.Length != 1)
+                        {
+                            error = "无法确定运输包中的应用版本";
+                            return false;
+                        }
+                        normalizedVersion = AppPaths.GetVersionFromAppDirectoryName(
+                            Path.GetFileName(bootstrapApps[0]));
+                    }
+
+                    string bootstrapApp = Path.Combine(
+                        bootstrapRoot,
+                        AppPaths.VersionedAppDirectoryPrefix + normalizedVersion);
+                    if (!InstalledVersionManager.TryInspectInstalledAppDirectory(
+                            bootstrapApp,
+                            normalizedVersion,
+                            out _,
+                            out _,
+                            out string appError))
+                    {
+                        error = "运输包内应用不完整: " + appError;
+                        return false;
+                    }
+                    if (!File.Exists(Path.Combine(payloadRoot, AppPaths.LauncherFileName)))
+                    {
+                        error = "运输包根目录缺少启动器";
+                        return false;
+                    }
+                    if (!ValidatePayloadFileMetadataIfPresent(
+                            Path.Combine(payloadRoot, AppPaths.LauncherFileName),
+                            normalizedVersion,
+                            "运输包根启动器",
+                            out error))
+                    {
+                        return false;
+                    }
+                    return true;
+                }
+
+                if (!string.IsNullOrWhiteSpace(normalizedVersion))
+                {
+                    string directApp = AppPaths.GetVersionedAppDirectory(payloadRoot, normalizedVersion);
+                    if (Directory.Exists(directApp))
+                    {
+                        if (!InstalledVersionManager.TryInspectInstalledAppDirectory(
+                                directApp,
+                                normalizedVersion,
+                                out _,
+                                out _,
+                                out string directError))
+                        {
+                            error = "版本目录不完整: " + directError;
+                            return false;
+                        }
+                        if (!File.Exists(Path.Combine(payloadRoot, AppPaths.LauncherFileName)))
+                        {
+                            error = "更新包根目录缺少启动器";
+                            return false;
+                        }
+                        if (!ValidatePayloadFileMetadataIfPresent(
+                                Path.Combine(payloadRoot, AppPaths.LauncherFileName),
+                                normalizedVersion,
+                                "更新包根启动器",
+                                out error))
+                        {
+                            return false;
+                        }
+                        return true;
+                    }
+                }
+
+                string[] possibleExeNames = { "InkCanvasForClass.exe", "Ink Canvas.exe", "InkCanvas.exe" };
+                string entryPoint = null;
+                foreach (string exeName in possibleExeNames)
+                {
+                    string candidate = Path.Combine(payloadRoot, exeName);
+                    if (File.Exists(candidate))
+                    {
+                        entryPoint = candidate;
+                        break;
+                    }
+                }
+                if (entryPoint == null)
+                {
+                    error = "未找到主程序入口";
+                    return false;
+                }
+                if (new FileInfo(entryPoint).Length <= 0)
+                {
+                    error = "主程序入口为空文件";
+                    return false;
+                }
+
+                string baseName = Path.GetFileNameWithoutExtension(entryPoint);
+                string managedDll = Path.Combine(payloadRoot, baseName + ".dll");
+                if (!File.Exists(managedDll) &&
+                    string.Equals(baseName, "InkCanvasForClass", StringComparison.OrdinalIgnoreCase))
+                {
+                    managedDll = Path.Combine(payloadRoot, "InkCanvasForClass.dll");
+                }
+
+                bool isManaged = File.Exists(managedDll);
+                string metadataPath = isManaged ? managedDll : entryPoint;
+                if (isManaged)
+                {
+                    string runtimeConfig = Path.Combine(payloadRoot, baseName + ".runtimeconfig.json");
+                    if (!File.Exists(runtimeConfig))
+                        runtimeConfig = Path.Combine(payloadRoot, "InkCanvasForClass.runtimeconfig.json");
+                    string depsJson = Path.Combine(payloadRoot, baseName + ".deps.json");
+                    if (!File.Exists(depsJson))
+                        depsJson = Path.Combine(payloadRoot, "InkCanvasForClass.deps.json");
+                    if (!File.Exists(runtimeConfig) || !File.Exists(depsJson))
+                    {
+                        error = "框架依赖安装包缺少 runtimeconfig.json 或 deps.json";
+                        return false;
+                    }
+                }
+
+                if (!ValidatePayloadFileMetadataIfPresent(
+                        metadataPath,
+                        normalizedVersion,
+                        "主程序文件",
+                        out error))
+                {
+                    return false;
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+
+        private static bool ValidatePayloadFileMetadataIfPresent(
+            string filePath,
+            string expectedVersion,
+            string description,
+            out string error)
+        {
+            error = null;
+            if (string.IsNullOrWhiteSpace(expectedVersion) ||
+                !AppVersionFormatter.TryReadFileMetadata(
+                    filePath,
+                    out string metadataReleaseTag,
+                    out _,
+                    out _))
+            {
+                return true;
+            }
+            if (string.Equals(
+                    metadataReleaseTag,
+                    expectedVersion,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            error = $"{description}元数据版本 {metadataReleaseTag} 与目标版本 {expectedVersion} 不一致";
+            return false;
         }
 
         private static void TryStageFlatPackageDependenciesForDowngrade(string extractPath, string targetInstallRoot)
@@ -3212,6 +3418,7 @@ namespace Ink_Canvas.Helpers
                     int oldProcessId = -1;
                     string extractPath = null;
                     string targetPath = null;
+                    string targetVersion = null;
                     bool isSilence = false;
 
                     // 记录所有参数用于调试
@@ -3241,6 +3448,11 @@ namespace Ink_Canvas.Helpers
                             targetPath = ParseQuotedArgValue(arg, "--target-path=");
                             LogHelper.WriteLogToFile($"AutoUpdate | 解析到目标路径: {targetPath}");
                         }
+                        else if (arg.StartsWith("--target-version="))
+                        {
+                            targetVersion = ParseQuotedArgValue(arg, "--target-version=");
+                            LogHelper.WriteLogToFile($"AutoUpdate | 解析到目标版本: {targetVersion}");
+                        }
                         else if (arg.StartsWith("--is-silence="))
                         {
                             string silenceStr = arg.Substring("--is-silence=".Length);
@@ -3265,7 +3477,12 @@ namespace Ink_Canvas.Helpers
                         {
                             try
                             {
-                                await PerformUpdate(oldProcessId, extractPath, targetPath, isSilence);
+                                await PerformUpdate(
+                                    oldProcessId,
+                                    extractPath,
+                                    targetPath,
+                                    targetVersion,
+                                    isSilence);
                             }
                             catch (Exception updateEx)
                             {
@@ -3292,7 +3509,12 @@ namespace Ink_Canvas.Helpers
         }
 
         // 执行实际的更新操作
-        private static async Task PerformUpdate(int oldProcessId, string extractPath, string targetPath, bool isSilence)
+        private static async Task PerformUpdate(
+            int oldProcessId,
+            string extractPath,
+            string targetPath,
+            string targetVersion,
+            bool isSilence)
         {
             try
             {
@@ -3343,6 +3565,29 @@ namespace Ink_Canvas.Helpers
                     }
                 }
 
+                string updateDataRoot = Directory.Exists(
+                    Path.Combine(targetPath, AppPaths.DataDirectoryName))
+                    ? Path.Combine(targetPath, AppPaths.DataDirectoryName)
+                    : targetPath;
+                using UpdateInstallGate installGate = UpdateInstallGate.TryAcquire(
+                    updateDataRoot,
+                    TimeSpan.FromSeconds(30));
+                if (installGate == null)
+                {
+                    LogHelper.WriteLogToFile(
+                        "AutoUpdate | 另一个更新进程持有安装锁，取消本次更新",
+                        LogHelper.LogType.Warning);
+                    return;
+                }
+
+                if (!TryValidateUpdatePayload(extractPath, targetVersion, out string sourcePayloadError))
+                {
+                    LogHelper.WriteLogToFile(
+                        $"AutoUpdate | 待安装解压目录校验失败: {sourcePayloadError}",
+                        LogHelper.LogType.Error);
+                    return;
+                }
+
                 // 确保目标目录存在
                 if (!Directory.Exists(targetPath))
                 {
@@ -3382,6 +3627,16 @@ namespace Ink_Canvas.Helpers
                     }
                     return;
                 }
+
+                if (!TryValidateUpdatePayload(targetPath, targetVersion, out string targetPayloadError))
+                {
+                    LogHelper.WriteLogToFile(
+                        $"AutoUpdate | 文件复制后的目标目录校验失败，不启动更新后的程序: {targetPayloadError}",
+                        LogHelper.LogType.Error);
+                    return;
+                }
+                // Release before the final launcher migrates legacy root folders into data\.
+                installGate.Dispose();
 
                 // 清理临时文件
                 try

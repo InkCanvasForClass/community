@@ -42,6 +42,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private sealed class InstalledVersionItem
         {
             public string Version { get; set; }
+            public string DisplayVersion { get; set; }
             public string DirectoryPath { get; set; }
             public string DisplayText { get; set; }
             public long SizeBytes { get; set; }
@@ -603,7 +604,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         {
             try
             {
-                return System.Reflection.Assembly.GetExecutingAssembly().GetName().Version.ToString();
+                return AppVersionFormatter.FormatAssembly(System.Reflection.Assembly.GetExecutingAssembly());
             }
             catch
             {
@@ -912,14 +913,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void UpdateInstalledCurrentVersionText()
         {
-            string version = InstalledVersionManager.GetCurrentRuntimeVersion(App.InstallRootPath);
-            if (string.IsNullOrWhiteSpace(version) && !string.IsNullOrWhiteSpace(App.AppVersion))
-            {
-                int suffixIndex = App.AppVersion.IndexOf(' ');
-                version = suffixIndex > 0
-                    ? App.AppVersion.Substring(0, suffixIndex)
-                    : App.AppVersion;
-            }
+            string version = !string.IsNullOrWhiteSpace(App.AppVersion)
+                ? App.AppVersion
+                : InstalledVersionManager.GetCurrentRuntimeVersion(App.InstallRootPath);
             InstalledCurrentVersionText.Text = string.IsNullOrWhiteSpace(version)
                 ? UpdateStrings.Version_Unknown
                 : version;
@@ -963,6 +959,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     .Select(version => new InstalledVersionItem
                     {
                         Version = version.Version,
+                        DisplayVersion = string.IsNullOrWhiteSpace(version.DisplayVersion)
+                            ? version.Version
+                            : version.DisplayVersion,
                         DirectoryPath = version.DirectoryPath,
                         SizeBytes = version.SizeBytes,
                         IsActive = version.IsActive,
@@ -1021,23 +1020,26 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private static string BuildInstalledVersionDisplayText(InstalledAppVersion version)
         {
             string size = FormatByteSize(version.SizeBytes);
+            string displayVersion = string.IsNullOrWhiteSpace(version.DisplayVersion)
+                ? version.Version
+                : version.DisplayVersion;
             if (version.IsActive || version.IsCurrentProcess)
             {
                 return string.Format(
                     UpdateStrings.Installed_VersionCurrent,
-                    version.Version,
+                    displayVersion,
                     size);
             }
             if (version.IsPendingTarget)
             {
                 return string.Format(
                     UpdateStrings.Installed_VersionPending,
-                    version.Version,
+                    displayVersion,
                     size);
             }
             return string.Format(
                 UpdateStrings.Installed_VersionEntry,
-                version.Version,
+                displayVersion,
                 size);
         }
 
@@ -1106,6 +1108,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             bool isRollback = !string.IsNullOrWhiteSpace(currentVersion) &&
                 InstalledVersionManager.ParseVersionForSorting(target.Version) <
                 InstalledVersionManager.ParseVersionForSorting(currentVersion);
+            string displayTarget = string.IsNullOrWhiteSpace(target.DisplayVersion)
+                ? target.Version
+                : target.DisplayVersion;
 
             if (isRollback)
             {
@@ -1121,7 +1126,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             {
                 MessageBoxResult result = MessageBoxHelper.Show(
                     this,
-                    string.Format(UpdateStrings.Installed_SwitchConfirmBody, target.Version),
+                    string.Format(UpdateStrings.Installed_SwitchConfirmBody, displayTarget),
                     UpdateStrings.Installed_SwitchConfirmTitle,
                     MessageBoxButton.OKCancel,
                     MessageBoxImage.Question);
@@ -1130,7 +1135,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
             _isSwitchingLocalVersion = true;
             UpdateActionButtonsState();
-            LocalVersionStatusText.Text = string.Format(UpdateStrings.Installed_SwitchInProgress, target.Version);
+            LocalVersionStatusText.Text = string.Format(UpdateStrings.Installed_SwitchInProgress, displayTarget);
             LocalVersionStatusBorder.Visibility = Visibility.Visible;
 
             bool wasProcessProtectionEnabled = ProcessProtectionManager.Enabled;
@@ -1160,7 +1165,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 return;
             }
 
-            LogHelper.WriteLogToFile($"InstalledVersion | 用户确认切换到本地版本 {target.Version}");
+            LogHelper.WriteLogToFile($"InstalledVersion | 用户确认切换到本地版本 {displayTarget} ({target.Version})");
             App.IsAppExitByUser = true;
             Application.Current.Shutdown();
         }

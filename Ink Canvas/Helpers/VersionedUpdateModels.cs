@@ -78,6 +78,9 @@ namespace Ink_Canvas.Helpers
             var archivePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             bool hasEntryPoint = false;
             bool hasLauncher = false;
+            bool hasAppLibrary = false;
+            bool hasRuntimeConfig = false;
+            bool hasDepsJson = false;
 
             foreach (var file in Files)
             {
@@ -99,6 +102,21 @@ namespace Ink_Canvas.Helpers
                 if (string.Equals(finalPath, expectedEntryPoint, StringComparison.OrdinalIgnoreCase))
                     hasEntryPoint = true;
                 if (isLauncher) hasLauncher = true;
+                if (string.Equals(
+                        finalPath,
+                        $"app-{normalizedVersion}/InkCanvasForClass.dll",
+                        StringComparison.OrdinalIgnoreCase))
+                    hasAppLibrary = true;
+                if (string.Equals(
+                        finalPath,
+                        $"app-{normalizedVersion}/InkCanvasForClass.runtimeconfig.json",
+                        StringComparison.OrdinalIgnoreCase))
+                    hasRuntimeConfig = true;
+                if (string.Equals(
+                        finalPath,
+                        $"app-{normalizedVersion}/InkCanvasForClass.deps.json",
+                        StringComparison.OrdinalIgnoreCase))
+                    hasDepsJson = true;
 
                 if (file.Size < 0 || file.CompressedSize < 0 || file.DataOffset < 0)
                     return Fail($"清单文件大小无效: {finalPath}", out error);
@@ -112,6 +130,12 @@ namespace Ink_Canvas.Helpers
                 return Fail("清单未声明版本入口程序", out error);
             if (!hasLauncher)
                 return Fail("清单未声明根目录启动器", out error);
+            if (!hasAppLibrary)
+                return Fail("清单未声明主程序集", out error);
+            if (!hasRuntimeConfig)
+                return Fail("清单未声明 runtimeconfig.json", out error);
+            if (!hasDepsJson)
+                return Fail("清单未声明 deps.json", out error);
 
             return true;
         }

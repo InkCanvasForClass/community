@@ -33,6 +33,7 @@ namespace Ink_Canvas.Helpers
         private static readonly TimeSpan ManifestTimeout = TimeSpan.FromSeconds(20);
         private static readonly TimeSpan RangeRequestTimeout = TimeSpan.FromMinutes(2);
         private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
+        private static readonly SemaphoreSlim IncrementalStageGate = new SemaphoreSlim(1, 1);
         private static readonly ConcurrentDictionary<string, string> ExpectedPackageHashes =
             new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -258,10 +259,20 @@ namespace Ink_Canvas.Helpers
                 {
                     string candidateDir = ResolveTransactionPath(dataRoot, pending.AppCandidatePath);
                     return !string.IsNullOrWhiteSpace(candidateDir) &&
-                           File.Exists(Path.Combine(candidateDir, AppPaths.LauncherFileName));
+                           InstalledVersionManager.TryInspectInstalledAppDirectory(
+                               candidateDir,
+                               version,
+                               out _,
+                               out _,
+                               out _);
                 }
 
-                return File.Exists(AppPaths.GetVersionedEntryPoint(installRoot, version));
+                return InstalledVersionManager.TryInspectInstalledAppDirectory(
+                    AppPaths.GetVersionedAppDirectory(installRoot, version),
+                    version,
+                    out _,
+                    out _,
+                    out _);
             }
             catch
             {
@@ -443,6 +454,10 @@ namespace Ink_Canvas.Helpers
 
                 // A pending transaction means the user downloaded an update but has not confirmed install yet.
                 if (File.Exists(AppPaths.GetPendingTransactionFilePath(dataRoot))) return;
+                using UpdateInstallGate cleanupGate = UpdateInstallGate.TryAcquire(
+                    dataRoot,
+                    TimeSpan.FromMilliseconds(100));
+                if (cleanupGate == null) return;
 
                 DeleteDirectoryIfExists(AppPaths.GetUpdateCacheDirectory(dataRoot));
                 DeleteDirectoryIfExists(AppPaths.GetUpdateStagingDirectory(dataRoot));
@@ -470,6 +485,55 @@ namespace Ink_Canvas.Helpers
             Action<double, string> progressCallback,
             CancellationToken cancellationToken,
             string currentRuntimeDirectoryOverride = null)
+        {
+            if (!IncrementalStageGate.Wait(0))
+            {
+                LogHelper.WriteLogToFile(
+                    "IncrementalUpdate | 已有增量更新准备任务正在进行，忽略重复任务",
+                    LogHelper.LogType.Warning);
+                return false;
+            }
+
+            try
+            {
+                using UpdateInstallGate installGate = UpdateInstallGate.TryAcquire(
+                    dataRoot,
+                    TimeSpan.FromSeconds(10));
+                if (installGate == null)
+                {
+                    LogHelper.WriteLogToFile(
+                        "IncrementalUpdate | 另一个进程正在准备或安装更新，取消本次增量准备",
+                        LogHelper.LogType.Warning);
+                    return false;
+                }
+
+                return await StageVersionCoreAsync(
+                    installRoot,
+                    dataRoot,
+                    version,
+                    manifest,
+                    client,
+                    packageUrl,
+                    progressCallback,
+                    cancellationToken,
+                    currentRuntimeDirectoryOverride).ConfigureAwait(false);
+            }
+            finally
+            {
+                IncrementalStageGate.Release();
+            }
+        }
+
+        private static async Task<bool> StageVersionCoreAsync(
+            string installRoot,
+            string dataRoot,
+            string version,
+            VersionedUpdateManifest manifest,
+            HttpClient client,
+            string packageUrl,
+            Action<double, string> progressCallback,
+            CancellationToken cancellationToken,
+            string currentRuntimeDirectoryOverride)
         {
             string stagingRoot = Path.Combine(
                 AppPaths.GetUpdateStagingDirectory(dataRoot),
@@ -556,6 +620,31 @@ namespace Ink_Canvas.Helpers
                 bool needsAppSwap = plan.Files.Any(
                     f => !f.IsLauncher && f.Action != VersionedUpdateFileAction.Unchanged);
                 bool targetExists = Directory.Exists(targetAppDirectory);
+                if (needsAppSwap &&
+                    !InstalledVersionManager.TryInspectInstalledAppDirectory(
+                        stagingAppDirectory,
+                        version,
+                        out _,
+                        out _,
+                        out string stagingValidationError))
+                {
+                    throw new InvalidDataException(
+                        "暂存版本目录不完整: " + stagingValidationError);
+                }
+                string existingValidationError = null;
+                bool existingTargetValid = targetExists &&
+                    InstalledVersionManager.TryInspectInstalledAppDirectory(
+                        targetAppDirectory,
+                        version,
+                        out _,
+                        out _,
+                        out existingValidationError);
+                if (!needsAppSwap && !existingTargetValid)
+                {
+                    throw new InvalidDataException(
+                        "已存在版本目录不完整，无法跳过下载: " + (existingValidationError ?? "目录不存在"));
+                }
+
                 bool isInPlaceRepair = needsAppSwap && targetExists &&
                     string.Equals(
                         AppPaths.NormalizeDirectory(currentRuntimeDirectory),
@@ -577,6 +666,16 @@ namespace Ink_Canvas.Helpers
                     DeleteDirectoryIfExists(payloadAppDirectory);
                     Directory.CreateDirectory(Path.GetDirectoryName(payloadAppDirectory));
                     MoveDirectoryWithFallback(stagingAppDirectory, payloadAppDirectory);
+                    if (!InstalledVersionManager.TryInspectInstalledAppDirectory(
+                            payloadAppDirectory,
+                            version,
+                            out _,
+                            out _,
+                            out string payloadValidationError))
+                    {
+                        throw new InvalidDataException(
+                            "同版本修复候选目录不完整: " + payloadValidationError);
+                    }
                     appCandidateRelativePath = Path.Combine(
                         AppPaths.UpdateDirectoryName,
                         "payload",
@@ -613,6 +712,17 @@ namespace Ink_Canvas.Helpers
                             }
                             throw;
                         }
+                    }
+
+                    if (!InstalledVersionManager.TryInspectInstalledAppDirectory(
+                            targetAppDirectory,
+                            version,
+                            out _,
+                            out _,
+                            out string targetValidationError))
+                    {
+                        throw new InvalidDataException(
+                            "切换后的版本目录不完整: " + targetValidationError);
                     }
                 }
 
@@ -935,6 +1045,18 @@ namespace Ink_Canvas.Helpers
                 targetAppDirectory = AppPaths.GetVersionedAppDirectory(rootPath, version);
                 string targetEntryPoint = AppPaths.GetVersionedEntryPoint(rootPath, version);
 
+                LogHelper.WriteLogToFile(
+                    $"LayoutUpdate | 开始切换版本 {version}，等待旧进程 {oldProcessId} 退出");
+                WaitForOldProcess(oldProcessId);
+
+                using UpdateInstallGate layoutGate = UpdateInstallGate.TryAcquire(
+                    dataRootPath,
+                    TimeSpan.FromSeconds(10));
+                if (layoutGate == null)
+                {
+                    throw new InvalidOperationException("另一个更新事务正在进行");
+                }
+
                 var pending = VersionedLayoutStore.ReadPending(dataRootPath);
                 if (pending != null &&
                     !string.Equals(
@@ -948,18 +1070,26 @@ namespace Ink_Canvas.Helpers
                 string appCandidateDirectory = ResolveTransactionPath(dataRootPath, pending?.AppCandidatePath);
                 if (appCandidateDirectory != null)
                 {
-                    string candidateEntry = Path.Combine(appCandidateDirectory, AppPaths.LauncherFileName);
-                    if (!File.Exists(candidateEntry))
-                        throw new FileNotFoundException("待替换的同版本修复目录入口不存在", candidateEntry);
+                    if (!InstalledVersionManager.TryInspectInstalledAppDirectory(
+                            appCandidateDirectory,
+                            version,
+                            out _,
+                            out _,
+                            out string candidateError))
+                    {
+                        throw new FileNotFoundException(
+                            "待替换的同版本修复目录不完整: " + candidateError);
+                    }
                 }
-                else if (!File.Exists(targetEntryPoint))
+                else if (!InstalledVersionManager.TryInspectInstalledAppDirectory(
+                             targetAppDirectory,
+                             version,
+                             out _,
+                             out _,
+                             out string targetError))
                 {
-                    throw new FileNotFoundException("待切换版本入口不存在", targetEntryPoint);
+                    throw new FileNotFoundException("待切换版本目录不完整: " + targetError);
                 }
-
-                LogHelper.WriteLogToFile(
-                    $"LayoutUpdate | 开始切换版本 {version}，等待旧进程 {oldProcessId} 退出");
-                WaitForOldProcess(oldProcessId);
 
                 if (appCandidateDirectory != null)
                 {
@@ -972,10 +1102,18 @@ namespace Ink_Canvas.Helpers
                     }
                     // 当前交接进程本身运行于 appCandidateDirectory 内，因此采用复制而非移动，
                     // 后续由 --final-app 启动后的 CleanupTemporaryUpdateData 清理 payload。
-                    CopyDirectoryOverwrite(appCandidateDirectory, targetAppDirectory);
-                    if (!File.Exists(targetEntryPoint))
-                        throw new FileNotFoundException("同版本修复替换后缺少入口程序", targetEntryPoint);
                     appReplaced = true;
+                    CopyDirectoryOverwrite(appCandidateDirectory, targetAppDirectory);
+                    if (!InstalledVersionManager.TryInspectInstalledAppDirectory(
+                            targetAppDirectory,
+                            version,
+                            out _,
+                            out _,
+                            out string replacedError))
+                    {
+                        throw new InvalidDataException(
+                            "同版本修复替换后的目录不完整: " + replacedError);
+                    }
                 }
 
                 previousState = VersionedLayoutStore.ReadState(dataRootPath);

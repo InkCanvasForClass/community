@@ -1504,29 +1504,7 @@ namespace Ink_Canvas
             // 第一阶段只读取 UIA 所需的少量配置；其余设置、主题和启动画面延后到交接判定之后。
             bool shouldUseUIAccess = TryGetUIAccessStartupOptions(parsedSettings, out bool useProcessToken);
 
-            var version = Assembly.GetExecutingAssembly().GetName().Version;
-            var informationalVersion = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>();
-            string versionString = version.Major + "." + version.Minor + "." + version.Build + "." + version.Revision;
-            if (informationalVersion != null)
-            {
-                string infoVersion = informationalVersion.InformationalVersion;
-                int metadataIndex = infoVersion.IndexOf('+');
-                if (metadataIndex > 0)
-                {
-                    string releaseTag = infoVersion.Substring(0, metadataIndex);
-                    string buildMetadata = infoVersion.Substring(metadataIndex + 1);
-                    versionString = releaseTag +
-                                    (string.IsNullOrWhiteSpace(buildMetadata) ? "" : " (" + buildMetadata + ")");
-                }
-                else
-                {
-                    int lastDotIndex = infoVersion.LastIndexOf('.');
-                    if (lastDotIndex >= 0 && lastDotIndex < infoVersion.Length - 7)
-                    {
-                        versionString += " (" + infoVersion.Substring(lastDotIndex + 1) + ")";
-                    }
-                }
-            }
+            string versionString = AppVersionFormatter.FormatAssembly(Assembly.GetExecutingAssembly());
             AppVersion = versionString;
             LogHelper.NewLog(string.Format("Ink Canvas Starting (Version: {0})", versionString));
 

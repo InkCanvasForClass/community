@@ -1,4 +1,5 @@
 using Newtonsoft.Json;
+using Ink_Canvas.Helpers;
 using System;
 using System.IO;
 using System.Reflection;
@@ -305,40 +306,11 @@ namespace Ink_Canvas.Windows
         {
             try
             {
-                var version = Assembly.GetExecutingAssembly().GetName().Version;
-                if (version != null)
-                {
-                    VersionTextBlock.Text = $"v{version.Major}.{version.Minor}.{version.Build}.{version.Revision}";
-                    var informationalVersion = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>();
-                    if (informationalVersion != null)
-                    {
-                        string infoVersion = informationalVersion.InformationalVersion;
-                        int metadataIndex = infoVersion.IndexOf('+');
-                        if (metadataIndex > 0)
-                        {
-                            string releaseTag = infoVersion.Substring(0, metadataIndex);
-                            string buildMetadata = infoVersion.Substring(metadataIndex + 1);
-                            VersionTextBlock.Text = "v" + releaseTag +
-                                                    (string.IsNullOrWhiteSpace(buildMetadata) ? "" : " (" + buildMetadata + ")");
-                        }
-                        else
-                        {
-                            int lastDotIndex = infoVersion.LastIndexOf('.');
-                            if (lastDotIndex >= 0 && lastDotIndex < infoVersion.Length - 7)
-                            {
-                                VersionTextBlock.Text += " (" + infoVersion.Substring(lastDotIndex + 1) + ")";
-                            }
-                        }
-                    }
-                }
-                else
-                {
-                    VersionTextBlock.Text = "v1.7.18.10";
-                }
+                VersionTextBlock.Text = "v" + AppVersionFormatter.FormatAssembly(Assembly.GetExecutingAssembly());
             }
             catch
             {
-                VersionTextBlock.Text = "v1.7.18.10";
+                VersionTextBlock.Text = "vUNKNOWN";
             }
         }
 

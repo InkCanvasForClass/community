@@ -30,4 +30,14 @@
   <PropertyGroup Condition="'$(Platform)' == 'ARM64'">
     <PlatformTarget>ARM64</PlatformTarget>
   </PropertyGroup>
+  <Target Name="SetLauncherAssemblyInformationalVersion" DependsOnTargets="GetBuildVersion" AfterTargets="GetBuildVersion">
+    <PropertyGroup>
+      <_ShortSha Condition="'$(GitCommitIdShort)' != ''">$(GitCommitIdShort)</_ShortSha>
+      <_ShortSha7 Condition="'$(GitCommitIdShort)' == ''">UNKNOWN</_ShortSha7>
+      <_ShortSha7 Condition="'$(GitCommitIdShort)' != ''">$(_ShortSha.Substring(0, 7))</_ShortSha7>
+      <_LauncherReleaseTag Condition="'$(InkCanvasReleaseTag)' != ''">$(InkCanvasReleaseTag)</_LauncherReleaseTag>
+      <_LauncherReleaseTag Condition="'$(InkCanvasReleaseTag)' == ''">$(AssemblyVersion)</_LauncherReleaseTag>
+      <AssemblyInformationalVersion>$(_LauncherReleaseTag)+$(_ShortSha7)</AssemblyInformationalVersion>
+    </PropertyGroup>
+  </Target>
 </Project>
