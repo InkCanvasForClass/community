@@ -857,6 +857,12 @@ jobs:
           dotnetNote=$'> **此版本基于 .NET 10 构建**\n\n'
           originalChangelog="${dotnetNote}${originalChangelog}"
 
+          # GitHub Release 正文上限为 125000 字符；超长历史日志只保留应用内可读的前缀。
+          maxOriginalChars=90000
+          if [ "${#originalChangelog}" -gt "$maxOriginalChars" ]; then
+            originalChangelog="${originalChangelog:0:$maxOriginalChars}"$'\n\n> 更新日志过长，已截断；完整记录请查看仓库提交历史。\n'
+          fi
+
           # 安装包说明
           packageGuide=$'\n## 安装包说明\n'
           printf -v packageGuideLine -- '- `InkCanvasForClass.CE.%s-x64-net10.zip` / `InkCanvasForClass.CE.%s-x64-net10.Setup.exe`：x64；ZIP 为旧更新器兼容运输包，Setup 为直装安装器；框架依赖\n' "$version" "$version"
