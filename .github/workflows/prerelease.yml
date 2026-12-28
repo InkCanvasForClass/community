@@ -277,6 +277,16 @@ jobs:
           fetch-depth: 1
           submodules: recursive
 
+      - name: Apply exact release version
+        shell: pwsh
+        run: |
+          $version = "${{ needs.prepare.outputs.version }}"
+          $path = "version.json"
+          $config = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+          $config.version = $version
+          $config | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $path -Encoding UTF8
+          Write-Host "Applied exact release version $version to version.json"
+
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v3
 
@@ -317,6 +327,25 @@ jobs:
             $publishArgs += @("--runtime", "${{ matrix.rid }}")
           }
           dotnet publish @publishArgs
+
+      - name: Validate release version metadata
+        shell: pwsh
+        run: |
+          $version = "${{ needs.prepare.outputs.version }}"
+          $commit = "${{ github.sha }}".Substring(0, 7)
+          $expected = "$version.$commit"
+          $publishDir = "artifacts/publish/${{ matrix.architecture }}-${{ matrix.mode }}"
+          $dllPath = Join-Path $publishDir "InkCanvasForClass.dll"
+          $exePath = Join-Path $publishDir "InkCanvasForClass.exe"
+          $target = if (Test-Path -LiteralPath $dllPath) { $dllPath } else { $exePath }
+          if (-not (Test-Path -LiteralPath $target)) {
+            throw "Version metadata target does not exist: $publishDir"
+          }
+          $actual = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($target).ProductVersion
+          Write-Host "$target -> $actual"
+          if ($actual -ne $expected) {
+            throw "Release metadata mismatch for $target. Expected '$expected', got '$actual'."
+          }
 
       - name: Install VSTO Runtime
         shell: pwsh
