@@ -22,6 +22,7 @@ namespace InkCanvas.Calibration.Tests
             SeverityBehaviorMatchesPolicy();
             PolicyClientPrefersNewestRevisionAndCNBFallback();
             PolicyEngineIsEnabledOnlyForStableBridgeAndNewer();
+            DeviceOverrideRoutesOnlyTheMatchingDevice();
         }
 
         private static void ValidPolicyRoutesOneStepAtATime()
@@ -238,6 +239,50 @@ namespace InkCanvas.Calibration.Tests
                 "the stable net10 bridge must use policy-controlled updates");
             Check(AutoUpdateHelper.UsesPolicyControlledUpdates("1.8.1.99"),
                 "future stable versions must remain policy controlled");
+        }
+
+        private static void DeviceOverrideRoutesOnlyTheMatchingDevice()
+        {
+            JObject json = CreatePolicy();
+            string deviceHash = UpdatePolicyEngine.HashDeviceId("Device-A");
+            json["deviceOverrides"] = new JObject
+            {
+                [deviceHash] = new JObject
+                {
+                    ["target"] = "1.8.1.5",
+                    ["severity"] = "critical",
+                    ["reason"] = "Assigned test target"
+                }
+            };
+            UpdatePolicyDocument policy = Parse(json, "stable", "net10");
+
+            UpdatePolicyDecision assigned = UpdatePolicyEngine.Evaluate(
+                policy, "1.8.1.1", UpdateChannel.Release, "net10", "device-a", Now);
+            Check(assigned.Status == UpdatePolicyDecisionStatus.UpdateAvailable &&
+                  assigned.Version == "1.8.1.5" &&
+                  assigned.Severity == UpdatePolicySeverity.Critical &&
+                  assigned.IsBlocking,
+                "assigned device must follow its explicit override");
+
+            UpdatePolicyDecision other = UpdatePolicyEngine.Evaluate(
+                policy, "1.8.1.1", UpdateChannel.Release, "net10", "device-b", Now);
+            Check(other.Status == UpdatePolicyDecisionStatus.UpdateAvailable &&
+                  other.Version == "1.8.1.4" &&
+                  other.Severity == UpdatePolicySeverity.Required,
+                "unassigned device must remain on the normal chain");
+
+            JObject bad = CreatePolicy();
+            bad["deviceOverrides"] = new JObject
+            {
+                [deviceHash] = new JObject
+                {
+                    ["target"] = "9.9.9.9",
+                    ["severity"] = "required"
+                }
+            };
+            Check(!UpdatePolicyEngine.TryParseAndValidate(
+                bad.ToString(), "stable", "net10", out _, out _),
+                "device override without package metadata must fail validation");
         }
 
         private static UpdatePolicyDocument Parse(JObject json, string channel, string track)
