@@ -846,6 +846,15 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private void SkipVersionButton_Click(object sender, RoutedEventArgs e)
         {
             if (string.IsNullOrEmpty(_remoteVersion)) return;
+            if (_remoteLineGroup?.IsPolicyControlled == true &&
+                _remoteLineGroup.PolicySeverity.HasValue &&
+                !UpdatePolicyEngine.AllowsSkip(_remoteLineGroup.PolicySeverity.Value))
+            {
+                LogHelper.WriteLogToFile(
+                    $"ManualUpdate | Policy severity {_remoteLineGroup.PolicySeverity.Value} does not allow skipping {_remoteVersion}",
+                    LogHelper.LogType.Warning);
+                return;
+            }
 
             SettingsManager.Settings.Startup.SkippedVersion = _remoteVersion;
             SettingsManager.SaveSettingsToFile();
