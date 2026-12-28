@@ -70,10 +70,10 @@ Important consequences:
 
 Migration bridge releases remain in `InkCanvasForClass/community`. All
 post-migration releases move to a newly created
-`InkCanvasForClass/community-release` repository. The already-published
-`community-update` repository is frozen and is not renamed, because GitHub
-redirects and CNB mirroring could otherwise let old clients reach the new
-repository through their hard-coded old name.
+`InkCanvasForClass/community-release` repository. The former
+`community-update` repository has been deleted and returns HTTP 404. It must
+not be recreated, renamed or reused: old `.6/.7` clients still hard-code that
+name, so recreating it would let them bypass the bridge boundary.
 
 ### 2.1 Final Bridge Releases
 
@@ -95,16 +95,21 @@ legacy clients -> 1.8.1.8 (net6) / 1.8.1.9 (net10)
 
 ### 2.2 Releases After The Boundary
 
-Starting with the first policy-only release, for example
-`1.8.1.10-preview1`:
+Starting with the first policy-only release, currently
+`1.8.1.10-preview2`:
 
 - Publish assets, the unified package manifest, and the GitHub Release in
   `InkCanvasForClass/community-release`, not `community` or the old
   `community-update`.
-- Publish the release as a normal (non-prerelease) GitHub Release.
-- Use the normal version tag, for example `1.8.1.10-preview1`. The update
-  repository may mark its newest stable release as GitHub Latest normally.
-- Do not update legacy `AutomaticUpdateVersionControl.txt` pointers.
+- Publish preview and beta builds with `prerelease=true`; stable builds use
+  `prerelease=false`.
+- Use the normal version tag, for example `1.8.1.10-preview2`. Immutable
+  Release names cannot be reused after deletion, so a withdrawn prerelease is
+  superseded with the next sequence.
+- Do not update legacy `AutomaticUpdateVersionControl.txt` pointers in
+  `community` or `community-beta`. Channel branches inside `community-release`
+  are only compatibility pointers for policy clients and do not replace
+  `update-policy`.
 - Do not add these releases to the old smart-update platform.
 - Each package entry in `update-policy.json` records its `releaseTag`; new
   builds use that tag in release asset URLs.
@@ -116,9 +121,9 @@ Why this works:
 - No published build of `1.8.1.6/.7` contains the `community-release` name.
   They only read `community`, `community-beta`, and the old
   `community-update`.
-- The old `community-update` release list and branches stay frozen; they
-  contain no future policy releases.
-- Smart-update platform records remain frozen at `.8/.9`.
+- The old `community-update` repository is deleted; no release list or branch
+  remains that can expose future policy releases.
+- Legacy smart-update platform records must not receive `.10+` releases.
 - New policy-capable builds read only the separate `update-policy` branch and
   accept normal version tags in `community-release`.
 
@@ -266,11 +271,18 @@ writing. It should require a save/restart confirmation first.
       and silent-update gating. Critical blocking UI and deadline handling are
       still pending.
 - [ ] P5: Add repository release gates:
-      legacy boundary at `.8/.9`, future releases in `community-release`,
-      old `community-update`, legacy pointers, and platform records frozen.
-- [ ] P6: Add CNB verification and delayed-pointer publication.
-- [ ] P7: Build and verify the net6 `.8` bridge, the net10 `.9` bridge, and
-      simulated `.99` policy routes using old-client behavior fixtures.
+      `.8/.9` remain in `community`, `.10+` publish only in
+      `community-release`, and `community-update` is deleted. Release
+      immutability is enabled. Remaining: keep legacy smart-update platform
+      records away from post-migration releases.
+- [ ] P6: Verify CNB policy/assets and delayed publication. Completed:
+      `post_release` verifies the published GitHub manifest, writes its
+      SHA-256 into `update-policy`, and adds the single-hop route
+      automatically. Remaining: confirm CNB mirror behavior after it catches
+      up; GitHub remains the immediate policy source.
+- [x] P7: Build and verify the net6 `.8` bridge, the net10 `.9` bridge, and
+      `1.8.1.10-preview2` against the live policy files using the compiled
+      policy engine.
 
 ## 7. Verification Matrix
 
@@ -279,7 +291,7 @@ Automated and release checks must prove:
 1. `1.8.0.0-.16` cannot see `community-release` policy releases.
 2. `1.8.1.0-.4` cannot see `community-release` policy releases.
 3. `1.8.1.5` cannot see `community-release` policy releases.
-4. `1.8.1.6/.7` only know `community`, `community-beta`, and the frozen
+4. `1.8.1.6/.7` only know `community`, `community-beta`, and the deleted
    `community-update`; none contains future policy releases.
 5. `1.8.1.8/.9` select only the exact next policy target.
 6. A `1 -> 4 -> 5` chain never installs version 5 directly from version 1.

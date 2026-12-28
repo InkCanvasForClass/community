@@ -1,120 +1,108 @@
 # 发版流程、更新通道与迁移版本
 
-本文档是迁移期间的发布拓扑说明。日期：2026-12-27。
+日期：2026-12-28。本文档描述当前实际生效的仓库边界、更新策略与发布门禁。
 
 ## 1. 仓库职责
 
 | 仓库 | 职责 |
 | --- | --- |
-| `InkCanvasForClass/community` | 源码主仓；发布独立的 `1.8.1.6`（仅 net6）和 `1.8.1.7`（仅 net10） |
-| `InkCanvasForClass/community-beta` | 旧客户端测试通道；镜像主仓的独立迁移 Release |
-| `InkCanvasForClass/community-update` | `.NET 10` 后续版本更新源；承载 `.8+` 的 stable、beta、preview 通道 |
+| `InkCanvasForClass/community` | 源码主仓；只承载最终迁移桥 `1.8.1.8`（net6）和 `1.8.1.9`（net10） |
+| `InkCanvasForClass/community-release` | `1.8.1.10+` 的资产、manifest、`update-policy` 分支和通道指针 |
+| `InkCanvasForClass/community-beta` | 旧客户端兼容镜像；只同步主仓 stable 发布 |
+| `InkCanvasForClass/community-update` | 已删除并返回 404，禁止重建、改名或向该名称发布任何内容 |
 
-不能把 `.6` 和 `.7` 合成一个 Release，也不能在 `.6` Release 中保留任何 `-net10` 包。
+不能在 `.8` 或 `.9` 中混入另一运行时的资产，也不能把 `.10+` 发回
+`community`。旧客户端仍硬编码 `community-update`，重建该仓库会让旧版本绕过
+迁移边界。
 
-## 2. 当前发布结果
+## 2. 当前发布边界
 
-### 2.1 `1.8.1.6`
+### 2.1 最终迁移桥
 
-- 分支：`release/net6-1.8.1.6`
-- 基线：net6 `1.8.1.4` 加最小更新与发版补丁
-- 提交必须带 `[net6 only]` 标记
-- 发布位置：`community` 和 `community-beta`
-- 资产：只允许 net6，共 14 个 ZIP / Setup
-- 指针：`community/net6 = 1.8.1.6`，`community-beta/net6 = 1.8.1.6`
-- `Auto` 的 stable 更新目标为 `community/net10` 中的 `1.8.1.7`
-- 只有 `Preview` / `Beta` 才查询 `community-update`，用于接收 `1.8.1.8-previewN`
+- `1.8.1.8`：net6，主仓 `community`，基线为 `1.8.1.6` 加策略更新补丁。
+- `1.8.1.9`：net10，主仓 `community`，基线为 `1.8.1.7` 加策略更新补丁。
+- 两者是稳定版，安装后由 `UsesPolicyControlledUpdates` 启用策略更新引擎。
+- `.8/.9` 已发布给用户，禁止移动标签或重新上传资产。
 
-### 2.2 `1.8.1.7`
+旧的 `1.8.1.6/.7` 不包含 `community-release` 名称，只能看到主仓
+`community` 和旧 `community-beta`。它们不能直接发现 `.10+`。
 
-- 分支：`release/net10-1.8.1.7`
-- 基线：net10 `1.8.1.2` 加最小更新与发版补丁，禁止使用 net10 主线业务代码
-- 发布位置：`community` 和 `community-beta`
-- 资产：只允许 net10，共 8 个资产：
-  - 6 个严格命名包：x64 / x86 / arm64 各一份 ZIP 和 Setup
-  - `...-x64.zip`：`...-x64-net10.zip` 的字节级副本，供旧 x64 更新器兼容
-  - `...zip`：`...-x86-net10.zip` 的字节级副本，供旧 x86 更新器兼容
-- 指针：`community/net10 = 1.8.1.7`，`community-beta/main = 1.8.1.7`
-- stable 读取 `community/net10`
-- Preview / Beta 读取 `community-update/preview` / `beta`
+### 2.2 策略版本
 
-### 2.3 `1.8.1.8-preview1` 及以后
-
-- 使用当前 `net10` 代码直接编译和发布
-- 目标仓库固定为 `community-update`
-- 发布参数：
-  - `release_channel = preview`
-  - `release_scope = net10-only`
-  - `release_version = 1.8.1.8-preview1`
-- Release 必须是 `prerelease=true`，正文含 `<!-- icc-update-channel: preview -->`
-- 必须包含三架构严格 `-net10` ZIP / Setup 和统一 `.manifest.json`
-- 发布完成后更新 `community-update/preview`
+- 首个策略版本为 `1.8.1.10-preview2`，位于 `community-release`。
+- 原 `1.8.1.10-preview1` 因预发布版本误跳过策略引擎已撤下，没有可用
+  Release；其源标签只保留用于 prerelease 序号历史，不能再次使用该名称。
+- `community-release` 已开启 Release immutability。删除过的 immutable tag
+  名称不能重用，撤回后必须递增 `-previewN` 或版本号。
+- `prerelease` 与 `beta` 发布必须是 `prerelease=true`，稳定版为
+  `prerelease=false`，正文必须包含对应 `icc-update-channel` 标记。
 
 ## 3. 客户端路由
 
-### 3.1 `1.8.1.6`
+### 3.1 策略客户端（`.8/.9/.10+`）
 
-| 设置 | 检查位置 | 结果 |
+- stable：读取 `update-policy/stable/net6.json` 或 `stable/net10.json`。
+- beta：读取 `update-policy/beta/net10.json`。
+- preview：读取 `update-policy/preview/net10.json`。
+- 策略文件同时从 GitHub、raw、gh-proxy 与 CNB 拉取，选择有效的最高
+  `revision`；镜像滞后不能覆盖较新的缓存。
+- 策略目标必须命中一个非重叠 `steps` 区间，禁止从当前版本直接跳向
+  `latest`。
+- 预发布版本只有在基础版本大于等于 `1.8.1.10` 时才启用策略引擎；
+  `1.8.1.8-preview*` 与 `1.8.1.9-preview*` 不属于策略版本。
+
+当前稳定边界：
+
+| 当前版本 | 通道 | 结果 |
 | --- | --- | --- |
-| `Auto` + stable | `community/releases` 与 `community/net10` | 获取 `1.8.1.7` net10 |
-| Preview | `community-update/releases` 与 `preview` | 获取标记为 preview 的 `.8-previewN` |
-| Beta | `community-update/releases` 与 `beta` | 获取 beta Release |
-| 显式 net6 | `community/net6` | 只接受 net6 正式版 |
+| `1.8.1.8` | stable/net6 | `UpToDate` |
+| `1.8.1.9` | stable/net10 | `UpToDate` |
+| `1.8.1.9` | beta/net10 | `UpToDate` |
+| `1.8.1.8` | preview/net10 | 单跳到 `1.8.1.10-preview2` |
+| `1.8.1.9` | preview/net10 | 单跳到 `1.8.1.10-preview2` |
+| `1.8.1.10-preview2` | preview/net10 | `UpToDate` |
 
-### 3.2 `1.8.1.7`
+### 3.2 旧客户端
 
-| 设置 | 检查位置 | 结果 |
-| --- | --- | --- |
-| stable | `community/releases` 与 `community/net10` | 已等于当前版本，不降级 |
-| Preview | `community-update/releases` 与 `preview` | 获取 `.8-previewN` |
-| Beta | `community-update/releases` 与 `beta` | 获取 beta Release |
+`1.8.0.x`、`1.8.1.0-.5` 与 `.6/.7` 的差异、运行时过滤和智慧更新限制见
+`docs/update-control-plan.md`。不要把任何 `.10+` 发布到 `community`、
+`community-beta` 或 `community-update`。
 
-### 3.3 旧客户端限制
+## 4. 发布流程
 
-`1.8.1.0` 到 `1.8.1.4` 会直接读取 GitHub `/releases/latest`，没有运行时过滤，也没有先读分支指针。
-因此同一仓库同时存在两个正式 Release 时，它们都只能看到最新创建的那个，不能按运行时自动分流：
+1. 在审阅过的 `net10` 提交上创建版本标签，预发布使用
+   `x.y.z-previewN` 或 `x.y.z-betaN`。
+2. 推送标签触发 `.github/workflows/prerelease.yml`，所有资产发布到
+   `community-release`。
+3. 工作流只接受三架构 `-net10` ZIP / Setup 与统一
+   `InkCanvasForClass.CE.<version>.manifest.json`；缺任何必需资产不得发布。
+4. `release` 阶段生成正文并将超长 changelog 截断到 GitHub 125000 字符
+   限制以内，避免已经上传资产后发布失败。
+5. `post_release` 先从远端下载 manifest 与构建产物逐字节比对，再运行
+   `build/update-release-policy.mjs` 写入包 SHA 和单跳区间。
+6. 自动策略默认只新增“上一 `latest` 到新版本”的 `optional` 单跳。
+   `workflow_dispatch` 可显式选择 `recommended/required/critical`。复杂
+   中转链或多运行时首跳仍由人工审阅策略后再发布。
+7. 下载镜像同步是可选的 `continue-on-error` 步骤，不能阻断正式发布。
+8. CNB 同步允许延迟。策略层使用 GitHub 兜底并在 CNB 更新后取较高有效
+   `revision`，不得因为 CNB 暂时 404 而阻塞 GitHub 发布。
 
-- `1.8.1.1` / `1.8.1.2` 是 net10；禁用失效的“智慧更新”后，它们现在正确选择主仓 `.7`。
-- `1.8.1.0` / `1.8.1.3` / `1.8.1.4` 是 net6；它们也会命中 `.7`，无法仅靠 GitHub Release 命名自动改选 `.6`。
-- `1.8.1.5` 虽有运行时命名过滤，但 `.7` 的旧更新器兼容别名也会让它选择 `.7`。
+## 5. 下载与增量更新
 
-旧“智慧更新”接口数据库缺失，当前会对所有旧版本返回无更新，导致默认打开智慧更新的旧客户端不会回退 GitHub。
-要让旧 net6 客户端与旧 net10 客户端同时自动分流，只能恢复该接口按客户端版本返回正确目标，
-或者接受分阶段发布策略。不能通过把 net6 和 net10 混进同一个 Release 来绕过。
+- 策略客户端从 `community-release` 的版本标签下载完整包或增量包。
+- 每个来源都必须校验 manifest SHA-256，下载后继续按 manifest 校验文件。
+- 只有声明 `SupportsIncrementalDownload` 且实测支持 HTTP Range 的来源才
+  参与差分，失败时回退完整 ZIP。
+- GitHub、`gh-proxy.org`、`hk.gh-proxy.org` 继续作为主要来源；CNB 新仓
+  同步完成后作为大陆网络兜底。
+- 旧 `community-update`、失效的 InkEyes 下载源与智慧更新旧记录不可用于
+  `.10+`。
 
-## 4. 下载源状态
+## 6. 发布后检查
 
-`1.8.1.6` / `1.8.1.7` 只使用 GitHub Release 和 gh-proxy 系线路：
-
-- GitHub
-- `gh-proxy.org`
-- `hk.gh-proxy.org`
-- `cdn.gh-proxy.org`
-- `edgeone.gh-proxy.org`
-
-2026-12-27 实测这些线路全部支持 ZIP Range（HTTP 206）。
-
-失效或不可依赖的旧源：
-
-- `iccce.inkeys.top`：根路径与旧资产均返回 404
-- `get.smart-teach.cn`：返回 HTTP 200 的 JSON `object not found`
-- `cnb.cool/.../downloads`：旧资产路径 404
-- `cnb.cool/InkCanvasForClass/community`：分支镜像存在，但 `net10` 指针同步明显滞后
-
-旧客户端实测在跳过这些坏线路后可由 gh-proxy 完整下载并校验 ZIP。
-
-## 5. 增量更新
-
-- 仅 `community-update` 的现代 net10 版本支持 Range 差分下载
-- 清单为 `InkCanvasForClass.CE.<version>.manifest.json`
-- 清单按版本、分支、架构、运行时和安装包 SHA-256 校验
-- 只请求变化 ZIP 条目的字节区间，未变文件复用当前运行时
-- 2026-12-27 的 `VersionedUpdateTests` 全部通过，覆盖清单校验、差异计划、Range 解压、失败重试、事务切换
-
-## 6. 发布门禁
-
-1. 标签必须指向正在构建的提交，且构建目标必须匹配 Release 的 .NET 标识。
-2. `.6` 工作流硬性只允许 `net6-only`；上传后删除 Release 与 beta 镜像中的所有非 net6 资产。
-3. `.7` 工作流只发布到 `community`，并只发布 net10 资产及两份同字节的旧命名 ZIP 别名。
-4. `.8+` 工作流只发布到 `community-update`，不再写回 `community` 或 `community-beta`。
-5. 每次发布后检查 Release 资产数、运行时 TFM、标签 SHA、四个旧指针和三个新通道指针。
+1. Release `draft=false`，`prerelease` 与通道一致，资产数为 7（net10）。
+2. 远端 manifest SHA-256 与 `update-policy` 中对应包条目一致。
+3. ZIP 内 `InkCanvasForClass.runtimeconfig.json` 的 TFM 为 `net10.0`。
+4. 用真实构建产物的 `UpdatePolicyEngine` 重新计算 `.8/.9`、当前版本与
+   越界版本的选择结果。
+5. 确认 `update-policy` revision 单调递增，preview 指针与 Release 标签一致。
