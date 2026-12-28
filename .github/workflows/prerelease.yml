@@ -1241,59 +1241,25 @@ jobs:
           scope: InkCanvasForClass/downloads
           identity: repo-sync
 
+      - name: Warn when downloads mirror is skipped
+        if: github.repository == 'InkCanvasForClass/community' && steps.octo-sts-downloads.outputs.token == ''
+        run: |
+          echo "::warning title=Downloads mirror skipped::Octo-STS did not return a token for InkCanvasForClass/downloads."
+
       # Optional downloads mirror sync runs after release; mirror failures must not block it.
       - name: Sync downloads repos(Universal)
         if: github.repository == 'InkCanvasForClass/community' && steps.octo-sts-downloads.outputs.token != '' && (needs.prepare.outputs.release_channel != 'stable' || needs.prepare.outputs.release_scope == 'both')
         continue-on-error: true
         env:
-          GITHUB_TOKEN: ${{ steps.octo-sts-downloads.outputs.token }}
-          COMMUNITY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.prepare.outputs.tag_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DOWNLOADS_TOKEN: ${{ steps.octo-sts-downloads.outputs.token }}
+          DOWNLOAD_REPOSITORY: InkCanvasForClass/downloads
+          SOURCE_REPOSITORY: ${{ env.TARGET_REPOSITORY }}
           RELEASE_CHANNEL: ${{ needs.prepare.outputs.release_channel }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          set -e
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
-
-          REPO_DIR=$(mktemp -d)
-          git clone --depth 1 --filter=blob:none --branch main https://x-access-token:${{ steps.octo-sts-downloads.outputs.token }}@github.com/InkCanvasForClass/downloads.git "$REPO_DIR"
-
-          cd "$REPO_DIR"
-          update_version_file() {
-            local target="$1"
-            local new_ver="$2"
-            local cur_ver=""
-            if [ -f "$target" ]; then
-              cur_ver=$(tr -d '[:space:]' < "$target" | sed 's/^[vV]//')
-            fi
-            if [ -n "$cur_ver" ] && [ "$(printf '%s\n%s\n' "$cur_ver" "$new_ver" | sort -V | tail -n 1)" = "$cur_ver" ] && [ "$cur_ver" != "$new_ver" ]; then
-              echo "Skip downgrading $target ($cur_ver -> $new_ver)"
-              return
-            fi
-            printf '%s' "$new_ver" > "$target"
-            git add "$target"
-          }
-
-          case "$RELEASE_CHANNEL" in
-            stable) CHANNEL_DIR="Release" ;;
-            beta) CHANNEL_DIR="Beta" ;;
-            preview) CHANNEL_DIR="Preview" ;;
-            *) echo "::error::Invalid release channel: $RELEASE_CHANNEL"; exit 1 ;;
-          esac
-          mkdir -p "$CHANNEL_DIR"
-          GH_TOKEN="$COMMUNITY_TOKEN" gh release download "$TAG" \
-            --repo "$TARGET_REPOSITORY" \
-            --pattern "InkCanvasForClass.CE.${VERSION}*" \
-            --dir "$CHANNEL_DIR" \
-            --clobber
-          git add "$CHANNEL_DIR"
-          update_version_file "$CHANNEL_DIR/AutomaticUpdateVersionControl.txt" "$VERSION"
-          COMMIT_MESSAGE="Add $VERSION $RELEASE_CHANNEL"
-
-          if git diff --cached --quiet; then
-            echo "Downloads mirror is already up to date for $VERSION."
-          else
-            git commit -m "$COMMIT_MESSAGE"
-            git push origin main
-          fi
+          set -euo pipefail
+          bash build/sync-downloads.sh \
+            "$RELEASE_CHANNEL" \
+            "$SOURCE_REPOSITORY" \
+            "$VERSION"

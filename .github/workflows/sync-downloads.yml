@@ -1,0 +1,65 @@
+name: Sync Downloads Mirror
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_repository:
+        description: "Repository hosting the release assets"
+        required: true
+        default: "InkCanvasForClass/community-release"
+        type: choice
+        options:
+          - InkCanvasForClass/community-release
+          - InkCanvasForClass/community
+      release_channel:
+        description: "Destination channel in InkCanvasForClass/downloads"
+        required: true
+        default: "stable"
+        type: choice
+        options:
+          - stable
+          - beta
+          - preview
+      versions:
+        description: "Comma-separated release tags to sync"
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-slim
+    concurrency:
+      group: sync-downloads-mirror
+      cancel-in-progress: false
+    steps:
+      - name: Checkout sync tooling
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: build
+
+      - name: Get download token
+        uses: octo-sts/action@main
+        id: octo-sts-downloads
+        with:
+          scope: InkCanvasForClass/downloads
+          identity: repo-sync
+
+      - name: Sync release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DOWNLOADS_TOKEN: ${{ steps.octo-sts-downloads.outputs.token }}
+          DOWNLOAD_REPOSITORY: InkCanvasForClass/downloads
+          SOURCE_REPOSITORY: ${{ inputs.source_repository }}
+          RELEASE_CHANNEL: ${{ inputs.release_channel }}
+          VERSIONS: ${{ inputs.versions }}
+        run: |
+          set -euo pipefail
+          IFS=',' read -ra VERSION_LIST <<< "$VERSIONS"
+          bash build/sync-downloads.sh \
+            "$RELEASE_CHANNEL" \
+            "$SOURCE_REPOSITORY" \
+            "${VERSION_LIST[@]}"
