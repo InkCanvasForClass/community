@@ -1,5 +1,6 @@
 ﻿using Ink_Canvas.Helpers;
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -1327,6 +1328,11 @@ namespace Ink_Canvas
 
             try
             {
+                bool policyMandatory =
+                    AvailableLatestLineGroup?.IsPolicyControlled == true &&
+                    AvailableLatestLineGroup.PolicySeverity.HasValue &&
+                    UpdatePolicyEngine.OverridesAutoUpdateOff(AvailableLatestLineGroup.PolicySeverity.Value);
+
                 // 检查是否有可用的更新
                 if (string.IsNullOrEmpty(AvailableLatestVersion))
                 {
@@ -1335,7 +1341,7 @@ namespace Ink_Canvas
                 }
 
                 // 检查是否启用了静默更新
-                if (!Settings.Startup.IsAutoUpdateWithSilence)
+                if (!Settings.Startup.IsAutoUpdateWithSilence && !policyMandatory)
                 {
                     LogHelper.WriteLogToFile("AutoUpdate | Silent update is disabled");
                     return;
@@ -1366,7 +1372,22 @@ namespace Ink_Canvas
                             if (!isDownloadSuccessful)
                             {
                                 LogHelper.WriteLogToFile("AutoUpdate | 主要线路组不可用或下载失败，获取所有可用线路组");
-                                var availableGroups = await AutoUpdateHelper.GetAvailableLineGroupsOrdered(Settings.Startup.UpdateChannel);
+                                List<AutoUpdateHelper.UpdateLineGroup> availableGroups;
+                                if (!string.IsNullOrWhiteSpace(AvailableLatestLineGroup?.PolicyReleaseTag))
+                                {
+                                    availableGroups = AutoUpdateHelper
+                                        .BuildPolicyControlledLineGroups(AvailableLatestLineGroup.PolicyReleaseTag)
+                                        .Where(group => !string.Equals(
+                                            group.GroupName,
+                                            AvailableLatestLineGroup.GroupName,
+                                            StringComparison.OrdinalIgnoreCase))
+                                        .ToList();
+                                }
+                                else
+                                {
+                                    availableGroups = await AutoUpdateHelper.GetAvailableLineGroupsOrdered(
+                                        Settings.Startup.UpdateChannel);
+                                }
                                 if (availableGroups.Count > 0)
                                 {
                                     LogHelper.WriteLogToFile($"AutoUpdate | 使用 {availableGroups.Count} 个可用线路组进行下载");
@@ -1395,9 +1416,10 @@ namespace Ink_Canvas
                 }
 
                 // 检查是否在静默更新时间段内
-                bool isInSilencePeriod = AutoUpdateWithSilenceTimeComboBox.CheckIsInSilencePeriod(
-                    Settings.Startup.AutoUpdateWithSilenceStartTime,
-                    Settings.Startup.AutoUpdateWithSilenceEndTime);
+                bool isInSilencePeriod = policyMandatory ||
+                    AutoUpdateWithSilenceTimeComboBox.CheckIsInSilencePeriod(
+                        Settings.Startup.AutoUpdateWithSilenceStartTime,
+                        Settings.Startup.AutoUpdateWithSilenceEndTime);
 
                 if (!isInSilencePeriod)
                 {
@@ -1509,7 +1531,8 @@ namespace Ink_Canvas
             try
             {
                 // 检查是否启用了自动更新
-                if (!Settings.Startup.IsAutoUpdate)
+                if (!Settings.Startup.IsAutoUpdate &&
+                    !AutoUpdateHelper.CurrentBuildUsesPolicyControlledUpdates())
                 {
                     LogHelper.WriteLogToFile("AutoUpdate | Auto update is disabled, stopping retry timer");
                     return;
