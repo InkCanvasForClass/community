@@ -66,6 +66,10 @@ namespace Ink_Canvas.Helpers
         [JsonProperty("packages")]
         public Dictionary<string, UpdatePolicyPackage> Packages { get; set; } =
             new Dictionary<string, UpdatePolicyPackage>(StringComparer.OrdinalIgnoreCase);
+
+        [JsonProperty("deviceOverrides")]
+        public Dictionary<string, UpdatePolicyDeviceOverride> DeviceOverrides { get; set; } =
+            new Dictionary<string, UpdatePolicyDeviceOverride>(StringComparer.OrdinalIgnoreCase);
     }
 
     internal sealed class UpdatePolicyStep
@@ -111,6 +115,27 @@ namespace Ink_Canvas.Helpers
 
         [JsonProperty("manifestSha256")]
         public string ManifestSha256 { get; set; }
+    }
+
+    internal sealed class UpdatePolicyDeviceOverride
+    {
+        [JsonProperty("target")]
+        public string Target { get; set; }
+
+        [JsonProperty("severity")]
+        public string Severity { get; set; }
+
+        [JsonProperty("reason")]
+        public string Reason { get; set; }
+
+        [JsonProperty("targetRuntime")]
+        public string TargetRuntime { get; set; }
+
+        [JsonProperty("deadline")]
+        public DateTimeOffset? Deadline { get; set; }
+
+        [JsonProperty("allowDowngrade")]
+        public bool AllowDowngrade { get; set; }
     }
 
     internal sealed class UpdatePolicyDecision
@@ -244,6 +269,11 @@ namespace Ink_Canvas.Helpers
                 error = "Update policy packages must be an object.";
                 return false;
             }
+            if (policy.DeviceOverrides == null)
+            {
+                error = "Update policy deviceOverrides must be an object.";
+                return false;
+            }
 
             foreach (KeyValuePair<string, UpdatePolicyPackage> entry in policy.Packages)
             {
@@ -263,6 +293,38 @@ namespace Ink_Canvas.Helpers
                     !IsSha256(entry.Value.ManifestSha256))
                 {
                     error = "Update policy package entry is invalid for version " + entry.Key + ".";
+                    return false;
+                }
+            }
+
+            foreach (KeyValuePair<string, UpdatePolicyDeviceOverride> entry in policy.DeviceOverrides)
+            {
+                if (!IsSha256(entry.Key))
+                {
+                    error = "Update policy contains an invalid device override hash.";
+                    return false;
+                }
+                UpdatePolicyDeviceOverride deviceOverride = entry.Value;
+                if (deviceOverride == null || !IsReleaseVersion(deviceOverride.Target))
+                {
+                    error = "Update policy device override has an invalid target.";
+                    return false;
+                }
+                if (!policy.Packages.ContainsKey(deviceOverride.Target))
+                {
+                    error = "Update policy device override target has no package metadata.";
+                    return false;
+                }
+                if (!TryParseSeverity(deviceOverride.Severity, out _))
+                {
+                    error = "Update policy device override has an invalid severity.";
+                    return false;
+                }
+                if (!string.IsNullOrWhiteSpace(deviceOverride.TargetRuntime) &&
+                    !string.Equals(deviceOverride.TargetRuntime, "net6", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(deviceOverride.TargetRuntime, "net10", StringComparison.OrdinalIgnoreCase))
+                {
+                    error = "Update policy device override has an invalid targetRuntime.";
                     return false;
                 }
             }
@@ -355,6 +417,57 @@ namespace Ink_Canvas.Helpers
                     policy);
             }
 
+            if (!string.IsNullOrWhiteSpace(deviceId))
+            {
+                string deviceHash = HashDeviceId(deviceId);
+                KeyValuePair<string, UpdatePolicyDeviceOverride> match = policy.DeviceOverrides
+                    .FirstOrDefault(entry => string.Equals(
+                        entry.Key,
+                        deviceHash,
+                        StringComparison.OrdinalIgnoreCase));
+                if (match.Value != null)
+                {
+                    UpdatePolicyDeviceOverride deviceOverride = match.Value;
+                    if (!string.IsNullOrWhiteSpace(deviceOverride.TargetRuntime) &&
+                        !string.Equals(deviceOverride.TargetRuntime, track, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return Invalid("Device override target runtime does not match the selected track.");
+                    }
+                    int comparison = AutoUpdateHelper.CompareReleaseVersions(
+                        deviceOverride.Target,
+                        currentVersion);
+                    if (comparison < 0 && !deviceOverride.AllowDowngrade)
+                        return Invalid("Device override would downgrade the current version.");
+                    if (comparison == 0)
+                    {
+                        return Status(
+                            UpdatePolicyDecisionStatus.UpToDate,
+                            "Device override target is already installed.",
+                            policy);
+                    }
+                    if (policy.RevokedVersions.Any(v =>
+                        string.Equals(v, deviceOverride.Target, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        return Invalid("Device override routes to a revoked target version.");
+                    }
+                    TryParseSeverity(deviceOverride.Severity, out UpdatePolicySeverity overrideSeverity);
+                    policy.Packages.TryGetValue(deviceOverride.Target, out UpdatePolicyPackage overridePackage);
+                    return new UpdatePolicyDecision
+                    {
+                        Status = UpdatePolicyDecisionStatus.UpdateAvailable,
+                        Severity = overrideSeverity,
+                        Version = NormalizeVersion(deviceOverride.Target),
+                        Reason = string.IsNullOrWhiteSpace(deviceOverride.Reason)
+                            ? "Device-specific update override"
+                            : deviceOverride.Reason,
+                        TargetRuntime = deviceOverride.TargetRuntime,
+                        Deadline = deviceOverride.Deadline,
+                        Package = overridePackage,
+                        PolicyRevision = policy.Revision
+                    };
+                }
+            }
+
             List<UpdatePolicyStep> matches = policy.Steps
                 .Where(step => RangeContains(step.From, currentVersion))
                 .ToList();
@@ -433,6 +546,20 @@ namespace Ink_Canvas.Helpers
             if (channel == UpdateChannel.Preview) return "preview";
             if (channel == UpdateChannel.Beta) return "beta";
             return "stable";
+        }
+
+        internal static string HashDeviceId(string deviceId)
+        {
+            string material = "ICC-CE-device-override-v1|" +
+                              (deviceId ?? string.Empty).Trim().ToLowerInvariant();
+            using (SHA256 sha = SHA256.Create())
+            {
+                byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes(material));
+                var builder = new StringBuilder(hash.Length * 2);
+                foreach (byte value in hash)
+                    builder.Append(value.ToString("x2"));
+                return builder.ToString();
+            }
         }
 
         internal static bool IsWithinValidityWindow(
