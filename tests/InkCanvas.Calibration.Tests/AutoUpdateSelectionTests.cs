@@ -346,15 +346,15 @@ namespace InkCanvas.Calibration.Tests
 
         private static void IncrementalSourcesAndDeadMirrorsAreConfiguredCorrectly()
         {
-            AssertEqual("InkCanvasForClass/community-update",
+            AssertEqual("InkCanvasForClass/community-release",
                 AutoUpdateHelper.GetGithubReleaseRepository(UpdateChannel.Release),
-                "net10 stable channel uses community-update");
-            AssertEqual("InkCanvasForClass/community-update",
+                "net10 stable channel uses community-release");
+            AssertEqual("InkCanvasForClass/community-release",
                 AutoUpdateHelper.GetGithubReleaseRepository(UpdateChannel.Beta),
-                "net10 beta channel uses community-update with its own branch pointer");
-            AssertEqual("InkCanvasForClass/community-update",
+                "net10 beta channel uses community-release with its own branch pointer");
+            AssertEqual("InkCanvasForClass/community-release",
                 AutoUpdateHelper.GetGithubReleaseRepository(UpdateChannel.Preview),
-                "net10 preview channel uses community-update with its own branch pointer");
+                "net10 preview channel uses community-release with its own branch pointer");
 
             foreach (UpdateChannel channel in Enum.GetValues(typeof(UpdateChannel)))
             {
@@ -391,17 +391,17 @@ namespace InkCanvas.Calibration.Tests
                     ? "stable"
                     : channel == UpdateChannel.Beta ? "beta" : "preview";
                 AssertEqual(
-                    $"https://github.com/InkCanvasForClass/community-update/raw/refs/heads/{expectedBranch}/AutomaticUpdateVersionControl.txt",
+                    $"https://github.com/InkCanvasForClass/community-release/raw/refs/heads/{expectedBranch}/AutomaticUpdateVersionControl.txt",
                     groups.Single(g => g.GroupName == "GitHub主线").VersionUrl,
                     $"{channel} should read its dedicated channel version pointer");
                 AssertEqual(
-                    $"https://cnb.cool/InkCanvasForClass/community-update/-/git/raw/{expectedBranch}/AutomaticUpdateVersionControl.txt",
+                    $"https://cnb.cool/InkCanvasForClass/community-release/-/git/raw/{expectedBranch}/AutomaticUpdateVersionControl.txt",
                     cnbGroup.VersionUrl,
                     $"{channel}/cnb should read its own channel version pointer");
                 AssertEqual(
-                    "https://cnb.cool/InkCanvasForClass/community-update/-/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
+                    "https://cnb.cool/InkCanvasForClass/community-release/-/releases/download/{0}/InkCanvasForClass.CE.{0}.zip",
                     cnbGroup.DownloadUrlFormat,
-                    $"{channel}/cnb should download from the community-update release");
+                    $"{channel}/cnb should download from the community-release release");
             }
 
             AssertEqual(

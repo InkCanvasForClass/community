@@ -1374,6 +1374,11 @@ namespace Ink_Canvas
 
             try
             {
+                bool policyMandatory =
+                    AvailableLatestLineGroup?.IsPolicyControlled == true &&
+                    AvailableLatestLineGroup.PolicySeverity.HasValue &&
+                    UpdatePolicyEngine.OverridesAutoUpdateOff(AvailableLatestLineGroup.PolicySeverity.Value);
+
                 // 检查是否有可用的更新
                 if (string.IsNullOrEmpty(AvailableLatestVersion))
                 {
@@ -1382,7 +1387,7 @@ namespace Ink_Canvas
                 }
 
                 // 检查是否启用了静默更新
-                if (!Settings.Startup.IsAutoUpdateWithSilence)
+                if (!Settings.Startup.IsAutoUpdateWithSilence && !policyMandatory)
                 {
                     LogHelper.WriteLogToFile("AutoUpdate | Silent update is disabled");
                     return;
@@ -1428,9 +1433,10 @@ namespace Ink_Canvas
                 }
 
                 // 检查是否在静默更新时间段内
-                bool isInSilencePeriod = AutoUpdateWithSilenceTimeComboBox.CheckIsInSilencePeriod(
-                    Settings.Startup.AutoUpdateWithSilenceStartTime,
-                    Settings.Startup.AutoUpdateWithSilenceEndTime);
+                bool isInSilencePeriod = policyMandatory ||
+                    AutoUpdateWithSilenceTimeComboBox.CheckIsInSilencePeriod(
+                        Settings.Startup.AutoUpdateWithSilenceStartTime,
+                        Settings.Startup.AutoUpdateWithSilenceEndTime);
 
                 if (!isInSilencePeriod)
                 {
@@ -1534,7 +1540,8 @@ namespace Ink_Canvas
             try
             {
                 // 检查是否启用了自动更新
-                if (!Settings.Startup.IsAutoUpdate)
+                if (!Settings.Startup.IsAutoUpdate &&
+                    !AutoUpdateHelper.CurrentBuildUsesPolicyControlledUpdates())
                 {
                     LogHelper.WriteLogToFile("AutoUpdate | Auto update is disabled, stopping retry timer");
                     return;

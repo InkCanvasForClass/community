@@ -44,10 +44,20 @@ on:
         required: false
         default: ""
         type: string
+      policy_severity:
+        description: "Update-policy severity for the automatic previous-latest -> new-version route"
+        required: true
+        default: "optional"
+        type: choice
+        options:
+          - optional
+          - recommended
+          - required
+          - critical
 
 env:
   PACKAGE_RUNTIME_SUFFIX: "-net10"
-  TARGET_REPOSITORY: "InkCanvasForClass/community-update"
+  TARGET_REPOSITORY: "InkCanvasForClass/community-release"
 
 permissions:
   contents: read
@@ -829,7 +839,7 @@ jobs:
           channel="$RELEASE_CHANNEL"
           channelMarker="<!-- icc-update-channel: ${channel} -->"
           scopeMarker="<!-- icc-release-scope: ${RELEASE_SCOPE} -->"
-          releasePageLink=$'> **新版本发布与下载：[前往新版发版页面](https://github.com/InkCanvasForClass/community-update/releases)**\n\n'
+          releasePageLink=$'> **新版本发布与下载：[前往新版发版页面](https://github.com/InkCanvasForClass/community-release/releases)**\n\n'
 
           # 通过环境变量读取 git-cliff 生成的 changelog，避免提交信息含单引号等字符导致脚本语法错误或命令注入
           originalChangelog="$ORIGINAL_CHANGELOG"
@@ -1029,6 +1039,11 @@ jobs:
       id-token: write
       contents: write
     steps:
+      - name: Checkout policy tooling
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: build
+
       - name: Download Build Artifacts
         uses: actions/download-artifact@v8
         with:
@@ -1161,10 +1176,61 @@ jobs:
               ${SHA:+-f sha="$SHA"}
           done
 
+      - name: Verify published release manifest
+        env:
+          GH_TOKEN: ${{ secrets.COMMUNITY_UPDATE_TOKEN }}
+          TARGET_REPOSITORY: ${{ env.TARGET_REPOSITORY }}
+          TAG: ${{ needs.prepare.outputs.tag_name }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          rm -rf verified-release
+          mkdir verified-release
+          gh release download "$TAG" \
+            --repo "$TARGET_REPOSITORY" \
+            --pattern "InkCanvasForClass.CE.${VERSION}.manifest.json" \
+            --dir verified-release \
+            --clobber
+          cmp "InkCanvasForClass.CE.${VERSION}.manifest.json" \
+            "verified-release/InkCanvasForClass.CE.${VERSION}.manifest.json"
+
+      - name: Publish controlled update policy
+        env:
+          GITHUB_TOKEN: ${{ secrets.COMMUNITY_UPDATE_TOKEN }}
+          TARGET_REPOSITORY: ${{ env.TARGET_REPOSITORY }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_CHANNEL: ${{ needs.prepare.outputs.release_channel }}
+          RELEASE_SCOPE: ${{ needs.prepare.outputs.release_scope }}
+          POLICY_SEVERITY: ${{ github.event.inputs.policy_severity || 'optional' }}
+        run: |
+          set -euo pipefail
+          POLICY_DIR=$(mktemp -d)
+          git clone --depth 1 --branch update-policy \
+            "https://x-access-token:${GITHUB_TOKEN}@github.com/${TARGET_REPOSITORY}.git" \
+            "$POLICY_DIR"
+          node build/update-release-policy.mjs \
+            --repo "$POLICY_DIR" \
+            --version "$RELEASE_VERSION" \
+            --channel "$RELEASE_CHANNEL" \
+            --scope "$RELEASE_SCOPE" \
+            --manifest "verified-release/InkCanvasForClass.CE.${RELEASE_VERSION}.manifest.json" \
+            --severity "$POLICY_SEVERITY"
+          cd "$POLICY_DIR"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add stable beta preview
+          if git diff --cached --quiet; then
+            echo "Update policy is already current for $RELEASE_VERSION."
+          else
+            git commit -m "chore(policy): route ${RELEASE_VERSION} (${RELEASE_CHANNEL})"
+            git push origin update-policy
+          fi
+
       - name: Get download token
         if: github.repository == 'InkCanvasForClass/community'
         uses: octo-sts/action@main
         id: octo-sts-downloads
+        continue-on-error: true
         with:
           scope: InkCanvasForClass/downloads
           identity: repo-sync

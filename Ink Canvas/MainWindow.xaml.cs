@@ -2170,8 +2170,13 @@ namespace Ink_Canvas
         {
             try
             {
-                // 如果有可用的更新版本且启用了自动更新
-                if (AvailableLatestVersion != null && Settings.Startup.IsAutoUpdate)
+                bool pendingPolicyMandatory =
+                    AvailableLatestLineGroup?.IsPolicyControlled == true &&
+                    AvailableLatestLineGroup.PolicySeverity.HasValue &&
+                    UpdatePolicyEngine.OverridesAutoUpdateOff(AvailableLatestLineGroup.PolicySeverity.Value);
+                // 如果有可用的更新版本且启用了自动更新，或策略要求必须更新
+                if (AvailableLatestVersion != null &&
+                    (Settings.Startup.IsAutoUpdate || pendingPolicyMandatory))
                 {
                     // 检查更新文件是否已下载
                     string statusFilePath = AutoUpdateHelper.GetUpdateDownloadStatusFilePath(AvailableLatestVersion);
@@ -2223,14 +2228,14 @@ namespace Ink_Canvas
         {
             try
             {
+                bool autoUpdatePaused = false;
                 if (!string.IsNullOrEmpty(Settings.Startup.AutoUpdatePauseUntilDate))
                 {
                     if (DateTime.TryParse(Settings.Startup.AutoUpdatePauseUntilDate, out DateTime pauseUntilDate))
                     {
                         if (DateTime.Now < pauseUntilDate)
                         {
-                            LogHelper.WriteLogToFile($"AutoUpdate | 自动更新已暂停，直到 {pauseUntilDate:yyyy-MM-dd}");
-                            return;
+                            autoUpdatePaused = true;
                         }
                         else
                         {
@@ -2248,7 +2253,12 @@ namespace Ink_Canvas
 
                 // 使用当前选择的更新通道检查更新
                 var (remoteVersion, lineGroup, apiReleaseNotes) = await AutoUpdateHelper.CheckForUpdates(Settings.Startup.UpdateChannel);
-                await ProcessUpdateCheckResultAsync(remoteVersion, lineGroup, apiReleaseNotes, fromRetry: false);
+                await ProcessUpdateCheckResultAsync(
+                    remoteVersion,
+                    lineGroup,
+                    apiReleaseNotes,
+                    fromRetry: false,
+                    autoUpdatePaused: autoUpdatePaused);
             }
             catch (Exception ex)
             {
@@ -2260,11 +2270,24 @@ namespace Ink_Canvas
             string remoteVersion,
             AutoUpdateHelper.UpdateLineGroup lineGroup,
             string apiReleaseNotes,
-            bool fromRetry)
+            bool fromRetry,
+            bool autoUpdatePaused = false)
         {
             AvailableLatestVersion = remoteVersion;
             AvailableLatestLineGroup = lineGroup;
             AvailableLatestReleaseNotes = apiReleaseNotes;
+
+            bool policyControlled = lineGroup?.IsPolicyControlled == true;
+            UpdatePolicySeverity policySeverity =
+                lineGroup?.PolicySeverity ?? UpdatePolicySeverity.Optional;
+            bool mandatoryPolicy =
+                policyControlled && UpdatePolicyEngine.OverridesAutoUpdateOff(policySeverity);
+            if (autoUpdatePaused && !mandatoryPolicy)
+            {
+                LogHelper.WriteLogToFile(
+                    $"AutoUpdate | 自动更新已暂停，直到 {Settings.Startup.AutoUpdatePauseUntilDate}");
+                return true;
+            }
 
             bool isDownloadSuccessful = false;
             bool hasValidLineGroup = lineGroup != null;
@@ -2344,7 +2367,8 @@ namespace Ink_Canvas
 
                 // 检查是否是用户选择跳过的版本
                 if (!string.IsNullOrEmpty(Settings.Startup.SkippedVersion) &&
-                    Settings.Startup.SkippedVersion == AvailableLatestVersion)
+                    Settings.Startup.SkippedVersion == AvailableLatestVersion &&
+                    (!policyControlled || UpdatePolicyEngine.AllowsSkip(policySeverity)))
                 {
                     LogHelper.WriteLogToFile($"AutoUpdate | Version {AvailableLatestVersion} was marked to be skipped by the user");
                     return true; // 跳过此版本，不执行更新操作
@@ -2361,9 +2385,15 @@ namespace Ink_Canvas
                 }
 
                 // 如果启用了静默更新，则自动下载更新而不显示提示
-                if (Settings.Startup.IsAutoUpdateWithSilence)
+                bool shouldProcessAutomatically =
+                    mandatoryPolicy ||
+                    (Settings.Startup.IsAutoUpdate && Settings.Startup.IsAutoUpdateWithSilence);
+                if (shouldProcessAutomatically)
                 {
-                    LogHelper.WriteLogToFile("AutoUpdate | Silent update enabled, downloading update automatically without notification");
+                    LogHelper.WriteLogToFile(
+                        mandatoryPolicy
+                            ? $"AutoUpdate | Policy severity {policySeverity} requires installation regardless of auto-update setting"
+                            : "AutoUpdate | Silent update enabled, downloading update automatically without notification");
 
                     // 静默下载更新，使用多线路组下载功能
                     isDownloadSuccessful = await DownloadUpdateWithFallback(AvailableLatestVersion, AvailableLatestLineGroup, Settings.Startup.UpdateChannel);
@@ -3171,7 +3201,9 @@ namespace Ink_Canvas
                 StartPowerPointProcessMonitoring();
             }
 
-            if (_pendingStartupAutoUpdateCheck && Settings.Startup?.IsAutoUpdate == true)
+            if (_pendingStartupAutoUpdateCheck &&
+                (Settings.Startup?.IsAutoUpdate == true ||
+                 AutoUpdateHelper.CurrentBuildUsesPolicyControlledUpdates()))
             {
                 _pendingStartupAutoUpdateCheck = false;
                 await Task.Delay(8000);
