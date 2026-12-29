@@ -1,0 +1,56 @@
+name: Backfill Release Tag
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Published release tag to recreate in the source repository"
+        required: true
+        type: string
+      sha:
+        description: "Exact source commit used to build the release"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  backfill:
+    runs-on: ubuntu-slim
+    steps:
+      - name: Create verified source tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          SOURCE_SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(-(preview|beta)[1-9][0-9]*)?$ ]]
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+
+          release_draft=$(gh api \
+            "/repos/InkCanvasForClass/community-release/releases/tags/${TAG}" \
+            --jq '.draft')
+          test "$release_draft" = "false"
+
+          resolved_sha=$(gh api \
+            "/repos/${GITHUB_REPOSITORY}/commits/${SOURCE_SHA}" \
+            --jq '.sha')
+          test "$resolved_sha" = "$SOURCE_SHA"
+
+          existing_commit=$(gh api \
+            "/repos/${GITHUB_REPOSITORY}/commits/${TAG}" \
+            --jq '.sha' 2>/dev/null || true)
+          if [ -n "$existing_commit" ]; then
+            test "$existing_commit" = "$SOURCE_SHA"
+            echo "Source tag ${TAG} already points to ${SOURCE_SHA}."
+            exit 0
+          fi
+
+          gh api \
+            --method POST \
+            "/repos/${GITHUB_REPOSITORY}/git/refs" \
+            -f ref="refs/tags/${TAG}" \
+            -f sha="${SOURCE_SHA}"
+          echo "Created source tag ${TAG} at ${SOURCE_SHA}."
