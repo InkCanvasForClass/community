@@ -678,6 +678,20 @@ jobs:
           test -s "$manifest"
           cat "$manifest"
 
+      - name: Create legacy net6 architecture aliases
+        shell: bash
+        run: |
+          set -euo pipefail
+          version='${{ needs.prepare.outputs.version }}'
+          for suffix in x64 x86 arm64 x64-selfcontained x86-selfcontained arm64-selfcontained; do
+            for extension in .zip .Setup.exe; do
+              source="InkCanvasForClass.CE.${version}-${suffix}-net6${extension}"
+              destination="InkCanvasForClass.CE.${version}-${suffix}${extension}"
+              test -f "$source"
+              cp "$source" "$destination"
+            done
+          done
+
       - name: Create enhanced changelog with file table
         id: enhanced_changelog
         env:
@@ -835,6 +849,12 @@ jobs:
           if [ "$RELEASE_SCOPE" = "net6-only" ]; then
             required_net6+=("InkCanvasForClass.CE.${VERSION}.manifest.json")
           fi
+          for suffix in x64 x86 arm64 x64-selfcontained x86-selfcontained arm64-selfcontained; do
+            required_net6+=(
+              "InkCanvasForClass.CE.${VERSION}-${suffix}.zip"
+              "InkCanvasForClass.CE.${VERSION}-${suffix}.Setup.exe"
+            )
+          done
           missing=0
           for required in "${required_net6[@]}"; do
             if ! grep -Fxq "$required" <<< "$actual_assets"; then
@@ -1061,8 +1081,33 @@ jobs:
             --dir verified-release \
             --clobber
           test -s "verified-release/InkCanvasForClass.CE.${VERSION}.manifest.json"
-          node -e "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8'))" \
-            "verified-release/InkCanvasForClass.CE.${VERSION}.manifest.json"
+          gh release view "$TAG" \
+            --repo "$TARGET_REPOSITORY" \
+            --json assets \
+            --jq '.assets[].name' > verified-release/release-assets.txt
+          node - <<'NODE'
+          const fs = require("node:fs");
+          const version = process.env.VERSION;
+          const manifestPath = `verified-release/InkCanvasForClass.CE.${version}.manifest.json`;
+          const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+          const actual = new Set(
+            fs.readFileSync("verified-release/release-assets.txt", "utf8")
+              .split(/\r?\n/)
+              .filter(Boolean)
+          );
+          const required = new Set();
+          for (const artifact of manifest.artifacts ?? []) {
+            if (!String(artifact.name).endsWith(".zip")) continue;
+            required.add(artifact.name);
+            const legacyName = artifact.name.replace(/-net6(?=\.zip$)/i, "");
+            if (legacyName !== artifact.name) required.add(legacyName);
+          }
+          const missing = [...required].filter((name) => !actual.has(name));
+          if (missing.length > 0) {
+            throw new Error(`Release ${process.env.TAG} is missing policy assets: ${missing.join(", ")}`);
+          }
+          console.log(`Verified ${required.size} policy ZIP assets in release ${process.env.TAG}.`);
+          NODE
           cat "verified-release/InkCanvasForClass.CE.${VERSION}.manifest.json"
 
       - name: Publish controlled update policy
