@@ -34,9 +34,12 @@ jobs:
             --jq '.sha')
           test "$resolved_sha" = "$SOURCE_SHA"
 
-          existing_commit=$(gh api \
+          existing_commit=""
+          if existing_value=$(gh api \
             "/repos/${GITHUB_REPOSITORY}/commits/${TAG}" \
-            --jq '.sha' 2>/dev/null || true)
+            --jq '.sha' 2>/dev/null); then
+            existing_commit="$existing_value"
+          fi
           if [ -n "$existing_commit" ]; then
             test "$existing_commit" = "$SOURCE_SHA"
             echo "Source tag ${TAG} already points to ${SOURCE_SHA}."
