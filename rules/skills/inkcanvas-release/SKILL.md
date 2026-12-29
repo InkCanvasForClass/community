@@ -39,6 +39,11 @@ against the current workflow on the selected branch.
   `InkCanvasForClass/community` repository. The source tag must point to the
   exact commit built by the successful workflow run. A manual
   `workflow_dispatch` release is incomplete until that source tag exists.
+- Publish exactly one canonical Release per version. Compatibility archive
+  names belong in that same Release. Never create a second Release titled
+  `legacy alias`. The existing `-net10` / `-net6` alias Releases are historical
+  migration artifacts referenced by old policy; do not delete them or copy the
+  pattern for new releases.
 - Leave the net6 `release_tag` override empty unless the user explicitly needs a
   complete compatibility release. A policy target must contain both canonical
   `*-net6.zip` assets and legacy `*-x64.zip`-style assets.
@@ -123,11 +128,12 @@ Do not report success until all applicable checks pass:
    workflow run's `head_sha`.
 4. The matching `update-policy` file has the expected `latest`, incremented
    `revision`, package release tag, and manifest SHA-256.
-5. Net6 retains both canonical `*-net6` and legacy architecture ZIPs. Net10
+5. No second `legacy alias` Release was created for the version.
+6. Net6 retains both canonical `*-net6` and legacy architecture ZIPs. Net10
    resolves x64, x86, and arm64 through the manifest.
-6. At least one available GitHub-backed download URL returns HTTP `206` for a
+7. At least one available GitHub-backed download URL returns HTTP `206` for a
    Range request. Check CNB only when the user asks to wait for sync.
-7. If updater or policy code changed, run
+8. If updater or policy code changed, run
    `node build/update-release-policy.test.mjs`, the relevant C# update tests,
    and the production-code update simulator before publishing.
 
