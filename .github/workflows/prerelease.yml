@@ -1060,6 +1060,30 @@ jobs:
           echo "published=true" >> "$GITHUB_OUTPUT"
           echo "Published $release_title ($RELEASE_CHANNEL, $RELEASE_SCOPE)"
 
+      - name: Ensure source repository release tag
+        if: steps.publish_release.outputs.published == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag_name }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          existing_commit=$(gh api "/repos/${GITHUB_REPOSITORY}/commits/${TAG}" --jq '.sha' 2>/dev/null || true)
+          if [ -n "$existing_commit" ]; then
+            if [ "$existing_commit" != "$SOURCE_SHA" ]; then
+              echo "::error::Source tag ${TAG} points to ${existing_commit}, expected ${SOURCE_SHA}."
+              exit 1
+            fi
+            echo "Source tag ${TAG} already points to ${SOURCE_SHA}."
+            exit 0
+          fi
+          gh api \
+            --method POST \
+            "/repos/${GITHUB_REPOSITORY}/git/refs" \
+            -f ref="refs/tags/${TAG}" \
+            -f sha="${SOURCE_SHA}" >/dev/null
+          echo "Created source tag ${TAG} at ${SOURCE_SHA}."
+
   post_release:
     needs: [prepare, release]
     if: success() && needs.release.outputs.published == 'true' && needs.prepare.outputs.is_draft != 'true'
