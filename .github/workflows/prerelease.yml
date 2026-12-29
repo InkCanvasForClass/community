@@ -636,20 +636,15 @@ jobs:
           pattern: build-files-${{ needs.prepare.outputs.version }}-*
           merge-multiple: true
 
-      - name: Create legacy x64 aliases
+      - name: Create legacy x64 zip alias
         shell: pwsh
         run: |
           $version = "${{ needs.prepare.outputs.version }}"
           $sourceZip = "InkCanvasForClass.CE.$version-x64.zip"
-          $sourceSetup = "InkCanvasForClass.CE.$version-x64.Setup.exe"
           if (-not (Test-Path -LiteralPath $sourceZip)) {
             throw "Missing x64 archive for legacy alias: $sourceZip"
           }
-          if (-not (Test-Path -LiteralPath $sourceSetup)) {
-            throw "Missing x64 installer for legacy alias: $sourceSetup"
-          }
           Copy-Item -LiteralPath $sourceZip -Destination "InkCanvasForClass.CE.$version.zip" -Force
-          Copy-Item -LiteralPath $sourceSetup -Destination "InkCanvasForClass.CE.$version.Setup.exe" -Force
 
       - name: Create net6 release manifest
         if: needs.prepare.outputs.release_scope == 'net6-only'
@@ -824,7 +819,6 @@ jobs:
             "InkCanvasForClass.CE.${VERSION}-x64-selfcontained.zip"
             "InkCanvasForClass.CE.${VERSION}-x64-selfcontained.Setup.exe"
             "InkCanvasForClass.CE.${VERSION}.zip"
-            "InkCanvasForClass.CE.${VERSION}.Setup.exe"
             "InkCanvasForClass.CE.${VERSION}-x86-selfcontained.zip"
             "InkCanvasForClass.CE.${VERSION}-x86-selfcontained.Setup.exe"
           )
