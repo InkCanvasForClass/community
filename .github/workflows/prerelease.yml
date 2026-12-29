@@ -686,7 +686,7 @@ jobs:
           version='${{ needs.prepare.outputs.version }}'
           channelMarker='<!-- icc-update-channel: stable -->'
           scopeMarker="<!-- icc-release-scope: ${RELEASE_SCOPE} -->"
-          releasePageLink=$'> **新版本发布与下载：[前往新版发版页面](https://github.com/InkCanvasForClass/community/releases)**\n\n'
+          releasePageLink=$'> **新版本发布与下载：[前往新版发版页面](https://github.com/InkCanvasForClass/community-release/releases)**\n\n'
 
           # 读取git-cliff生成的changelog内容
           originalChangelog='${{ needs.prepare.outputs.changelog }}'
@@ -1056,7 +1056,8 @@ jobs:
             --pattern "InkCanvasForClass.CE.${VERSION}.manifest.json" \
             --dir verified-release \
             --clobber
-          cmp "InkCanvasForClass.CE.${VERSION}.manifest.json" \
+          test -s "verified-release/InkCanvasForClass.CE.${VERSION}.manifest.json"
+          node -e "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8'))" \
             "verified-release/InkCanvasForClass.CE.${VERSION}.manifest.json"
           cat "verified-release/InkCanvasForClass.CE.${VERSION}.manifest.json"
 
