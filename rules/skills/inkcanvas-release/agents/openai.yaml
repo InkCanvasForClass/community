@@ -1,0 +1,4 @@
+interface:
+  display_name: "InkCanvas Release"
+  short_description: "Publish and verify InkCanvas releases"
+

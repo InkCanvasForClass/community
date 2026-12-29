@@ -4,6 +4,8 @@
 
 开始任务时先完整读取本文件。若用户指定了 `docs/handover-*.md` 或其他交接文档，也先完整读取该文档，再只打开与本次问题直接相关的源码和测试，不要默认扫描整个仓库，也不要顺手做无关重构。
 
+发版、打标签、修改 `update-policy`、补充 Release 资产或排查更新通道时，先完整读取 `rules/skills/inkcanvas-release/SKILL.md`；面向人的操作步骤见 `docs/release-runbook.md`。
+
 ## 项目定位
 
 - InkCanvasForClass Community Edition，Windows 桌面批注、白板和 PPT 联动应用。
