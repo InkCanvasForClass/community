@@ -106,6 +106,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="InkCanvas.Calibration.Tests" />
+    <InternalsVisibleTo Include="InkCanvas.UpdateSimulator" />
     <InternalsVisibleTo Include="InkCanvas.WinRTInk.Tests" />
     <None Include="app.manifest" />
     <InternalsVisibleTo Include="InkCanvas.PPT.Tests" />

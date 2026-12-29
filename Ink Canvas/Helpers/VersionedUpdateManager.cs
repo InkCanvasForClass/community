@@ -105,7 +105,7 @@ namespace Ink_Canvas.Helpers
                             expectedPackageName,
                             cancellationToken).ConfigureAwait(false);
                     }
-                    catch (OperationCanceledException)
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                     {
                         throw;
                     }
@@ -162,7 +162,7 @@ namespace Ink_Canvas.Helpers
                             $"IncrementalUpdate | 已从 {candidate.GroupName} 准备版本 {version}，无需下载未变化文件");
                         return true;
                     }
-                    catch (OperationCanceledException)
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                     {
                         throw;
                     }
