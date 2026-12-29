@@ -107,6 +107,35 @@ namespace Ink_Canvas.Helpers
                 : "InkCanvasForClass/community-beta";
         }
 
+        internal static List<string> GetGithubReleaseHistoryRepositories(UpdateChannel channel)
+        {
+            var repositories = new List<string>();
+            if (TryGetUpdateRepositoryOverride(out string overrideRepository))
+            {
+                repositories.Add(overrideRepository);
+                return repositories;
+            }
+
+            void AddRepository(string repository)
+            {
+                if (string.IsNullOrWhiteSpace(repository)) return;
+                if (repositories.Any(existing =>
+                        string.Equals(existing, repository, StringComparison.OrdinalIgnoreCase)))
+                    return;
+                repositories.Add(repository);
+            }
+
+            AddRepository(GetGithubReleaseRepository(channel));
+            AddRepository("InkCanvasForClass/community");
+            AddRepository("InkCanvasForClass/community-release");
+            if (channel != UpdateChannel.Release)
+            {
+                AddRepository("InkCanvasForClass/community-beta");
+                AddRepository("InkCanvasForClass/community-update");
+            }
+            return repositories;
+        }
+
         internal static string GetGithubReleasesApiUrl(UpdateChannel channel)
         {
             return $"https://api.github.com/repos/{GetGithubReleaseRepository(channel)}/releases";
@@ -844,6 +873,12 @@ namespace Ink_Canvas.Helpers
             var cached = TryGetCachedOrderedGroups(channel);
             if (cached != null) return cached;
             var groups = GetChannelLineGroupsForCurrentBranch(channel);
+            if (UsesPolicyControlledUpdates(GetCurrentReleaseVersion()))
+            {
+                LogHelper.WriteLogToFile("AutoUpdate | 策略控制版本直接使用策略线路组，跳过测速过滤");
+                CacheOrderedGroups(channel, groups);
+                return new List<UpdateLineGroup>(groups);
+            }
 
             LogHelper.WriteLogToFile($"AutoUpdate | 开始并发检测通道 {channel} 下所有线路组延迟...");
 
@@ -3545,28 +3580,37 @@ namespace Ink_Canvas.Helpers
         public static async Task<List<(string version, string downloadUrl, string releaseNotes)>> GetAllGithubReleases(UpdateChannel channel = UpdateChannel.Release)
         {
             var result = new List<(string, string, string)>();
-            try
+            var seenVersions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string repository in GetGithubReleaseHistoryRepositories(channel))
             {
-                string apiUrl = GetGithubReleasesApiUrl(channel);
-                using (var client = new HttpClient())
+                try
                 {
-                    client.DefaultRequestHeaders.Add("User-Agent", "ICC-CE Auto Updater");
-                    LogHelper.WriteLogToFile("AutoUpdate | 使用GitHub API调用");
-                    var response = await client.GetStringAsync(apiUrl);
-                    var arr = JArray.Parse(response);
-                    foreach (var item in arr)
+                    string apiUrl = $"https://api.github.com/repos/{repository}/releases?per_page=100";
+                    using (var client = new HttpClient())
                     {
-                        string version = item["tag_name"]?.ToString();
-                        string releaseNotes = item["body"]?.ToString();
-                        string downloadUrl = PickBrowserDownloadUrlFromRelease(item);
-                        if (!string.IsNullOrEmpty(version) && !string.IsNullOrEmpty(downloadUrl))
+                        client.DefaultRequestHeaders.Add("User-Agent", "ICC-CE Auto Updater");
+                        client.Timeout = TimeSpan.FromSeconds(20);
+                        LogHelper.WriteLogToFile($"AutoUpdate | 使用GitHub API调用获取历史版本: {repository}");
+                        var response = await client.GetStringAsync(apiUrl);
+                        var arr = JArray.Parse(response);
+                        foreach (var item in arr)
+                        {
+                            string version = item["tag_name"]?.ToString();
+                            if (string.IsNullOrEmpty(version) || seenVersions.Contains(version)) continue;
+                            string releaseNotes = item["body"]?.ToString();
+                            string downloadUrl = PickBrowserDownloadUrlFromRelease(item);
+                            if (string.IsNullOrEmpty(downloadUrl)) continue;
                             result.Add((version, downloadUrl, releaseNotes));
+                            seenVersions.Add(version);
+                        }
                     }
                 }
-            }
-            catch (Exception ex)
-            {
-                LogHelper.WriteLogToFile($"AutoUpdate | 获取历史版本失败: {ex.Message}", LogHelper.LogType.Error);
+                catch (Exception ex)
+                {
+                    LogHelper.WriteLogToFile(
+                        $"AutoUpdate | 获取历史版本失败 ({repository}): {ex.Message}",
+                        LogHelper.LogType.Warning);
+                }
             }
             return result;
         }
@@ -3643,13 +3687,77 @@ namespace Ink_Canvas.Helpers
         /// <summary>
         /// 启动手动指定版本的多线路多线程下载并自动安装（用于历史版本回滚等场景）
         /// </summary>
-        public static async Task<bool> StartManualDownloadAndInstall(string version, UpdateChannel channel, Action<double, string> progressCallback = null)
+        internal static List<UpdateLineGroup> BuildHistoricalDownloadGroups(string downloadUrl)
+        {
+            var groups = new List<UpdateLineGroup>();
+            if (string.IsNullOrWhiteSpace(downloadUrl)) return groups;
+            if (!Uri.TryCreate(downloadUrl.Trim(), UriKind.Absolute, out Uri uri) ||
+                !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            {
+                return groups;
+            }
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            void AddGroup(string groupName, string url)
+            {
+                if (string.IsNullOrWhiteSpace(url) || !seen.Add(url)) return;
+                groups.Add(new UpdateLineGroup
+                {
+                    GroupName = groupName,
+                    DownloadUrlFormat = url,
+                    IsDirectDownloadUrl = true
+                });
+            }
+
+            string exactUrl = uri.AbsoluteUri;
+            AddGroup("GitHub历史版本", exactUrl);
+            if (string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase))
+            {
+                AddGroup("gh-proxy", "https://gh-proxy.org/" + exactUrl);
+                AddGroup("hk.gh-proxy", "https://hk.gh-proxy.org/" + exactUrl);
+                AddGroup("edgeone.gh-proxy", "https://edgeone.gh-proxy.org/" + exactUrl);
+
+                Match releasePath = Regex.Match(
+                    uri.AbsolutePath,
+                    @"^/(?<owner>[^/]+)/(?<repo>[^/]+)/releases/download/(?<rest>.+)$",
+                    RegexOptions.IgnoreCase);
+                if (releasePath.Success &&
+                    string.Equals(releasePath.Groups["repo"].Value, "community-release", StringComparison.OrdinalIgnoreCase))
+                {
+                    AddGroup(
+                        "CNB",
+                        $"https://cnb.cool/{releasePath.Groups["owner"].Value}/{releasePath.Groups["repo"].Value}/-/releases/download/{releasePath.Groups["rest"].Value}{uri.Query}");
+                }
+            }
+            return groups;
+        }
+
+        public static async Task<bool> StartManualDownloadAndInstall(
+            string version,
+            UpdateChannel channel,
+            Action<double, string> progressCallback = null,
+            string downloadUrl = null)
         {
             try
             {
-                // 先检测并排序所有可用线路组
-                var groups = await GetAvailableLineGroupsOrdered(channel);
-                bool downloadSuccess = await DownloadSetupFileWithFallback(version, groups, progressCallback);
+                bool downloadSuccess = false;
+                List<UpdateLineGroup> historicalGroups = BuildHistoricalDownloadGroups(downloadUrl);
+                if (historicalGroups.Count > 0)
+                {
+                    LogHelper.WriteLogToFile($"AutoUpdate | 手动回滚优先使用精确下载地址: {downloadUrl}");
+                    downloadSuccess = await DownloadSetupFileWithFallback(
+                        version,
+                        historicalGroups,
+                        progressCallback);
+                }
+
+                if (!downloadSuccess)
+                {
+                    // 兼容旧调用方和旧发布包：没有精确地址时再尝试当前线路组。
+                    var groups = await GetAvailableLineGroupsOrdered(channel);
+                    downloadSuccess = await DownloadSetupFileWithFallback(version, groups, progressCallback);
+                }
+
                 if (!downloadSuccess)
                 {
                     LogHelper.WriteLogToFile($"AutoUpdate | 手动下载版本{version}失败");
