@@ -212,6 +212,32 @@ namespace InkCanvas.Calibration.Tests
                     AutoUpdateHelper.GetUpdateZipFileName("1.8.1.7-beta2"),
                     "pre-release suffix must be preserved in package names");
 
+                var releaseRepositories = AutoUpdateHelper.GetGithubReleaseHistoryRepositories(UpdateChannel.Release);
+                AssertEqual(true, releaseRepositories.Contains("InkCanvasForClass/community"),
+                    "history includes the legacy community repository");
+                AssertEqual(true, releaseRepositories.Contains("InkCanvasForClass/community-release"),
+                    "history includes the policy release repository");
+
+                var historicalGroups = AutoUpdateHelper.BuildHistoricalDownloadGroups(
+                    "https://github.com/InkCanvasForClass/community/releases/download/1.8.1.9/InkCanvasForClass.CE.1.8.1.9-x64-net10.zip");
+                AssertEqual(true, historicalGroups.Count >= 3, "historical download groups include mirror fallbacks");
+                AssertEqual(true, historicalGroups[0].IsDirectDownloadUrl,
+                    "historical package URL is used as an exact asset URL");
+                AssertEqual(
+                    "https://github.com/InkCanvasForClass/community/releases/download/1.8.1.9/InkCanvasForClass.CE.1.8.1.9-x64-net10.zip",
+                    historicalGroups[0].DownloadUrlFormat,
+                    "historical rollback keeps the exact asset name instead of appending another suffix");
+                AssertEqual(
+                    "https://gh-proxy.org/https://github.com/InkCanvasForClass/community/releases/download/1.8.1.9/InkCanvasForClass.CE.1.8.1.9-x64-net10.zip",
+                    historicalGroups[1].DownloadUrlFormat,
+                    "historical rollback keeps proxy fallback URLs intact");
+
+                var policyReleaseGroups = AutoUpdateHelper.BuildHistoricalDownloadGroups(
+                    "https://github.com/InkCanvasForClass/community-release/releases/download/1.8.1.12/InkCanvasForClass.CE.1.8.1.12-x64-net6.zip");
+                AssertEqual(true, policyReleaseGroups.Any(group =>
+                        group.DownloadUrlFormat == "https://cnb.cool/InkCanvasForClass/community-release/-/releases/download/1.8.1.12/InkCanvasForClass.CE.1.8.1.12-x64-net6.zip"),
+                    "community-release historical URLs include CNB fallback");
+
                 ReleaseEligibilityAndCnbFilteringTests();
                 RepositoryOverrideRoutesOnlyToFork();
             }

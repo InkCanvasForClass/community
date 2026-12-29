@@ -1430,7 +1430,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                             RollbackProgressBar.Value = percent;
                             RollbackProgressText.Text = text;
                         });
-                    });
+                    },
+                    _selectedHistoricalItem.DownloadUrl);
             }
             catch (Exception ex)
             {
