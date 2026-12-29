@@ -790,7 +790,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
 
         public static void OnSmartUpdateChanged()
         {
-            if (!SettingsManager.Settings.Startup.IsAutoUpdate) return;
+            if (!SettingsManager.Settings.Startup.IsAutoUpdate &&
+                !AutoUpdateHelper.CurrentBuildUsesPolicyControlledUpdates()) return;
             var mw = GetMainWindow();
             if (mw != null)
             {
@@ -801,7 +802,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
 
         public static void OnUpdateChannelChanged()
         {
-            if (!SettingsManager.Settings.Startup.IsAutoUpdate) return;
+            if (!SettingsManager.Settings.Startup.IsAutoUpdate &&
+                !AutoUpdateHelper.CurrentBuildUsesPolicyControlledUpdates()) return;
             var mw = GetMainWindow();
             if (mw != null)
             {

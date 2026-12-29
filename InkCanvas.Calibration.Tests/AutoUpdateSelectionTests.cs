@@ -28,7 +28,7 @@ namespace InkCanvas.Calibration.Tests
                     AutoUpdateHelper.GetUpdateZipFileName("1.8.1.5"), "net10 x64 self-contained file name");
 
                 Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X86, UpdatePackageRuntime.FrameworkDependent);
-                AssertEqual("InkCanvasForClass.CE.1.8.1.5-net10.zip",
+                AssertEqual("InkCanvasForClass.CE.1.8.1.5-x86-net10.zip",
                     AutoUpdateHelper.GetUpdateZipFileName("1.8.1.5"), "net10 x86 framework-dependent file name");
 
                 Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X86, UpdatePackageRuntime.SelfContained);

@@ -638,7 +638,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 string apiReleaseNotes = null;
                 AutoUpdateHelper.UpdateLineGroup lineGroup = null;
 
-                if (SettingsManager.Settings.Startup.IsSmartUpdate)
+                if (SettingsManager.Settings.Startup.IsSmartUpdate ||
+                    AutoUpdateHelper.CurrentBuildUsesPolicyControlledUpdates())
                 {
                     var (rv, lg, notes) = await AutoUpdateHelper.CheckForUpdates(
                         SettingsManager.Settings.Startup.UpdateChannel, true, false);
@@ -723,6 +724,21 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private async System.Threading.Tasks.Task<bool> DownloadWithProgressAsync()
         {
             _downloadCancelled = false;
+            if (_remoteLineGroup?.IsPolicyControlled == true &&
+                !string.IsNullOrWhiteSpace(_remoteLineGroup.PolicyReleaseTag))
+            {
+                if (await AutoUpdateHelper.DownloadSetupFile(_remoteVersion, _remoteLineGroup))
+                    return true;
+                var policyGroups = AutoUpdateHelper
+                    .BuildPolicyControlledLineGroups(_remoteLineGroup.PolicyReleaseTag)
+                    .Where(group => !string.Equals(
+                        group.GroupName,
+                        _remoteLineGroup.GroupName,
+                        StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                return policyGroups.Count > 0 &&
+                       await AutoUpdateHelper.DownloadSetupFileWithFallback(_remoteVersion, policyGroups);
+            }
             var groups = await GetOrderedGroupsCachedAsync(SettingsManager.Settings.Startup.UpdateChannel);
             if (groups == null || groups.Count == 0)
             {
@@ -844,6 +860,15 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         private void SkipVersionButton_Click(object sender, RoutedEventArgs e)
         {
             if (string.IsNullOrEmpty(_remoteVersion)) return;
+            if (_remoteLineGroup?.IsPolicyControlled == true &&
+                _remoteLineGroup.PolicySeverity.HasValue &&
+                !UpdatePolicyEngine.AllowsSkip(_remoteLineGroup.PolicySeverity.Value))
+            {
+                LogHelper.WriteLogToFile(
+                    $"ManualUpdate | Policy severity {_remoteLineGroup.PolicySeverity.Value} does not allow skipping {_remoteVersion}",
+                    LogHelper.LogType.Warning);
+                return;
+            }
 
             SettingsManager.Settings.Startup.SkippedVersion = _remoteVersion;
             SettingsManager.SaveSettingsToFile();

@@ -26,7 +26,11 @@ namespace Ink_Canvas.Helpers
     {
         // 定义超时时间为10秒
         private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
+        private static readonly Regex ReleaseVersionPattern = new Regex(
+            @"^[vV]?(?<base>\d+\.\d+\.\d+(?:\.\d+)?)(?:-(?<channel>beta|preview)(?<sequence>[1-9]\d*))?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
         internal const string UpdateRepositoryOverrideEnvironmentVariable = "ICC_UPDATE_REPOSITORY";
+        internal const string PolicyControlledMinimumVersion = "1.8.1.8";
         private static readonly string updatesFolderPath = Path.Combine(AppContext.BaseDirectory, "AutoUpdate");
         private static string statusFilePath;
         private static readonly HashSet<string> UpdateFilesToOverwrite = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -232,7 +236,21 @@ namespace Ink_Canvas.Helpers
 #endif
         }
 
-        private static bool IsRunningNet10Build()
+        internal static bool UsesPolicyControlledUpdates(string version)
+        {
+            if (!TryParseReleaseVersion(version, out _, out string preReleaseChannel, out _))
+                return false;
+            if (!string.IsNullOrEmpty(preReleaseChannel))
+                return false;
+            return CompareReleaseVersions(version, PolicyControlledMinimumVersion) >= 0;
+        }
+
+        internal static bool CurrentBuildUsesPolicyControlledUpdates()
+        {
+            return UsesPolicyControlledUpdates(GetCurrentReleaseVersion());
+        }
+
+        internal static bool IsRunningNet10Build()
         {
 #if NET10_0_OR_GREATER
             return true;
@@ -250,6 +268,13 @@ namespace Ink_Canvas.Helpers
         public static bool IsRuntimeRepairRequired()
         {
             return IsRuntimeRepairRequiredFor(IsRunningNet10Build(), GetUpdateBranch());
+        }
+
+        internal static UpdateChannel GetEffectiveUpdateChannel(UpdateChannel channel)
+        {
+            if (GetUpdateBranch() == "net6")
+                return UpdateChannel.Release;
+            return channel;
         }
 
         private static bool IsNet6UpdateBranchSelected()
@@ -309,6 +334,78 @@ namespace Ink_Canvas.Helpers
         {
             if (string.IsNullOrWhiteSpace(version)) return version;
             return version.Trim().TrimStart('v', 'V');
+        }
+
+        internal static bool TryParseReleaseVersion(
+            string value,
+            out Version baseVersion,
+            out string preReleaseChannel,
+            out int preReleaseSequence)
+        {
+            baseVersion = null;
+            preReleaseChannel = null;
+            preReleaseSequence = 0;
+            Match match = ReleaseVersionPattern.Match((value ?? string.Empty).Trim());
+            if (!match.Success || !Version.TryParse(match.Groups["base"].Value, out baseVersion))
+                return false;
+            if (match.Groups["channel"].Success)
+            {
+                preReleaseChannel = match.Groups["channel"].Value.ToLowerInvariant();
+                if (!int.TryParse(match.Groups["sequence"].Value, out preReleaseSequence) ||
+                    preReleaseSequence <= 0)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        internal static int CompareReleaseVersions(string left, string right)
+        {
+            bool leftParsed = TryParseReleaseVersion(left, out Version leftBase, out string leftChannel, out int leftSequence);
+            bool rightParsed = TryParseReleaseVersion(right, out Version rightBase, out string rightChannel, out int rightSequence);
+            if (!leftParsed || !rightParsed)
+                return StringComparer.OrdinalIgnoreCase.Compare(
+                    NormalizeVersionForUpdate(left),
+                    NormalizeVersionForUpdate(right));
+
+            int baseComparison = leftBase.CompareTo(rightBase);
+            if (baseComparison != 0) return baseComparison;
+
+            bool leftStable = string.IsNullOrEmpty(leftChannel);
+            bool rightStable = string.IsNullOrEmpty(rightChannel);
+            if (leftStable != rightStable)
+                return leftStable ? 1 : -1;
+            if (leftStable)
+                return 0;
+
+            int sequenceComparison = leftSequence.CompareTo(rightSequence);
+            if (sequenceComparison != 0) return sequenceComparison;
+            return StringComparer.OrdinalIgnoreCase.Compare(leftChannel, rightChannel);
+        }
+
+        private static string GetCurrentReleaseVersion()
+        {
+            try
+            {
+                string informationalVersion = Assembly.GetExecutingAssembly()
+                    .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
+                    .InformationalVersion;
+                if (!string.IsNullOrWhiteSpace(informationalVersion))
+                {
+                    int metadataIndex = informationalVersion.IndexOf('+');
+                    string candidate = metadataIndex > 0
+                        ? informationalVersion.Substring(0, metadataIndex)
+                        : informationalVersion;
+                    if (TryParseReleaseVersion(candidate, out _, out _, out _))
+                        return NormalizeVersionForUpdate(candidate);
+                }
+            }
+            catch
+            {
+            }
+
+            return Assembly.GetExecutingAssembly().GetName().Version.ToString();
         }
 
         public static string AppendUpdatePackageSuffixBeforeZipExtension(string url)
@@ -458,6 +555,10 @@ namespace Ink_Canvas.Helpers
             // 下载完成会拒绝解压 + 安装并报错，防止第三方镜像被攻破后任意代码执行。
             public bool RequireIntegrity { get; set; }
             public bool IsDirectDownloadUrl { get; set; }
+            public string PolicyReleaseTag { get; set; }
+            public bool IsPolicyControlled { get; set; }
+            public UpdatePolicySeverity? PolicySeverity { get; set; }
+            public string PolicyReason { get; set; }
         }
 
         // 通道-线路组映射
@@ -845,6 +946,9 @@ namespace Ink_Canvas.Helpers
 
         internal static List<UpdateLineGroup> GetChannelLineGroupsForCurrentBranch(UpdateChannel channel)
         {
+            if (UsesPolicyControlledUpdates(GetCurrentReleaseVersion()))
+                return BuildPolicyControlledLineGroups();
+
             if (TryGetUpdateRepositoryOverride(out string repository))
             {
                 string branch = GetUpdateBranch();
@@ -869,6 +973,41 @@ namespace Ink_Canvas.Helpers
                 LogUrl = ApplyUpdateBranch(g.LogUrl),
                 IsDirectDownloadUrl = g.IsDirectDownloadUrl
             }).ToList();
+        }
+
+        internal static List<UpdateLineGroup> BuildPolicyControlledLineGroups(string releaseTag = null)
+        {
+            string downloadPath = string.IsNullOrWhiteSpace(releaseTag)
+                ? "releases/download/{0}/InkCanvasForClass.CE.{0}.zip"
+                : "releases/download/" + Uri.EscapeDataString(releaseTag) +
+                  "/InkCanvasForClass.CE.{0}.zip";
+            return new List<UpdateLineGroup>
+            {
+                new UpdateLineGroup
+                {
+                    GroupName = "GitHub主线",
+                    DownloadUrlFormat = "https://github.com/InkCanvasForClass/community-release/" + downloadPath,
+                    PolicyReleaseTag = releaseTag
+                },
+                new UpdateLineGroup
+                {
+                    GroupName = "CNB",
+                    DownloadUrlFormat = "https://cnb.cool/InkCanvasForClass/community-release/-/" + downloadPath,
+                    PolicyReleaseTag = releaseTag
+                },
+                new UpdateLineGroup
+                {
+                    GroupName = "gh-proxy",
+                    DownloadUrlFormat = "https://gh-proxy.org/https://github.com/InkCanvasForClass/community-release/" + downloadPath,
+                    PolicyReleaseTag = releaseTag
+                },
+                new UpdateLineGroup
+                {
+                    GroupName = "hk.gh-proxy",
+                    DownloadUrlFormat = "https://hk.gh-proxy.org/https://github.com/InkCanvasForClass/community-release/" + downloadPath,
+                    PolicyReleaseTag = releaseTag
+                }
+            };
         }
 
         private static string GetOrderedGroupsCacheKey(UpdateChannel channel)
@@ -1447,6 +1586,104 @@ namespace Ink_Canvas.Helpers
             }
         }
 
+        private static async Task<(bool handled, string remoteVersion, UpdateLineGroup lineGroup, string releaseNotes, DateTime? releaseTime)> CheckPolicyControlledUpdateAsync(
+            UpdateChannel channel,
+            bool alwaysGetRemote,
+            bool isVersionFix)
+        {
+            if (isVersionFix)
+                return (false, null, null, null, null);
+
+            string localVersion = GetCurrentReleaseVersion();
+            string track = GetUpdateBranch();
+            UpdateChannel effectiveChannel = GetEffectiveUpdateChannel(channel);
+            UpdatePolicyFetchResult fetch = await UpdatePolicyClient.FetchAndEvaluateAsync(
+                effectiveChannel,
+                track,
+                localVersion,
+                DeviceIdentifier.GetDeviceId());
+            foreach (string attemptError in fetch.AttemptErrors)
+                LogHelper.WriteLogToFile("AutoUpdatePolicy | 来源失败: " + attemptError, LogHelper.LogType.Warning);
+            if (fetch.Policy == null || fetch.Decision == null)
+            {
+                LogHelper.WriteLogToFile(
+                    "AutoUpdatePolicy | 无法取得有效策略，按 fail-closed 停止更新发现: " + (fetch.Error ?? "unknown error"),
+                    LogHelper.LogType.Error);
+                return (true, null, null, null, null);
+            }
+
+            UpdatePolicyDecision decision = fetch.Decision;
+            LogHelper.WriteLogToFile(
+                $"AutoUpdatePolicy | source={fetch.Source ?? "unknown"}, cache={fetch.UsedCache}, revision={fetch.Policy.Revision}, status={decision.Status}, severity={decision.Severity}");
+            switch (decision.Status)
+            {
+                case UpdatePolicyDecisionStatus.UpdateAvailable:
+                    if (!string.IsNullOrWhiteSpace(decision.TargetRuntime) &&
+                        !string.Equals(decision.TargetRuntime, track, StringComparison.OrdinalIgnoreCase))
+                    {
+                        LogHelper.WriteLogToFile(
+                            $"AutoUpdatePolicy | 拒绝跨运行时策略目标: currentTrack={track}, targetRuntime={decision.TargetRuntime}",
+                            LogHelper.LogType.Error);
+                        return (true, null, null, null, null);
+                    }
+                    bool manifestValid = await UpdatePolicyClient.VerifyReleaseManifestAsync(
+                        decision.Version,
+                        decision.Package);
+                    if (!manifestValid)
+                    {
+                        LogHelper.WriteLogToFile(
+                            $"AutoUpdatePolicy | 目标 {decision.Version} 的 manifest SHA-256 校验失败，拒绝更新",
+                            LogHelper.LogType.Error);
+                        return (true, null, null, null, null);
+                    }
+                    List<UpdateLineGroup> groups = BuildPolicyControlledLineGroups(decision.Package.ReleaseTag);
+                    foreach (UpdateLineGroup group in groups)
+                    {
+                        group.IsPolicyControlled = true;
+                        group.PolicySeverity = decision.Severity;
+                        group.PolicyReason = decision.Reason;
+                    }
+                    LogHelper.WriteLogToFile(
+                        $"AutoUpdatePolicy | 选择下一跳 {localVersion} -> {decision.Version}, severity={decision.Severity}, reason={decision.Reason ?? ""}");
+                    return (
+                        true,
+                        decision.Version,
+                        groups.FirstOrDefault(),
+                        decision.Reason,
+                        decision.Deadline?.UtcDateTime);
+                case UpdatePolicyDecisionStatus.UpToDate:
+                    return (
+                        true,
+                        null,
+                        new UpdateLineGroup
+                        {
+                            GroupName = "Policy",
+                            IsPolicyControlled = true,
+                            PolicySeverity = decision.Severity
+                        },
+                        null,
+                        null);
+                default:
+                    LogHelper.WriteLogToFile(
+                        $"AutoUpdatePolicy | 策略未给出可执行更新: {decision.Status}: {decision.Error ?? decision.Reason ?? ""}",
+                        decision.Status == UpdatePolicyDecisionStatus.NotInRollout
+                            ? LogHelper.LogType.Info
+                            : LogHelper.LogType.Warning);
+                    return (
+                        true,
+                        null,
+                        new UpdateLineGroup
+                        {
+                            GroupName = "Policy",
+                            IsPolicyControlled = true,
+                            PolicySeverity = decision.Severity,
+                            PolicyReason = decision.Reason
+                        },
+                        null,
+                        null);
+            }
+        }
+
         // 主要的更新检测方法（优先检测延迟，失败时自动切换线路组）
         // 仅检测新版本时用GitHub API，实际下载时只用线路组
         public static async Task<(string remoteVersion, UpdateLineGroup lineGroup, string releaseNotes)> CheckForUpdates(UpdateChannel channel = UpdateChannel.Release, bool alwaysGetRemote = false, bool isVersionFix = false)
@@ -1460,6 +1697,16 @@ namespace Ink_Canvas.Helpers
                 LogHelper.WriteLogToFile($"AutoUpdate | 本地版本: {localVersion}");
                 LogHelper.WriteLogToFile($"AutoUpdate | 设备ID: {DeviceIdentifier.GetDeviceId()}");
                 LogHelper.WriteLogToFile($"AutoUpdate | 更新优先级: {DeviceIdentifier.GetUpdatePriority()}");
+
+                if (UsesPolicyControlledUpdates(localVersion))
+                {
+                    var policyUpdate = await CheckPolicyControlledUpdateAsync(
+                        channel,
+                        alwaysGetRemote,
+                        isVersionFix);
+                    if (policyUpdate.handled)
+                        return (policyUpdate.remoteVersion, policyUpdate.lineGroup, policyUpdate.releaseNotes);
+                }
 
                 bool runtimeRepairRequired = IsRuntimeRepairRequired();
                 if (runtimeRepairRequired)

@@ -248,7 +248,9 @@ namespace Ink_Canvas
                 }
 
                 // 设置自动更新相关选项
-                if (Settings.Startup.IsAutoUpdate && !skipAutoUpdateCheck)
+                if ((Settings.Startup.IsAutoUpdate ||
+                     AutoUpdateHelper.CurrentBuildUsesPolicyControlledUpdates()) &&
+                    !skipAutoUpdateCheck)
                 {
                     if (isStartup)
                     {
