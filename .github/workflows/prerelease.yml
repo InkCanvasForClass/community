@@ -66,8 +66,36 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  preflight:
+    runs-on: ubuntu-slim
+    outputs:
+      skip_release: ${{ steps.check.outputs.skip_release }}
+    steps:
+      - name: Skip tag reruns after a release is already published
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.COMMUNITY_UPDATE_TOKEN }}
+          TARGET_REPOSITORY: ${{ env.TARGET_REPOSITORY }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          skip_release=false
+          if [ "$EVENT_NAME" = "push" ] && [ "$REF_TYPE" = "tag" ]; then
+            if release_json=$(gh api "/repos/${TARGET_REPOSITORY}/releases/tags/${TAG}" 2>/dev/null); then
+              release_draft=$(printf '%s' "$release_json" | jq -r '.draft')
+              if [ "$release_draft" = "false" ]; then
+                skip_release=true
+                echo "Release ${TAG} is already published; skipping tag-only rerun."
+              fi
+            fi
+          fi
+          echo "skip_release=${skip_release}" >> "$GITHUB_OUTPUT"
+
   prepare:
-    if: github.event_name != 'workflow_dispatch' || github.event.inputs.mirror_version == ''
+    needs: preflight
+    if: needs.preflight.outputs.skip_release != 'true' && (github.event_name != 'workflow_dispatch' || github.event.inputs.mirror_version == '')
     runs-on: windows-latest
     outputs:
       tag_name: ${{ steps.get_tag.outputs.tag_name }}
@@ -908,12 +936,15 @@ jobs:
       - name: Ensure source repository release tag
         if: steps.publish_release.outputs.published == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.COMMUNITY_UPDATE_TOKEN }}
           TAG: ${{ needs.prepare.outputs.tag_name }}
           SOURCE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          existing_commit=$(gh api "/repos/${GITHUB_REPOSITORY}/commits/${TAG}" --jq '.sha' 2>/dev/null || true)
+          existing_commit=""
+          if existing_value=$(gh api "/repos/${GITHUB_REPOSITORY}/commits/${TAG}" --jq '.sha' 2>/dev/null); then
+            existing_commit="$existing_value"
+          fi
           if [ -n "$existing_commit" ]; then
             if [ "$existing_commit" != "$SOURCE_SHA" ]; then
               echo "::error::Source tag ${TAG} points to ${existing_commit}, expected ${SOURCE_SHA}."
