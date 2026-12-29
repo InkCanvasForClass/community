@@ -243,26 +243,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # 不带运行时（框架依赖）：沿用旧文件名，保证自动更新兼容
+          # 不带运行时（框架依赖）
           - architecture: x64
             platform: x64
             rid: win-x64
             mode: fd
-            suffix: -x64
+            suffix: -x64-net6
             self_contained: "false"
             single_file: "false"
           - architecture: x86
             platform: x86
             rid: win-x86
             mode: fd
-            suffix: -x86
+            suffix: -x86-net6
             self_contained: "false"
             single_file: "false"
           - architecture: arm64
             platform: ARM64
             rid: win-arm64
             mode: fd
-            suffix: -arm64
+            suffix: -arm64-net6
             self_contained: "false"
             single_file: "false"
           # 带运行时（自包含单文件）
@@ -270,21 +270,21 @@ jobs:
             platform: x64
             rid: win-x64
             mode: sc
-            suffix: -x64-selfcontained
+            suffix: -x64-selfcontained-net6
             self_contained: "true"
             single_file: "true"
           - architecture: x86
             platform: x86
             rid: win-x86
             mode: sc
-            suffix: -x86-selfcontained
+            suffix: -x86-selfcontained-net6
             self_contained: "true"
             single_file: "true"
           - architecture: arm64
             platform: ARM64
             rid: win-arm64
             mode: sc
-            suffix: -arm64-selfcontained
+            suffix: -arm64-selfcontained-net6
             self_contained: "true"
             single_file: "true"
 
@@ -636,16 +636,6 @@ jobs:
           pattern: build-files-${{ needs.prepare.outputs.version }}-*
           merge-multiple: true
 
-      - name: Create legacy x64 zip alias
-        shell: pwsh
-        run: |
-          $version = "${{ needs.prepare.outputs.version }}"
-          $sourceZip = "InkCanvasForClass.CE.$version-x64.zip"
-          if (-not (Test-Path -LiteralPath $sourceZip)) {
-            throw "Missing x64 archive for legacy alias: $sourceZip"
-          }
-          Copy-Item -LiteralPath $sourceZip -Destination "InkCanvasForClass.CE.$version.zip" -Force
-
       - name: Create net6 release manifest
         if: needs.prepare.outputs.release_scope == 'net6-only'
         shell: bash
@@ -701,17 +691,17 @@ jobs:
 
           # 安装包说明
           packageGuide=$'\n## 安装包说明\n'
-          printf -v packageGuideLine -- '- `InkCanvasForClass.CE.%s-x64.zip` / `InkCanvasForClass.CE.%s-x64.Setup.exe`：x64，**不带运行时**（需安装 .NET 6 Desktop Runtime）\n' "$version" "$version"
+          printf -v packageGuideLine -- '- `InkCanvasForClass.CE.%s-x64-net6.zip` / `InkCanvasForClass.CE.%s-x64-net6.Setup.exe`：x64，**不带运行时**（需安装 .NET 6 Desktop Runtime）\n' "$version" "$version"
           packageGuide+="$packageGuideLine"
-          printf -v packageGuideLine -- '- `InkCanvasForClass.CE.%s-x64-selfcontained.zip` / `InkCanvasForClass.CE.%s-x64-selfcontained.Setup.exe`：x64，**带运行时**，解压即用\n' "$version" "$version"
+          printf -v packageGuideLine -- '- `InkCanvasForClass.CE.%s-x64-selfcontained-net6.zip` / `InkCanvasForClass.CE.%s-x64-selfcontained-net6.Setup.exe`：x64，**带运行时**，解压即用\n' "$version" "$version"
           packageGuide+="$packageGuideLine"
-          printf -v packageGuideLine -- '- `InkCanvasForClass.CE.%s-x86.zip` / `InkCanvasForClass.CE.%s-x86.Setup.exe`：x86，**不带运行时**（需安装 .NET 6 Desktop Runtime）\n' "$version" "$version"
+          printf -v packageGuideLine -- '- `InkCanvasForClass.CE.%s-x86-net6.zip` / `InkCanvasForClass.CE.%s-x86-net6.Setup.exe`：x86，**不带运行时**（需安装 .NET 6 Desktop Runtime）\n' "$version" "$version"
           packageGuide+="$packageGuideLine"
-          printf -v packageGuideLine -- '- `InkCanvasForClass.CE.%s-x86-selfcontained.zip` / `InkCanvasForClass.CE.%s-x86-selfcontained.Setup.exe`：x86，**带运行时**，解压即用\n' "$version" "$version"
+          printf -v packageGuideLine -- '- `InkCanvasForClass.CE.%s-x86-selfcontained-net6.zip` / `InkCanvasForClass.CE.%s-x86-selfcontained-net6.Setup.exe`：x86，**带运行时**，解压即用\n' "$version" "$version"
           packageGuide+="$packageGuideLine"
-          printf -v packageGuideLine -- '- `InkCanvasForClass.CE.%s-arm64.zip` / `InkCanvasForClass.CE.%s-arm64.Setup.exe`：ARM64，**不带运行时**（需安装 .NET 6 Desktop Runtime）\n' "$version" "$version"
+          printf -v packageGuideLine -- '- `InkCanvasForClass.CE.%s-arm64-net6.zip` / `InkCanvasForClass.CE.%s-arm64-net6.Setup.exe`：ARM64，**不带运行时**（需安装 .NET 6 Desktop Runtime）\n' "$version" "$version"
           packageGuide+="$packageGuideLine"
-          printf -v packageGuideLine -- '- `InkCanvasForClass.CE.%s-arm64-selfcontained.zip` / `InkCanvasForClass.CE.%s-arm64-selfcontained.Setup.exe`：ARM64，**带运行时**，解压即用\n' "$version" "$version"
+          printf -v packageGuideLine -- '- `InkCanvasForClass.CE.%s-arm64-selfcontained-net6.zip` / `InkCanvasForClass.CE.%s-arm64-selfcontained-net6.Setup.exe`：ARM64，**带运行时**，解压即用\n' "$version" "$version"
           packageGuide+="$packageGuideLine"
 
           # 构建文件信息表格
@@ -814,13 +804,18 @@ jobs:
 
           actual_assets=$(gh release view "$TAG" --repo "$TARGET_REPOSITORY" --json assets --jq '.assets[].name')
           required_net6=(
-            "InkCanvasForClass.CE.${VERSION}-x64.zip"
-            "InkCanvasForClass.CE.${VERSION}-x64.Setup.exe"
-            "InkCanvasForClass.CE.${VERSION}-x64-selfcontained.zip"
-            "InkCanvasForClass.CE.${VERSION}-x64-selfcontained.Setup.exe"
-            "InkCanvasForClass.CE.${VERSION}.zip"
-            "InkCanvasForClass.CE.${VERSION}-x86-selfcontained.zip"
-            "InkCanvasForClass.CE.${VERSION}-x86-selfcontained.Setup.exe"
+            "InkCanvasForClass.CE.${VERSION}-x64-net6.zip"
+            "InkCanvasForClass.CE.${VERSION}-x64-net6.Setup.exe"
+            "InkCanvasForClass.CE.${VERSION}-x86-net6.zip"
+            "InkCanvasForClass.CE.${VERSION}-x86-net6.Setup.exe"
+            "InkCanvasForClass.CE.${VERSION}-arm64-net6.zip"
+            "InkCanvasForClass.CE.${VERSION}-arm64-net6.Setup.exe"
+            "InkCanvasForClass.CE.${VERSION}-x64-selfcontained-net6.zip"
+            "InkCanvasForClass.CE.${VERSION}-x64-selfcontained-net6.Setup.exe"
+            "InkCanvasForClass.CE.${VERSION}-x86-selfcontained-net6.zip"
+            "InkCanvasForClass.CE.${VERSION}-x86-selfcontained-net6.Setup.exe"
+            "InkCanvasForClass.CE.${VERSION}-arm64-selfcontained-net6.zip"
+            "InkCanvasForClass.CE.${VERSION}-arm64-selfcontained-net6.Setup.exe"
           )
           if [ "$RELEASE_SCOPE" = "net6-only" ]; then
             required_net6+=("InkCanvasForClass.CE.${VERSION}.manifest.json")
