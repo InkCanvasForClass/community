@@ -914,6 +914,15 @@ jobs:
               ${SHA:+-f sha="$SHA"}
           done
 
+      - name: Sync developer platform distribution
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DY_DISTRIBUTE_TOKEN: ${{ secrets.DY_DISTRIBUTE_TOKEN }}
+          SOURCE_REPOSITORY: ${{ github.repository }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: node build/sync-developer-platform.mjs
+
       # Mirror synchronization is optional: both token minting and sync failures
       # must not turn an otherwise successful release into a failed workflow.
       - name: Get download token
