@@ -13,6 +13,7 @@ const refreshOnly = /^(1|true|yes)$/i.test(process.env.DY_DISTRIBUTE_REFRESH_ONL
 const softwareId = (process.env.DY_DISTRIBUTE_SOFTWARE_ID || "7ee6a502").trim();
 const sourceRepository = (process.env.SOURCE_REPOSITORY || "").trim();
 const version = (process.env.RELEASE_VERSION || "").trim();
+const releaseTag = (process.env.RELEASE_TAG || "").trim() || version;
 const ghToken = (process.env.GH_TOKEN || "").trim();
 const dryRun = /^(1|true|yes)$/i.test(process.env.DY_DISTRIBUTE_DRY_RUN || "");
 const stateAad = Buffer.from("dyci-refresh-token-v1", "utf8");
@@ -262,16 +263,18 @@ if (refreshOnly) {
   console.log("Developer platform token refreshed and rotation state persisted.");
   process.exit(0);
 }
-if (!sourceRepository || !version) {
-  throw new Error("SOURCE_REPOSITORY and RELEASE_VERSION are required.");
+if (!sourceRepository || !version || !releaseTag) {
+  throw new Error("SOURCE_REPOSITORY, RELEASE_VERSION, and RELEASE_TAG are required.");
 }
 
 const githubApiHeaders = githubHeaders(ghToken || stateToken);
 const release = await requestJson(
-  `https://api.github.com/repos/${sourceRepository}/releases/tags/${encodeURIComponent(version)}`,
+  `https://api.github.com/repos/${sourceRepository}/releases/tags/${encodeURIComponent(releaseTag)}`,
   { headers: githubApiHeaders },
 );
-if (!release || release.draft) throw new Error(`GitHub release ${version} is missing or still a draft.`);
+if (!release || release.draft) {
+  throw new Error(`GitHub release tag ${releaseTag} (version ${version}) is missing or still a draft.`);
+}
 
 const parsed = parseReleaseVersion(version);
 const archive = selectArchiveAsset(release);

@@ -34,6 +34,21 @@ on:
         required: false
         default: ""
         type: string
+      policy_severity:
+        description: "Update-policy severity for the automatic previous-latest -> new-version route"
+        required: true
+        default: "optional"
+        type: choice
+        options:
+          - optional
+          - recommended
+          - required
+          - critical
+      release_tag:
+        description: "Optional Release tag override; must match version or start with version-"
+        required: false
+        default: ""
+        type: string
       mirror_version:
         description: "Optional version whose net10 ZIPs should be mirrored from community to community-beta"
         required: false
@@ -42,6 +57,9 @@ on:
 
 permissions:
   contents: read
+
+env:
+  TARGET_REPOSITORY: "InkCanvasForClass/community-release"
 
 concurrency:
   group: icc-release-${{ github.repository }}-${{ github.event.inputs.release_version || github.ref_name }}
@@ -64,11 +82,6 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
-
-      - name: Block legacy main-repository publishing
-        shell: pwsh
-        run: |
-          throw "Legacy net6 tag publishing is disabled. Publish 1.8.1.10+ from a policy-capable release branch to InkCanvasForClass/community-release."
 
       # ========== 获取当前版本 ==========
       - name: Get current version from Git tag
@@ -638,6 +651,33 @@ jobs:
           Copy-Item -LiteralPath $sourceZip -Destination "InkCanvasForClass.CE.$version.zip" -Force
           Copy-Item -LiteralPath $sourceSetup -Destination "InkCanvasForClass.CE.$version.Setup.exe" -Force
 
+      - name: Create net6 release manifest
+        if: needs.prepare.outputs.release_scope == 'net6-only'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version='${{ needs.prepare.outputs.version }}'
+          manifest="InkCanvasForClass.CE.${version}.manifest.json"
+          {
+            printf '{\n'
+            printf '  "schemaVersion": 2,\n'
+            printf '  "version": "%s",\n' "$version"
+            printf '  "track": "net6",\n'
+            printf '  "artifacts": [\n'
+            first=1
+            shopt -s nullglob
+            for file in InkCanvasForClass.CE."${version}"*.zip InkCanvasForClass.CE."${version}"*.Setup.exe; do
+              [ "$first" -eq 1 ] || printf ',\n'
+              first=0
+              sha=$(sha256sum "$file" | awk '{print $1}')
+              size=$(wc -c < "$file")
+              printf '    {"name":"%s","size":%s,"sha256":"%s"}' "$(basename "$file")" "$size" "$sha"
+            done
+            printf '\n  ]\n}\n'
+          } > "$manifest"
+          test -s "$manifest"
+          cat "$manifest"
+
       - name: Create enhanced changelog with file table
         id: enhanced_changelog
         env:
@@ -721,20 +761,25 @@ jobs:
       - name: Stage and finalize GitHub Release
         id: publish_release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.prepare.outputs.tag_name }}
+          GH_TOKEN: ${{ secrets.COMMUNITY_UPDATE_TOKEN }}
+          TARGET_REPOSITORY: InkCanvasForClass/community-release
+          TAG: ${{ github.event.inputs.release_tag || needs.prepare.outputs.tag_name }}
           VERSION: ${{ needs.prepare.outputs.version }}
           RELEASE_SCOPE: ${{ needs.prepare.outputs.release_scope }}
           IS_DRAFT: ${{ github.event.inputs.draft || false }}
           ENHANCED_CHANGELOG: ${{ steps.enhanced_changelog.outputs.enhanced_changelog }}
         run: |
           set -euo pipefail
+          if [ "$TAG" != "$VERSION" ] && [[ "$TAG" != "$VERSION-"* ]]; then
+            echo "::error::Release tag '$TAG' must equal '$VERSION' or start with '$VERSION-'."
+            exit 1
+          fi
           channel_marker="<!-- icc-update-channel: stable -->"
           scope_marker="<!-- icc-release-scope: ${RELEASE_SCOPE} -->"
           body_file="release-body.md"
           printf '%s\n' "$ENHANCED_CHANGELOG" > "$body_file"
           release_info="release-info.json"
-          if gh api "/repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" > "$release_info" 2>/dev/null; then
+          if gh api "/repos/${TARGET_REPOSITORY}/releases/tags/${TAG}" > "$release_info" 2>/dev/null; then
             release_id=$(jq -r '.id' "$release_info")
             existing_scope=$(jq -r '.body // ""' "$release_info" | sed -n 's/.*icc-release-scope: \([a-z0-9-]*\).*/\1/p' | head -n 1)
             if [ -n "$existing_scope" ] && [ "$existing_scope" != "$RELEASE_SCOPE" ]; then
@@ -747,9 +792,9 @@ jobs:
               "$channel_marker" "$scope_marker" > "$staging_body"
             release_id=$(gh api \
               --method POST \
-              "/repos/${GITHUB_REPOSITORY}/releases" \
+              "/repos/${TARGET_REPOSITORY}/releases" \
               -f tag_name="$TAG" \
-              -f target_commitish="$GITHUB_SHA" \
+              -f target_commitish="main" \
               -f name="ICC CE $VERSION" \
               -f body="$(cat "$staging_body")" \
               -F draft=true \
@@ -763,13 +808,16 @@ jobs:
             InkCanvasForClass.CE."${VERSION}"*.zip
             InkCanvasForClass.CE."${VERSION}"*.Setup.exe
           )
+          if [ "$RELEASE_SCOPE" = "net6-only" ]; then
+            assets+=("InkCanvasForClass.CE.${VERSION}.manifest.json")
+          fi
           if [ "${#assets[@]}" -eq 0 ]; then
             echo "::error::No .NET 6 release assets were downloaded."
             exit 1
           fi
-          gh release upload "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$TAG" "${assets[@]}" --repo "$TARGET_REPOSITORY" --clobber
 
-          actual_assets=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          actual_assets=$(gh release view "$TAG" --repo "$TARGET_REPOSITORY" --json assets --jq '.assets[].name')
           required_net6=(
             "InkCanvasForClass.CE.${VERSION}-x64.zip"
             "InkCanvasForClass.CE.${VERSION}-x64.Setup.exe"
@@ -780,6 +828,9 @@ jobs:
             "InkCanvasForClass.CE.${VERSION}-x86-selfcontained.zip"
             "InkCanvasForClass.CE.${VERSION}-x86-selfcontained.Setup.exe"
           )
+          if [ "$RELEASE_SCOPE" = "net6-only" ]; then
+            required_net6+=("InkCanvasForClass.CE.${VERSION}.manifest.json")
+          fi
           missing=0
           for required in "${required_net6[@]}"; do
             if ! grep -Fxq "$required" <<< "$actual_assets"; then
@@ -821,7 +872,8 @@ jobs:
           fi
           gh api \
             --method PATCH \
-            "/repos/${GITHUB_REPOSITORY}/releases/${release_id}" \
+            "/repos/${TARGET_REPOSITORY}/releases/${release_id}" \
+            -f target_commitish="main" \
             -F draft=false \
             -F prerelease=false \
             -f name="$release_title" \
@@ -830,8 +882,8 @@ jobs:
           echo "Published $release_title ($RELEASE_SCOPE)"
 
   post_release:
+    if: false
     needs: [prepare, release]
-    if: success() && needs.release.outputs.published == 'true' && github.event.inputs.draft != 'true' && (github.event_name != 'workflow_dispatch' || github.event.inputs.mirror_version == '')
     runs-on: ubuntu-slim
     concurrency:
       group: dyci-developer-platform-sync
@@ -975,6 +1027,83 @@ jobs:
           git add Release
           git commit -m "Add $VERSION Release"
           git push origin main
+
+  policy_release:
+    needs: [prepare, release]
+    if: success() && needs.release.outputs.published == 'true' && needs.prepare.outputs.release_scope == 'net6-only' && github.event.inputs.draft != 'true'
+    runs-on: ubuntu-slim
+    concurrency:
+      group: icc-policy-${{ github.repository }}-${{ needs.prepare.outputs.version }}
+      cancel-in-progress: false
+    steps:
+      - name: Checkout policy tooling
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: build
+
+      - name: Verify published release manifest
+        env:
+          GH_TOKEN: ${{ secrets.COMMUNITY_UPDATE_TOKEN }}
+          TARGET_REPOSITORY: InkCanvasForClass/community-release
+          TAG: ${{ github.event.inputs.release_tag || needs.prepare.outputs.tag_name }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          rm -rf verified-release
+          mkdir verified-release
+          gh release download "$TAG" \
+            --repo "$TARGET_REPOSITORY" \
+            --pattern "InkCanvasForClass.CE.${VERSION}.manifest.json" \
+            --dir verified-release \
+            --clobber
+          cmp "InkCanvasForClass.CE.${VERSION}.manifest.json" \
+            "verified-release/InkCanvasForClass.CE.${VERSION}.manifest.json"
+          cat "verified-release/InkCanvasForClass.CE.${VERSION}.manifest.json"
+
+      - name: Publish controlled update policy
+        env:
+          GITHUB_TOKEN: ${{ secrets.COMMUNITY_UPDATE_TOKEN }}
+          TARGET_REPOSITORY: InkCanvasForClass/community-release
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_TAG: ${{ github.event.inputs.release_tag || needs.prepare.outputs.tag_name }}
+          POLICY_SEVERITY: ${{ github.event.inputs.policy_severity || 'optional' }}
+        run: |
+          set -euo pipefail
+          POLICY_DIR=$(mktemp -d)
+          git clone --depth 1 --branch update-policy \
+            "https://x-access-token:${GITHUB_TOKEN}@github.com/${TARGET_REPOSITORY}.git" \
+            "$POLICY_DIR"
+          node build/update-release-policy.mjs \
+            --repo "$POLICY_DIR" \
+            --version "$RELEASE_VERSION" \
+            --channel stable \
+            --scope net6-only \
+            --release-tag "$RELEASE_TAG" \
+            --manifest "verified-release/InkCanvasForClass.CE.${RELEASE_VERSION}.manifest.json" \
+            --severity "$POLICY_SEVERITY"
+          cd "$POLICY_DIR"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add stable beta preview
+          if git diff --cached --quiet; then
+            echo "Update policy is already current for $RELEASE_VERSION."
+          else
+            git commit -m "chore(policy): route ${RELEASE_VERSION} (stable/net6)"
+            git push origin update-policy
+          fi
+
+      - name: Sync developer platform distribution
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.COMMUNITY_UPDATE_TOKEN }}
+          DY_DISTRIBUTE_TOKEN: ${{ secrets.DY_DISTRIBUTE_TOKEN }}
+          DY_DISTRIBUTE_REFRESH_TOKEN: ${{ secrets.DY_DISTRIBUTE_REFRESH_TOKEN }}
+          DY_DISTRIBUTE_STATE_KEY: ${{ secrets.DY_DISTRIBUTE_STATE_KEY }}
+          STATE_GITHUB_TOKEN: ${{ secrets.COMMUNITY_UPDATE_TOKEN }}
+          SOURCE_REPOSITORY: InkCanvasForClass/community-release
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_TAG: ${{ github.event.inputs.release_tag || needs.prepare.outputs.tag_name }}
+        run: node build/sync-developer-platform.mjs
 
   mirror_repair:
     if: github.repository == 'InkCanvasForClass/community' && github.event_name == 'workflow_dispatch' && github.event.inputs.mirror_version != ''
