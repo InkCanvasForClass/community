@@ -19,9 +19,13 @@ jobs:
   backfill:
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository history
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
       - name: Create verified source tag
         env:
-          GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
           SOURCE_SHA: ${{ inputs.sha }}
         run: |
@@ -29,26 +33,16 @@ jobs:
           [[ "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(-(preview|beta)[1-9][0-9]*)?$ ]]
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
 
-          resolved_sha=$(gh api \
-            "/repos/${GITHUB_REPOSITORY}/commits/${SOURCE_SHA}" \
-            --jq '.sha')
+          resolved_sha=$(git rev-parse "${SOURCE_SHA}^{commit}")
           test "$resolved_sha" = "$SOURCE_SHA"
 
-          existing_commit=""
-          if existing_value=$(gh api \
-            "/repos/${GITHUB_REPOSITORY}/commits/${TAG}" \
-            --jq '.sha' 2>/dev/null); then
-            existing_commit="$existing_value"
-          fi
-          if [ -n "$existing_commit" ]; then
+          if git rev-parse -q --verify "refs/tags/${TAG}"; then
+            existing_commit=$(git rev-list -n 1 "refs/tags/${TAG}")
             test "$existing_commit" = "$SOURCE_SHA"
             echo "Source tag ${TAG} already points to ${SOURCE_SHA}."
             exit 0
           fi
 
-          gh api \
-            --method POST \
-            "/repos/${GITHUB_REPOSITORY}/git/refs" \
-            -f ref="refs/tags/${TAG}" \
-            -f sha="${SOURCE_SHA}"
+          git tag "${TAG}" "${SOURCE_SHA}"
+          git push origin "refs/tags/${TAG}"
           echo "Created source tag ${TAG} at ${SOURCE_SHA}."
