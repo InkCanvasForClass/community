@@ -165,6 +165,10 @@ Each step contains:
 - `severity`: `optional`, `recommended`, `required`, or `critical`
 - optional `deadline`, `reason`, and `targetRuntime`
 
+Before `deadline`, the configured severity applies. At and after `deadline`,
+the effective severity becomes `critical` and blocks continued use until the
+target version is installed.
+
 Evaluation rules:
 
 1. Fetch and validate the policy from GitHub and CNB mirrors.
@@ -264,12 +268,12 @@ writing. It should require a save/restart confirmation first.
       revision, and expose diagnostics for mirror lag and invalid policies.
 - [x] P3: Route policy-capable builds through the policy engine only. A policy
       failure must not fall back to discovering arbitrary future releases.
-- [ ] P4: Apply severity behavior to automatic checks, update UI, skipped
-      versions, pause dates, and safe restart handling.
-      In progress: mandatory policy checks now run even when auto-update is
-      disabled; required/critical levels override skipped version, pause date,
-      and silent-update gating. Critical blocking UI and deadline handling are
-      still pending.
+- [x] P4: Apply severity behavior to automatic checks, update UI, skipped
+      versions, pause dates, and safe restart handling. Mandatory policy checks
+      run even when auto-update is disabled; required/critical override skipped
+      version, pause date, and silent-update gating. Critical updates open a
+      non-dismissible update window on the Net10 channel, and `deadline`
+      escalates the effective severity to critical.
 - [ ] P5: Add repository release gates:
       `.8/.9` remain in `community`, `.10+` publish only in
       `community-release`, and `community-update` is deleted. Release

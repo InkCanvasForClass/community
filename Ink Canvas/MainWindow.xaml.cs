@@ -46,6 +46,9 @@ namespace Ink_Canvas
         private int currentPageIndex;
         private System.Windows.Controls.Canvas currentCanvas;
         internal AutoUpdateHelper.UpdateLineGroup AvailableLatestLineGroup;
+        private int _criticalUpdateEnforcementScheduled;
+        private bool _criticalUpdateWindowOpen;
+        private CancellationTokenSource _policyDeadlineCheckCancellation;
 
         // 全局快捷键管理器
         private GlobalHotkeyManager _globalHotkeyManager;
@@ -2074,6 +2077,7 @@ namespace Ink_Canvas
                 LogHelper.WriteLogToFile($"MainWindow | 取消静态事件订阅失败: {ex.Message}", LogHelper.LogType.Warning);
             }
             try { _notificationProviderCancellation.Cancel(); _notificationProviderCancellation.Dispose(); } catch { }
+            try { _policyDeadlineCheckCancellation?.Cancel(); _policyDeadlineCheckCancellation?.Dispose(); _policyDeadlineCheckCancellation = null; } catch { }
             try { _announcementService = null; } catch { }
             try { _chickenSoupAutoRotationTimer?.Stop(); _chickenSoupAutoRotationTimer = null; } catch { }
             try { _inkSmoothingManager?.Dispose(); _inkSmoothingManager = null; } catch { }
@@ -2170,18 +2174,20 @@ namespace Ink_Canvas
         {
             try
             {
+                UpdatePolicySeverity pendingSeverity = UpdatePolicyEngine.ResolveEffectiveSeverity(
+                    AvailableLatestLineGroup?.PolicySeverity ?? UpdatePolicySeverity.Optional,
+                    AvailableLatestLineGroup?.PolicyDeadline,
+                    DateTimeOffset.UtcNow);
                 bool pendingPolicyMandatory =
                     AvailableLatestLineGroup?.IsPolicyControlled == true &&
                     AvailableLatestLineGroup.PolicySeverity.HasValue &&
-                    UpdatePolicyEngine.OverridesAutoUpdateOff(AvailableLatestLineGroup.PolicySeverity.Value);
+                    UpdatePolicyEngine.OverridesAutoUpdateOff(pendingSeverity);
                 // 如果有可用的更新版本且启用了自动更新，或策略要求必须更新
                 if (AvailableLatestVersion != null &&
                     (Settings.Startup.IsAutoUpdate || pendingPolicyMandatory))
                 {
                     // 检查更新文件是否已下载
-                    string statusFilePath = AutoUpdateHelper.GetUpdateDownloadStatusFilePath(AvailableLatestVersion);
-
-                    if (File.Exists(statusFilePath) && File.ReadAllText(statusFilePath).Trim().ToLower() == "true")
+                    if (IsUpdateReadyForInstall(AvailableLatestVersion))
                     {
                         LogHelper.WriteLogToFile($"AutoUpdate | Installing pending update v{AvailableLatestVersion} on application close");
 
@@ -2278,10 +2284,18 @@ namespace Ink_Canvas
             AvailableLatestReleaseNotes = apiReleaseNotes;
 
             bool policyControlled = lineGroup?.IsPolicyControlled == true;
-            UpdatePolicySeverity policySeverity =
-                lineGroup?.PolicySeverity ?? UpdatePolicySeverity.Optional;
+            DateTimeOffset policyNow = DateTimeOffset.UtcNow;
+            UpdatePolicySeverity policySeverity = UpdatePolicyEngine.ResolveEffectiveSeverity(
+                lineGroup?.PolicySeverity ?? UpdatePolicySeverity.Optional,
+                lineGroup?.PolicyDeadline,
+                policyNow);
+            bool policyBlocking =
+                policyControlled &&
+                UpdatePolicyEngine.BlocksUsage(policySeverity, lineGroup?.PolicyDeadline, policyNow);
             bool mandatoryPolicy =
                 policyControlled && UpdatePolicyEngine.OverridesAutoUpdateOff(policySeverity);
+            if (policyControlled && lineGroup?.PolicyDeadline is DateTimeOffset deadline)
+                SchedulePolicyDeadlineCheck(deadline);
             if (autoUpdatePaused && !mandatoryPolicy)
             {
                 LogHelper.WriteLogToFile(
@@ -2341,12 +2355,16 @@ namespace Ink_Canvas
                 var updateMessage = new NotificationMessage
                 {
                     Id = "update-" + AvailableLatestVersion,
-                    Type = NotificationMessageType.Update,
-                    Level = NotificationMessageLevel.Normal,
+                    Type = policyBlocking ? NotificationMessageType.Urgent : NotificationMessageType.Update,
+                    Level = policyBlocking
+                        ? NotificationMessageLevel.Critical
+                        : policySeverity == UpdatePolicySeverity.Recommended
+                            ? NotificationMessageLevel.High
+                            : NotificationMessageLevel.Normal,
                     Title = NotificationStrings.UpdateTitle,
                     Summary = string.Format(NotificationStrings.NewVersion, AvailableLatestVersion),
                     Content = AvailableLatestReleaseNotes ?? string.Empty,
-                    Icon = "Update",
+                    Icon = policyBlocking ? "Warning" : "Update",
                     ActionText = NotificationStrings.ViewDetails,
                     DisplaySeconds = Settings?.Notification?.UpdateDurationSeconds > 0 ? Settings.Notification.UpdateDurationSeconds : 3,
                     Source = "update",
@@ -2397,6 +2415,14 @@ namespace Ink_Canvas
 
                     // 静默下载更新，使用多线路组下载功能
                     isDownloadSuccessful = await DownloadUpdateWithFallback(AvailableLatestVersion, AvailableLatestLineGroup, Settings.Startup.UpdateChannel);
+
+                    if (policyBlocking)
+                    {
+                        LogHelper.WriteLogToFile(
+                            $"AutoUpdate | Policy severity {policySeverity} requires blocking update enforcement");
+                        BeginCriticalUpdateEnforcement();
+                        return true;
+                    }
 
                     if (isDownloadSuccessful)
                     {
@@ -2451,6 +2477,209 @@ namespace Ink_Canvas
             }
 
             return false;
+        }
+
+        private void BeginCriticalUpdateEnforcement()
+        {
+            if (Interlocked.Exchange(ref _criticalUpdateEnforcementScheduled, 1) != 0)
+                return;
+            _ = EnforceCriticalUpdateAsync();
+        }
+
+        private void SchedulePolicyDeadlineCheck(DateTimeOffset deadline)
+        {
+            _policyDeadlineCheckCancellation?.Cancel();
+            _policyDeadlineCheckCancellation?.Dispose();
+            _policyDeadlineCheckCancellation = null;
+
+            DateTimeOffset normalizedDeadline = deadline.ToUniversalTime();
+            if (normalizedDeadline <= DateTimeOffset.UtcNow)
+                return;
+
+            var cancellation = new CancellationTokenSource();
+            _policyDeadlineCheckCancellation = cancellation;
+            _ = RunPolicyDeadlineCheckAsync(normalizedDeadline, cancellation.Token);
+        }
+
+        private async Task RunPolicyDeadlineCheckAsync(
+            DateTimeOffset deadline,
+            CancellationToken cancellationToken)
+        {
+            try
+            {
+                while (true)
+                {
+                    TimeSpan remaining = deadline - DateTimeOffset.UtcNow;
+                    if (remaining <= TimeSpan.Zero)
+                        break;
+                    TimeSpan delay = remaining > TimeSpan.FromDays(1)
+                        ? TimeSpan.FromDays(1)
+                        : remaining;
+                    await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+                }
+
+                if (cancellationToken.IsCancellationRequested ||
+                    Dispatcher.HasShutdownStarted ||
+                    Dispatcher.HasShutdownFinished)
+                {
+                    return;
+                }
+                _ = Dispatcher.InvokeAsync(() => AutoUpdate());
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile(
+                    $"AutoUpdate | 更新截止时间检查调度失败: {ex.Message}",
+                    LogHelper.LogType.Error);
+            }
+        }
+
+        private async Task EnforceCriticalUpdateAsync()
+        {
+            try
+            {
+                while (true)
+                {
+                    if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+                        return;
+
+                    bool stillRequired = await Dispatcher.InvokeAsync(IsCurrentUpdateBlocking);
+                    if (!stillRequired)
+                        return;
+
+                    bool canShow = await Dispatcher.InvokeAsync(CanShowCriticalUpdateWindow);
+                    if (canShow)
+                        break;
+
+                    await Task.Delay(1500);
+                }
+
+                await Dispatcher.InvokeAsync(ShowCriticalUpdateWindow);
+            }
+            catch (TaskCanceledException)
+            {
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile(
+                    $"AutoUpdate | 强制更新界面显示失败: {ex.Message}",
+                    LogHelper.LogType.Error);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _criticalUpdateEnforcementScheduled, 0);
+            }
+        }
+
+        private bool IsCurrentUpdateBlocking()
+        {
+            if (string.IsNullOrWhiteSpace(AvailableLatestVersion) ||
+                AvailableLatestLineGroup?.IsPolicyControlled != true ||
+                !AvailableLatestLineGroup.PolicySeverity.HasValue)
+            {
+                return false;
+            }
+
+            return UpdatePolicyEngine.BlocksUsage(
+                AvailableLatestLineGroup.PolicySeverity.Value,
+                AvailableLatestLineGroup.PolicyDeadline,
+                DateTimeOffset.UtcNow);
+        }
+
+        private bool CanShowCriticalUpdateWindow()
+        {
+            if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+                return false;
+            if (!IsLoaded || !IsVisible || inkCanvas == null || _criticalUpdateWindowOpen)
+                return false;
+
+            return inkCanvas.EditingMode != InkCanvasEditingMode.Ink &&
+                   Topmost &&
+                   !isHidingSubPanelsWhenInking;
+        }
+
+        private void ShowCriticalUpdateWindow()
+        {
+            if (_criticalUpdateWindowOpen ||
+                !IsCurrentUpdateBlocking() ||
+                !CanShowCriticalUpdateWindow())
+            {
+                return;
+            }
+
+            string version = AvailableLatestVersion;
+            AutoUpdateHelper.UpdateLineGroup group = AvailableLatestLineGroup;
+            _criticalUpdateWindowOpen = true;
+            LogHelper.WriteLogToFile(
+                $"AutoUpdate | 显示强制更新界面: current={AutoUpdateHelper.GetCurrentReleaseVersion()}, target={version}");
+            try
+            {
+                var window = new CriticalUpdateWindow(
+                    this,
+                    AutoUpdateHelper.GetCurrentReleaseVersion(),
+                    version,
+                    group?.PolicyReason,
+                    group?.PolicyDeadline,
+                    IsUpdateReadyForInstall(version),
+                    () => EnsureCriticalUpdateReadyAsync(version, group),
+                    () => AutoUpdateHelper.InstallNewVersionApp(version, true),
+                    () =>
+                    {
+                        _forceCloseFromExitOrRestartButton = true;
+                        App.IsAppExitByUser = true;
+                        Application.Current.Shutdown();
+                    });
+                window.ShowDialog();
+            }
+            finally
+            {
+                _criticalUpdateWindowOpen = false;
+            }
+        }
+
+        private async Task<bool> EnsureCriticalUpdateReadyAsync(
+            string version,
+            AutoUpdateHelper.UpdateLineGroup group)
+        {
+            if (IsUpdateReadyForInstall(version))
+                return true;
+
+            bool downloaded = await DownloadUpdateWithFallback(
+                version,
+                group,
+                Settings.Startup.UpdateChannel);
+            return downloaded || IsUpdateReadyForInstall(version);
+        }
+
+        private static bool IsUpdateReadyForInstall(string version)
+        {
+            if (string.IsNullOrWhiteSpace(version))
+                return false;
+            try
+            {
+                if (VersionedUpdateManager.IsPreparedInstall(version))
+                    return true;
+                string statusPath = AutoUpdateHelper.GetUpdateDownloadStatusFilePath(version);
+                if (!File.Exists(statusPath) ||
+                    !string.Equals(
+                        File.ReadAllText(statusPath).Trim(),
+                        "true",
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+                return File.Exists(AutoUpdateHelper.GetLocalUpdateZipFilePath(version));
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         // 添加一个辅助方法，根据当前编辑模式设置光标

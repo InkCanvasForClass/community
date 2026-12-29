@@ -849,7 +849,11 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (string.IsNullOrEmpty(_remoteVersion)) return;
             if (_remoteLineGroup?.IsPolicyControlled == true &&
                 _remoteLineGroup.PolicySeverity.HasValue &&
-                !UpdatePolicyEngine.AllowsSkip(_remoteLineGroup.PolicySeverity.Value))
+                !UpdatePolicyEngine.AllowsSkip(
+                    UpdatePolicyEngine.ResolveEffectiveSeverity(
+                        _remoteLineGroup.PolicySeverity.Value,
+                        _remoteLineGroup.PolicyDeadline,
+                        DateTimeOffset.UtcNow)))
             {
                 LogHelper.WriteLogToFile(
                     $"ManualUpdate | Policy severity {_remoteLineGroup.PolicySeverity.Value} does not allow skipping {_remoteVersion}",

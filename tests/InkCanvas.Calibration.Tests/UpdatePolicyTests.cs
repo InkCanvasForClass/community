@@ -23,6 +23,7 @@ namespace InkCanvas.Calibration.Tests
             PolicyClientPrefersNewestRevisionAndCNBFallback();
             PolicyEngineIsEnabledOnlyForApprovedBoundaryAndNewer();
             DeviceOverrideRoutesOnlyTheMatchingDevice();
+            DeadlineEscalatesRouteToBlockingCritical();
         }
 
         private static void ValidPolicyRoutesOneStepAtATime()
@@ -291,6 +292,38 @@ namespace InkCanvas.Calibration.Tests
             Check(!UpdatePolicyEngine.TryParseAndValidate(
                 bad.ToString(), "stable", "net10", out _, out _),
                 "device override without package metadata must fail validation");
+        }
+
+        private static void DeadlineEscalatesRouteToBlockingCritical()
+        {
+            JObject json = CreatePolicy();
+            ((JObject)json["steps"][1])["severity"] = "required";
+            ((JObject)json["steps"][1])["deadline"] = "2026-12-28T09:00:00Z";
+            UpdatePolicyDocument policy = Parse(json, "stable", "net10");
+
+            UpdatePolicyDecision beforeDeadline = UpdatePolicyEngine.Evaluate(
+                policy, "1.8.1.4", UpdateChannel.Release, "net10", "device-a",
+                new DateTimeOffset(2026, 12, 28, 8, 59, 59, TimeSpan.Zero));
+            Check(beforeDeadline.Status == UpdatePolicyDecisionStatus.UpdateAvailable,
+                "route before deadline must remain available");
+            Check(beforeDeadline.Severity == UpdatePolicySeverity.Required,
+                "route before deadline must keep configured severity");
+            Check(!beforeDeadline.IsBlocking, "route before deadline must not block");
+
+            UpdatePolicyDecision afterDeadline = UpdatePolicyEngine.Evaluate(
+                policy, "1.8.1.4", UpdateChannel.Release, "net10", "device-a",
+                new DateTimeOffset(2026, 12, 28, 9, 0, 0, TimeSpan.Zero));
+            Check(afterDeadline.Status == UpdatePolicyDecisionStatus.UpdateAvailable,
+                "route after deadline must remain available");
+            Check(afterDeadline.Severity == UpdatePolicySeverity.Critical,
+                "route after deadline must escalate to critical");
+            Check(afterDeadline.IsBlocking, "route after deadline must block usage");
+
+            Check(UpdatePolicyEngine.BlocksUsage(
+                    UpdatePolicySeverity.Optional,
+                    new DateTimeOffset(2026, 12, 28, 9, 0, 0, TimeSpan.Zero),
+                    new DateTimeOffset(2026, 12, 28, 9, 0, 0, TimeSpan.Zero)),
+                "deadline helper must treat equality as expired");
         }
 
         private static UpdatePolicyDocument Parse(JObject json, string channel, string track)

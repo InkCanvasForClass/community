@@ -395,4 +395,39 @@
   <data name="Installed_CleanupFailedBody" xml:space="preserve">
     <value>清理旧版本时出错了：{0}</value>
   </data>
+  <data name="RequiredUpdate_Title" xml:space="preserve">
+    <value>必须更新</value>
+  </data>
+  <data name="RequiredUpdate_Body" xml:space="preserve">
+    <value>当前版本 {0} 得先更新到 {1}，不然没法继续用。
+
+原因：{2}</value>
+  </data>
+  <data name="RequiredUpdate_DefaultReason" xml:space="preserve">
+    <value>当前版本有严重问题，必须更新后才能继续使用。</value>
+  </data>
+  <data name="RequiredUpdate_Deadline" xml:space="preserve">
+    <value>更新截止：{0}</value>
+  </data>
+  <data name="RequiredUpdate_InstallNow" xml:space="preserve">
+    <value>立即更新并重启</value>
+  </data>
+  <data name="RequiredUpdate_DownloadNow" xml:space="preserve">
+    <value>下载更新</value>
+  </data>
+  <data name="RequiredUpdate_Downloading" xml:space="preserve">
+    <value>正在准备更新，稍等一下...</value>
+  </data>
+  <data name="RequiredUpdate_Installing" xml:space="preserve">
+    <value>正在启动更新程序...</value>
+  </data>
+  <data name="RequiredUpdate_DownloadFailed" xml:space="preserve">
+    <value>更新下载失败，检查网络后重试，或者退出应用。</value>
+  </data>
+  <data name="RequiredUpdate_InstallFailed" xml:space="preserve">
+    <value>更新程序启动失败，请重试或退出应用。</value>
+  </data>
+  <data name="RequiredUpdate_Exit" xml:space="preserve">
+    <value>退出应用</value>
+  </data>
 </root>

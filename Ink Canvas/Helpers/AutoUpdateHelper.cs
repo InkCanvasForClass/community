@@ -647,6 +647,7 @@ namespace Ink_Canvas.Helpers
             public bool IsPolicyControlled { get; set; }
             public UpdatePolicySeverity? PolicySeverity { get; set; }
             public string PolicyReason { get; set; }
+            public DateTimeOffset? PolicyDeadline { get; set; }
         }
 
         // 通道-线路组映射。.NET 10 的三个通道都放在 community，仅通过独立分支指向当前版本；
@@ -1646,6 +1647,7 @@ namespace Ink_Canvas.Helpers
                         group.IsPolicyControlled = true;
                         group.PolicySeverity = decision.Severity;
                         group.PolicyReason = decision.Reason;
+                        group.PolicyDeadline = decision.Deadline;
                     }
                     LogHelper.WriteLogToFile(
                         $"AutoUpdatePolicy | 选择下一跳 {localVersion} -> {decision.Version}, severity={decision.Severity}, reason={decision.Reason ?? ""}");

@@ -1374,15 +1374,64 @@ namespace Ink_Canvas
 
             try
             {
+                DateTimeOffset policyNow = DateTimeOffset.UtcNow;
+                bool policyControlled = AvailableLatestLineGroup?.IsPolicyControlled == true;
+                UpdatePolicySeverity policySeverity = UpdatePolicyEngine.ResolveEffectiveSeverity(
+                    AvailableLatestLineGroup?.PolicySeverity ?? UpdatePolicySeverity.Optional,
+                    AvailableLatestLineGroup?.PolicyDeadline,
+                    policyNow);
+                bool policyBlocking =
+                    policyControlled &&
+                    AvailableLatestLineGroup?.PolicySeverity.HasValue == true &&
+                    UpdatePolicyEngine.BlocksUsage(
+                        policySeverity,
+                        AvailableLatestLineGroup.PolicyDeadline,
+                        policyNow);
                 bool policyMandatory =
-                    AvailableLatestLineGroup?.IsPolicyControlled == true &&
-                    AvailableLatestLineGroup.PolicySeverity.HasValue &&
-                    UpdatePolicyEngine.OverridesAutoUpdateOff(AvailableLatestLineGroup.PolicySeverity.Value);
+                    policyControlled &&
+                    AvailableLatestLineGroup?.PolicySeverity.HasValue == true &&
+                    UpdatePolicyEngine.OverridesAutoUpdateOff(policySeverity);
 
                 // 检查是否有可用的更新
                 if (string.IsNullOrEmpty(AvailableLatestVersion))
                 {
                     LogHelper.WriteLogToFile("AutoUpdate | No available update version found");
+                    return;
+                }
+
+                if (policyBlocking)
+                {
+                    if (IsUpdateReadyForInstall(AvailableLatestVersion))
+                    {
+                        _ = Dispatcher.BeginInvoke(new Action(BeginCriticalUpdateEnforcement));
+                        return;
+                    }
+
+                    string blockingVersion = AvailableLatestVersion;
+                    AutoUpdateHelper.UpdateLineGroup blockingGroup = AvailableLatestLineGroup;
+                    Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await DownloadUpdateWithFallback(
+                                blockingVersion,
+                                blockingGroup,
+                                Settings.Startup.UpdateChannel);
+                        }
+                        catch (Exception ex)
+                        {
+                            LogHelper.WriteLogToFile(
+                                $"AutoUpdate | 阻断更新下载失败: {ex.Message}",
+                                LogHelper.LogType.Error);
+                        }
+                        finally
+                        {
+                            if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+                            {
+                                _ = Dispatcher.BeginInvoke(new Action(BeginCriticalUpdateEnforcement));
+                            }
+                        }
+                    });
                     return;
                 }
 

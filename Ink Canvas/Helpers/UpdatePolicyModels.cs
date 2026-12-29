@@ -451,6 +451,10 @@ namespace Ink_Canvas.Helpers
                         return Invalid("Device override routes to a revoked target version.");
                     }
                     TryParseSeverity(deviceOverride.Severity, out UpdatePolicySeverity overrideSeverity);
+                    overrideSeverity = ResolveEffectiveSeverity(
+                        overrideSeverity,
+                        deviceOverride.Deadline,
+                        now);
                     policy.Packages.TryGetValue(deviceOverride.Target, out UpdatePolicyPackage overridePackage);
                     return new UpdatePolicyDecision
                     {
@@ -493,6 +497,7 @@ namespace Ink_Canvas.Helpers
 
             UpdatePolicyStep selected = matches[0];
             TryParseSeverity(selected.Severity, out UpdatePolicySeverity severity);
+            severity = ResolveEffectiveSeverity(severity, selected.Deadline, now);
             if (AutoUpdateHelper.CompareReleaseVersions(selected.Target, currentVersion) <= 0)
                 return Invalid("Update policy target must be newer than the current version.");
             if (policy.RevokedVersions.Any(v =>
@@ -539,6 +544,26 @@ namespace Ink_Canvas.Helpers
         internal static bool BlocksUsage(UpdatePolicySeverity severity)
         {
             return severity == UpdatePolicySeverity.Critical;
+        }
+
+        internal static UpdatePolicySeverity ResolveEffectiveSeverity(
+            UpdatePolicySeverity severity,
+            DateTimeOffset? deadline,
+            DateTimeOffset utcNow)
+        {
+            if (!deadline.HasValue)
+                return severity;
+            return utcNow.ToUniversalTime() >= deadline.Value.ToUniversalTime()
+                ? UpdatePolicySeverity.Critical
+                : severity;
+        }
+
+        internal static bool BlocksUsage(
+            UpdatePolicySeverity severity,
+            DateTimeOffset? deadline,
+            DateTimeOffset utcNow)
+        {
+            return ResolveEffectiveSeverity(severity, deadline, utcNow) == UpdatePolicySeverity.Critical;
         }
 
         internal static string GetChannelToken(UpdateChannel channel)

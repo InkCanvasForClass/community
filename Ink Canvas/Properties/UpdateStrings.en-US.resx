@@ -395,4 +395,39 @@ The active version and old versions retained by your setting will not be deleted
   <data name="Installed_CleanupFailedBody" xml:space="preserve">
     <value>Failed to clean old versions: {0}</value>
   </data>
+  <data name="RequiredUpdate_Title" xml:space="preserve">
+    <value>Update Required</value>
+  </data>
+  <data name="RequiredUpdate_Body" xml:space="preserve">
+    <value>Version {0} must be updated to {1} before the app can continue.
+
+Reason: {2}</value>
+  </data>
+  <data name="RequiredUpdate_DefaultReason" xml:space="preserve">
+    <value>This version has a critical issue and must be updated before continuing.</value>
+  </data>
+  <data name="RequiredUpdate_Deadline" xml:space="preserve">
+    <value>Update deadline: {0}</value>
+  </data>
+  <data name="RequiredUpdate_InstallNow" xml:space="preserve">
+    <value>Install and Restart</value>
+  </data>
+  <data name="RequiredUpdate_DownloadNow" xml:space="preserve">
+    <value>Download Update</value>
+  </data>
+  <data name="RequiredUpdate_Downloading" xml:space="preserve">
+    <value>Preparing the update...</value>
+  </data>
+  <data name="RequiredUpdate_Installing" xml:space="preserve">
+    <value>Starting the updater...</value>
+  </data>
+  <data name="RequiredUpdate_DownloadFailed" xml:space="preserve">
+    <value>The update download failed. Check the network and retry, or exit the app.</value>
+  </data>
+  <data name="RequiredUpdate_InstallFailed" xml:space="preserve">
+    <value>The updater could not be started. Retry or exit the app.</value>
+  </data>
+  <data name="RequiredUpdate_Exit" xml:space="preserve">
+    <value>Exit App</value>
+  </data>
 </root>

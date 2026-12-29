@@ -1381,6 +1381,17 @@ namespace Ink_Canvas.Properties
             dict["Installed_CleanupPartialResult"] = ("UpdateStrings", "Installed_CleanupPartialResult");
             dict["Installed_CleanupFailedTitle"] = ("UpdateStrings", "Installed_CleanupFailedTitle");
             dict["Installed_CleanupFailedBody"] = ("UpdateStrings", "Installed_CleanupFailedBody");
+            dict["RequiredUpdate_Title"] = ("UpdateStrings", "RequiredUpdate_Title");
+            dict["RequiredUpdate_Body"] = ("UpdateStrings", "RequiredUpdate_Body");
+            dict["RequiredUpdate_DefaultReason"] = ("UpdateStrings", "RequiredUpdate_DefaultReason");
+            dict["RequiredUpdate_Deadline"] = ("UpdateStrings", "RequiredUpdate_Deadline");
+            dict["RequiredUpdate_InstallNow"] = ("UpdateStrings", "RequiredUpdate_InstallNow");
+            dict["RequiredUpdate_DownloadNow"] = ("UpdateStrings", "RequiredUpdate_DownloadNow");
+            dict["RequiredUpdate_Downloading"] = ("UpdateStrings", "RequiredUpdate_Downloading");
+            dict["RequiredUpdate_Installing"] = ("UpdateStrings", "RequiredUpdate_Installing");
+            dict["RequiredUpdate_DownloadFailed"] = ("UpdateStrings", "RequiredUpdate_DownloadFailed");
+            dict["RequiredUpdate_InstallFailed"] = ("UpdateStrings", "RequiredUpdate_InstallFailed");
+            dict["RequiredUpdate_Exit"] = ("UpdateStrings", "RequiredUpdate_Exit");
             dict["Window_WindowChromeRendering"] = ("WindowStrings", "Window_WindowChromeRendering");
             dict["Window_WindowChromeRendering_RestartRequired"] = ("WindowStrings", "Window_WindowChromeRendering_RestartRequired");
             dict["Window_WindowChromeRenderingHint"] = ("WindowStrings", "Window_WindowChromeRenderingHint");

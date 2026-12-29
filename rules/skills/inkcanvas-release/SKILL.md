@@ -48,8 +48,9 @@ against the current workflow on the selected branch.
   complete compatibility release. A policy target must contain both canonical
   `*-net6.zip` assets and legacy `*-x64.zip`-style assets.
 - Use `optional` for normal releases. Use `required` only for an intentional
-  forced update. Do not select `critical` until blocking UI semantics are
-  implemented and verified.
+  forced update. Use `critical` only when the old version must be blocked until
+  the update is installed or the user exits. A `deadline` escalates the route to
+  critical automatically when it expires.
 - CNB lag is expected. Never block or fail a release because CNB has not synced.
   The `downloads` mirror and INKEYS are also not policy-release gates.
 - Stop instead of improvising when asked for Net6 preview or beta. The net6
