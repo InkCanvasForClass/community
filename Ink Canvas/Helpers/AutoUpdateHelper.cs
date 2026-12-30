@@ -1336,7 +1336,10 @@ namespace Ink_Canvas.Helpers
             if (string.IsNullOrWhiteSpace(version)) return false;
 
             string downloadUrl = PickBrowserDownloadUrlFromRelease(release);
-            bool allowManifestMatch = GetUpdateBranch() == "net10" && HasUnifiedManifestAsset(release["assets"]);
+            bool allowManifestMatch = GetUpdateBranch() == "net10" &&
+                                      HasUnifiedManifestAsset(release["assets"]) &&
+                                      (HasNet10MarkedZipAsset(release["assets"]) ||
+                                       ReleaseTitleExplicitlyTargetsNet10(release));
             return !string.IsNullOrWhiteSpace(downloadUrl) || allowManifestMatch;
         }
 

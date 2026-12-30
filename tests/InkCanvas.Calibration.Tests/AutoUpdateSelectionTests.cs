@@ -320,6 +320,71 @@ namespace InkCanvas.Calibration.Tests
                 AutoUpdateHelper.IsGithubReleaseEligibleForCurrentChannel(net10OnlyWithManifest, UpdateChannel.Release),
                 "net6 client must not match a net10-only release just because a unified manifest exists");
 
+            var net6OnlyWithManifest = CreateRelease(
+                "1.8.1.12",
+                "ICC CE 1.8.1.12 (.NET 6)",
+                "1.8.1.12-x64-net6.zip",
+                "1.8.1.12-x86-net6.zip",
+                "1.8.1.12-arm64-net6.zip",
+                "1.8.1.12.manifest.json");
+            net6OnlyWithManifest["draft"] = false;
+            net6OnlyWithManifest["prerelease"] = false;
+            net6OnlyWithManifest["body"] = "<!-- icc-update-channel: stable -->\nNet6 stable";
+            Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.X64, UpdatePackageRuntime.FrameworkDependent);
+            AssertEqual(null,
+                AutoUpdateHelper.PickBrowserDownloadUrlFromRelease(net6OnlyWithManifest),
+                "net10 must not select a net6-only zip");
+            AssertEqual(false,
+                AutoUpdateHelper.IsGithubReleaseEligibleForCurrentChannel(
+                    net6OnlyWithManifest,
+                    UpdateChannel.Release),
+                "net10 client must not match a net6-only release just because a unified manifest exists");
+
+            var legacyNet6WithManifest = CreateRelease(
+                "1.8.1.11",
+                "ICC CE 1.8.1.11 (.NET 6)",
+                "1.8.1.11-x64.zip",
+                "1.8.1.11.manifest.json");
+            legacyNet6WithManifest["draft"] = false;
+            legacyNet6WithManifest["prerelease"] = false;
+            legacyNet6WithManifest["body"] = "<!-- icc-update-channel: stable -->\nNet6 stable";
+            AssertEqual(false,
+                AutoUpdateHelper.IsGithubReleaseEligibleForCurrentChannel(
+                    legacyNet6WithManifest,
+                    UpdateChannel.Release),
+                "net10 client must not match a legacy-named net6 release with a manifest");
+
+            var previewNet10WithManifest = CreateRelease(
+                "1.8.1.13-preview1",
+                "ICC CE 1.8.1.13-preview1 (Preview / .NET 10)",
+                "1.8.1.13-preview1-x64-net10.zip",
+                "1.8.1.13-preview1.manifest.json");
+            previewNet10WithManifest["draft"] = false;
+            previewNet10WithManifest["prerelease"] = true;
+            previewNet10WithManifest["body"] = "<!-- icc-update-channel: preview -->\nPreview";
+            AssertEqual(true,
+                AutoUpdateHelper.IsGithubReleaseEligibleForCurrentChannel(
+                    previewNet10WithManifest,
+                    UpdateChannel.Preview),
+                "net10 preview release with manifest remains eligible");
+
+            var customPackageNet10 = CreateRelease(
+                "1.8.2.0",
+                "ICC CE 1.8.2.0 (.NET 10)",
+                "custom-package.zip",
+                "1.8.2.0.manifest.json");
+            customPackageNet10["draft"] = false;
+            customPackageNet10["prerelease"] = false;
+            customPackageNet10["body"] = "<!-- icc-update-channel: stable -->\nNet10 stable";
+            AssertEqual(null,
+                AutoUpdateHelper.PickBrowserDownloadUrlFromRelease(customPackageNet10),
+                "custom package name needs manifest mapping");
+            AssertEqual(true,
+                AutoUpdateHelper.IsGithubReleaseEligibleForCurrentChannel(
+                    customPackageNet10,
+                    UpdateChannel.Release),
+                "net10 release explicitly targeting net10 may use manifest mapping");
+
             string mixedCnbHtml =
                 "<html>" +
                 "<a>InkCanvasForClass.CE.1.8.1.0-x64-net10.zip</a>" +
