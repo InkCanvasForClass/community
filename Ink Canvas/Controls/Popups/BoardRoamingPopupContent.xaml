@@ -43,36 +43,38 @@
                            Foreground="{DynamicResource FloatingBarForegroundBrush}"
                            Opacity="0.72"
                            FontSize="11" />
-                <Grid Margin="0,10,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0"
-                               Text="{x:Static props:FloatingBarStrings.FloatingBar_Gesture_TwoFingerZoom}"
-                               Foreground="{DynamicResource FloatingBarForegroundBrush}"
-                               Padding="0"
-                               VerticalAlignment="Center" />
-                    <controls:SettingsSwitch Grid.Column="1"
-                                             x:Name="ToggleSwitchEnableTwoFingerZoom"
-                                             Style="{StaticResource SettingsSwitchStyle}"
-                                             VerticalAlignment="Center" />
-                </Grid>
-                <Grid Margin="0,6,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0"
-                               Text="{x:Static props:FloatingBarStrings.FloatingBar_Gesture_TwoFingerRotate}"
-                               Foreground="{DynamicResource FloatingBarForegroundBrush}"
-                               Padding="0"
-                               VerticalAlignment="Center" />
-                    <controls:SettingsSwitch Grid.Column="1"
-                                             x:Name="ToggleSwitchEnableTwoFingerRotation"
-                                             Style="{StaticResource SettingsSwitchStyle}"
-                                             VerticalAlignment="Center" />
-                </Grid>
+                <StackPanel x:Name="GestureOptionsPanel">
+                    <Grid Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0"
+                                   Text="{x:Static props:FloatingBarStrings.FloatingBar_Gesture_TwoFingerZoom}"
+                                   Foreground="{DynamicResource FloatingBarForegroundBrush}"
+                                   Padding="0"
+                                   VerticalAlignment="Center" />
+                        <controls:SettingsSwitch Grid.Column="1"
+                                                 x:Name="ToggleSwitchEnableTwoFingerZoom"
+                                                 Style="{StaticResource SettingsSwitchStyle}"
+                                                 VerticalAlignment="Center" />
+                    </Grid>
+                    <Grid Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0"
+                                   Text="{x:Static props:FloatingBarStrings.FloatingBar_Gesture_TwoFingerRotate}"
+                                   Foreground="{DynamicResource FloatingBarForegroundBrush}"
+                                   Padding="0"
+                                   VerticalAlignment="Center" />
+                        <controls:SettingsSwitch Grid.Column="1"
+                                                 x:Name="ToggleSwitchEnableTwoFingerRotation"
+                                                 Style="{StaticResource SettingsSwitchStyle}"
+                                                 VerticalAlignment="Center" />
+                    </Grid>
+                </StackPanel>
             </StackPanel>
         </ContentControl>
     </Grid>

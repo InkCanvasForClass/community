@@ -13,6 +13,8 @@ namespace Ink_Canvas.Controls
         private bool _savedTranslate;
         private bool _savedZoom;
         private bool _savedRotation;
+        private bool _boothRoamingMode;
+        private bool _rotationRowAvailable = true;
 
         /// <summary>多指书写状态载体（UI 上不显示，由页签选择驱动）。</summary>
         public SettingsSwitch MultiTouchToggle => ToggleSwitchEnableMultiTouchMode;
@@ -20,9 +22,23 @@ namespace Ink_Canvas.Controls
         public SettingsSwitch TwoFingerTranslateToggle => ToggleSwitchEnableTwoFingerTranslate;
         public SettingsSwitch TwoFingerZoomToggle => ToggleSwitchEnableTwoFingerZoom;
         public SettingsSwitch TwoFingerRotationToggle => ToggleSwitchEnableTwoFingerRotation;
+        public FrameworkElement TwoFingerMoveRowControl => TwoFingerMoveRow;
+        public FrameworkElement TwoFingerZoomRowControl => TwoFingerZoomRow;
         public FrameworkElement TwoFingerRotationRow => TwoFingerRotateRow;
 
         public Button CloseButtonControl => Shell?.CloseButtonControl;
+
+        public void SetBoothRoamingMode(bool enabled)
+        {
+            _boothRoamingMode = enabled;
+            UpdateOptionsEnabled();
+        }
+
+        public void SetRotationRowAvailable(bool available)
+        {
+            _rotationRowAvailable = available;
+            UpdateOptionsEnabled();
+        }
 
         public FrameworkElement TwoFingerGestureSimpleStackPanel { get; }
 
@@ -119,11 +135,12 @@ namespace Ink_Canvas.Controls
         /// <summary>多指书写开启时，双指手势三项仍显示但置灰、不可操作。</summary>
         private void UpdateOptionsEnabled()
         {
-            bool enabled = !ToggleSwitchEnableMultiTouchMode.IsOn;
+            bool enabled = !ToggleSwitchEnableMultiTouchMode.IsOn && !_boothRoamingMode;
 
+            TwoFingerMoveRow.Visibility = _boothRoamingMode ? Visibility.Collapsed : Visibility.Visible;
             SetRowEnabled(TwoFingerMoveRow, enabled);
             SetRowEnabled(TwoFingerZoomRow, enabled);
-            SetRowEnabled(TwoFingerRotateRow, enabled);
+            SetRowEnabled(TwoFingerRotateRow, enabled && _rotationRowAvailable);
         }
 
         private static void SetRowEnabled(FrameworkElement row, bool enabled)

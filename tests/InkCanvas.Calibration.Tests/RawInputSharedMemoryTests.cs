@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using Ink_Canvas.Helpers;
 using TouchSuite.RawInput;
@@ -148,6 +149,11 @@ namespace InkCanvas.Calibration.Tests
                     + host.GetLastError());
                 Check(host.HelperPid == helper.Id,
                     "RawInput helper published the wrong PID");
+                if (OperatingSystem.IsWindowsVersionAtLeast(10, 0))
+                {
+                    Check(QueryProcessDpiAwareness(helper.Id) == 2,
+                        "RawInput helper did not start in PerMonitor V2 DPI awareness");
+                }
             }
             finally
             {
@@ -172,5 +178,31 @@ namespace InkCanvas.Calibration.Tests
                 return "unknown";
             }
         }
+
+        private static int QueryProcessDpiAwareness(int processId)
+        {
+            IntPtr handle = OpenProcess(0x1000, false, processId);
+            if (handle == IntPtr.Zero)
+                return -1;
+            try
+            {
+                return GetProcessDpiAwareness(handle, out int awareness) == 0
+                    ? awareness
+                    : -2;
+            }
+            finally
+            {
+                CloseHandle(handle);
+            }
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr OpenProcess(uint desiredAccess, bool inheritHandle, int processId);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr handle);
+
+        [DllImport("shcore.dll")]
+        private static extern int GetProcessDpiAwareness(IntPtr process, out int awareness);
     }
 }

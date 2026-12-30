@@ -216,6 +216,13 @@ namespace Ink_Canvas
         {
             if (!_rawInputInitialized || !IsRawInputStackEnabled) return false;
             if (!CanRawStackOwnTouchInput()) return false;
+            if (!_rawPenInputObserved) return false;
+            long lastRawPenTick = _rawLastPenTick;
+            if (lastRawPenTick == 0
+                || Environment.TickCount64 - lastRawPenTick > 2000)
+            {
+                return false;
+            }
             return _rawPenDeviceHandles.Count > 0
                 || (_rawInputUsesHelper && (_rawInputHelperClient?.PenDeviceCount ?? 0) > 0);
         }
@@ -494,6 +501,8 @@ namespace Ink_Canvas
                 _rawSuppressedWpfPenIds.Remove(stylusId);
                 _rawFinishingWpfPenUpTimestamps.Remove(stylusId);
                 _rawWpfOwnedInvertedPenIds.Remove(stylusId);
+                _rawWpfFallbackPenId = -1;
+                _rawWpfFallbackPenSuppressUntilTick = 0;
             }
 
             if (e.StylusDevice.Inverted)
@@ -511,7 +520,26 @@ namespace Ink_Canvas
                 return;
             }
 
-            if (!CanRawInputCapturePhysicalPen()) return;
+            if (_rawWpfFallbackPenId == stylusId
+                && _rawWpfFallbackPenSuppressUntilTick != 0)
+            {
+                if (isUp)
+                {
+                    _rawWpfFallbackPenId = -1;
+                    _rawWpfFallbackPenSuppressUntilTick = Environment.TickCount64 + 250;
+                }
+                return;
+            }
+
+            if (!CanRawInputCapturePhysicalPen())
+            {
+                if (isDown)
+                {
+                    _rawWpfFallbackPenId = stylusId;
+                    _rawWpfFallbackPenSuppressUntilTick = long.MaxValue;
+                }
+                return;
+            }
 
             if (isDown)
             {
@@ -607,6 +635,9 @@ namespace Ink_Canvas
             _rawSuppressedWpfPenIds.Clear();
             _rawFinishingWpfPenUpTimestamps.Clear();
             _rawWpfOwnedInvertedPenIds.Clear();
+            _rawPenInputObserved = false;
+            _rawWpfFallbackPenId = -1;
+            _rawWpfFallbackPenSuppressUntilTick = 0;
             _touchCursorDotVisible = false;
             _lastCanvasPointerSource = CanvasPointerCursorSource.Mouse;
             ClearActivePenDrawingCursor(restoreSystemCursor: true);

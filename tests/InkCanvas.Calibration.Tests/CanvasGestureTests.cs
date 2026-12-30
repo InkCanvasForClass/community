@@ -91,6 +91,9 @@ namespace InkCanvas.Calibration.Tests
                     LineErasePreviewsUntilRelease,
                     AbortRawContactsAllowsNextStroke,
                     RawInputUiTouchDoesNotCreateCanvasContact,
+                    RawContactFullRangeMapsToVirtualScreenPoint,
+                    RawMousePhysicalScreenPointMapsToCanvasAtCurrentDpi,
+                    RawInputHelperIsPerMonitorV2DpiAware,
                     StaleRawGestureFlagDoesNotSwallowFirstStroke,
                     StaleRawPalmFlagDoesNotSwallowFirstStroke,
                     ExternalGestureHistoryCommitsOnce,
@@ -105,6 +108,7 @@ namespace InkCanvas.Calibration.Tests
                     RawInputPenUsesCanvasPipelineAndPressure,
                     RawInputPenTakesPriorityOverTouch,
                     RawInputPenAndTouchTrackersStayIsolated,
+                    TabletPenKeepsWpfFallbackUntilRawFrameDecodes,
                     RawInputRepeatedStrokesReleaseTransientState,
                     MouseCursorDefaultsAndCustomOverride,
                     TouchDragMotionFilterAttenuatesTouchJitter,
@@ -123,6 +127,7 @@ namespace InkCanvas.Calibration.Tests
                     RawPenGestureMenuSelectsMultiTouchWritingOrTwoFingerGesture,
                     DesktopGestureDefersStrokeMutationUntilRelease,
                     BoothZoomDefersInkMutationUntilRelease,
+                    BoothZoomUsesGpuPreviewTransform,
                     BoothRoamingTouchDoesNotBecomeWpfInk,
                     BoothLassoTouchKeepsNativeSelectMode,
                     BoothToolSwitchUpdatesManipulationState,
@@ -2689,6 +2694,81 @@ namespace InkCanvas.Calibration.Tests
                 "Booth zoom did not commit the previewed stroke width");
         }
 
+        private static void BoothZoomUsesGpuPreviewTransform()
+        {
+            bool previousSoftware = GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+            try
+            {
+                var settings = TranslationSettings();
+                using var fixture = new Fixture(settings);
+                var host = GpuInkCanvasHost.TryAttach(fixture.Canvas);
+                Check(host != null && host.IsActive, "GPU host attach failed for booth zoom test");
+                Set(fixture.Window, "_gpuInkHost", host);
+                try
+                {
+                    host.FlushNow();
+                    host.WarmPreviewCache();
+                    Set(fixture.Window, "_isVideoPresenterSpecialMode", true);
+                    Set(fixture.Window, "_boothPreviewScale", 2.0);
+                    Set(fixture.Window, "_boothPreviewTranslateX", 10.0);
+                    Set(fixture.Window, "_boothPreviewTranslateY", 20.0);
+                    var originalPoints = fixture.Ink.StylusPoints.Clone();
+
+                    Check((bool)Call(fixture.Window, "EnsureBoothInkPreview"),
+                        "Booth GPU zoom did not enter preview mode");
+                    Check(Field<bool>(fixture.Window, "_boothInkPreviewGpuOnly"),
+                        "Booth preview did not take the GPU-only path while the GPU host was active");
+                    Set(fixture.Window, "_boothPreviewScale", 3.0);
+                    Set(fixture.Window, "_boothPreviewTranslateX", 30.0);
+                    Set(fixture.Window, "_boothPreviewTranslateY", 10.0);
+                    Call(fixture.Window, "UpdateBoothInkPreviewFromState");
+                    host.FlushPendingIfNotBatched();
+
+                    Check(host.HasPreviewTransform,
+                        "Booth GPU zoom did not transform the GPU ink preview");
+                    var previewMatrix = Field<Matrix>(host, "_previewMatrix");
+                    Check(Math.Abs(previewMatrix.M11 - 1.5) < 0.001
+                          && Math.Abs(previewMatrix.OffsetX - 15) < 0.001
+                          && Math.Abs(previewMatrix.OffsetY + 20) < 0.001,
+                        $"Booth GPU preview matrix was wrong: {previewMatrix}");
+                    var previewTarget = Field<Grid>(fixture.Window, "InkCanvasGridForInkReplay");
+                    Check(previewTarget.RenderTransform == null
+                          || previewTarget.RenderTransform.Value.IsIdentity,
+                        "Booth GPU preview also transformed the WPF root and would double-transform D3DImage ink");
+                    var rawPoint = new Point(420, 260);
+                    var rawMapped = (Point)Call(fixture.Window,
+                        "MapBoothInkPreviewInputPoint", rawPoint);
+                    Near(rawMapped, rawPoint,
+                        "Booth GPU preview fed its preview transform back into raw pen-gesture coordinates", 0.001);
+                    var transformedLocal = (Point)Call(fixture.Window,
+                        "MapBoothInkPreviewPointToTransformedLocal", rawPoint);
+                    Near(transformedLocal, rawPoint,
+                        "Booth GPU preview inverse-mapped already logical raw coordinates", 0.001);
+                    Check(fixture.Ink.StylusPoints.SequenceEqual(originalPoints),
+                        "Booth GPU preview mutated stroke points before release");
+                    Check(fixture.Image.RenderTransform != null
+                          && Math.Abs(fixture.Image.RenderTransform.Value.M11 - 1.5) < 0.001,
+                        "Booth GPU preview did not move child images with the ink");
+
+                    Call(fixture.Window, "CommitBoothInkPreview");
+                    host.FlushPendingIfNotBatched();
+                    Check(!host.HasPreviewTransform,
+                        "Booth GPU commit left the preview transform active");
+                    Near(fixture.Ink.StylusPoints[0].ToPoint(), new Point(315, 205),
+                        "Booth GPU commit did not write the previewed transform into strokes");
+                }
+                finally
+                {
+                    host?.Dispose();
+                }
+            }
+            finally
+            {
+                GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
+            }
+        }
+
         private static void BoothRoamingTouchDoesNotBecomeWpfInk()
         {
             foreach (bool rawStack in new[] { false, true })
@@ -3177,6 +3257,94 @@ namespace InkCanvas.Calibration.Tests
                 $"UI-suppressed touch polluted raw canvas contacts (count={contacts.Count})");
             Check(!Field<bool>(fixture.Window, "_rawStackHasWriting"),
                 "UI-suppressed touch switched the raw canvas into writing mode");
+        }
+
+        private static void RawContactFullRangeMapsToVirtualScreenPoint()
+        {
+            var settings = TranslationSettings();
+            settings.Input.UseRawInputStack = true;
+            using var fixture = new Fixture(settings);
+            fixture.Window.WindowStyle = WindowStyle.None;
+            fixture.Window.Left = 0;
+            fixture.Window.Top = 0;
+            fixture.Window.Width = 800;
+            fixture.Window.Height = 450;
+            fixture.Window.UpdateLayout();
+            Pump();
+
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
+            Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+
+            int virtualLeft = GetSystemMetrics(76);
+            int virtualTop = GetSystemMetrics(77);
+            int virtualWidth = GetSystemMetrics(78);
+            int virtualHeight = GetSystemMetrics(79);
+            Check(virtualWidth > 0 && virtualHeight > 0,
+                $"Virtual screen metrics unavailable: {virtualWidth}x{virtualHeight}");
+            const double nx = 0.8;
+            const double ny = 0.7;
+            var contact = new RawHidTouch.RawContact(
+                0, true, 1, true,
+                (int)Math.Round(nx * 10000), (int)Math.Round(ny * 10000), 10000, 10000,
+                0, 0, 0.5);
+            var method = typeof(MainWindow).GetMethod("TryConvertRawContact", Members);
+            var args = new object[] { contact, 0.0, 0.0, 0.0, 0.0 };
+            bool ok = (bool)method.Invoke(fixture.Window, args);
+            Check(ok, "Raw contact conversion failed");
+
+            Point windowOrigin = fixture.Window.PointToScreen(new Point(0, 0));
+            Matrix toDevice = PresentationSource.FromVisual(fixture.Window).CompositionTarget.TransformToDevice;
+            double scaleX = toDevice.M11 > 0 ? toDevice.M11 : 1.0;
+            double scaleY = toDevice.M22 > 0 ? toDevice.M22 : 1.0;
+            double expectedX = (virtualLeft + nx * virtualWidth - windowOrigin.X) / scaleX;
+            double expectedY = (virtualTop + ny * virtualHeight - windowOrigin.Y) / scaleY;
+            Near(new Point((double)args[1], (double)args[2]),
+                new Point(expectedX, expectedY),
+                "Raw full-range contact did not map to its virtual-screen position",
+                1.0);
+        }
+
+        private static void RawMousePhysicalScreenPointMapsToCanvasAtCurrentDpi()
+        {
+            var settings = TranslationSettings();
+            settings.Input.UseRawInputStack = true;
+            using var fixture = new Fixture(settings);
+            fixture.Window.WindowStyle = WindowStyle.None;
+            fixture.Window.Left = 0;
+            fixture.Window.Top = 0;
+            fixture.Window.Width = 800;
+            fixture.Window.Height = 450;
+            fixture.Window.UpdateLayout();
+            Pump();
+
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
+            Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+
+            var expected = new Point(520, 310);
+            Point screenPoint = fixture.Canvas.PointToScreen(expected);
+            var method = typeof(MainWindow).GetMethod("TryScreenPixelToCanvas", Members);
+            var args = new object[]
+            {
+                (int)Math.Round(screenPoint.X),
+                (int)Math.Round(screenPoint.Y),
+                null
+            };
+            bool ok = (bool)method.Invoke(fixture.Window, args);
+            Check(ok, "Raw mouse screen-pixel conversion failed");
+            Near((Point)args[2], expected,
+                "Raw mouse physical screen pixel did not map back to its canvas DIP",
+                1.0);
+        }
+
+        private static void RawInputHelperIsPerMonitorV2DpiAware()
+        {
+            string helperPath = Path.Combine(
+                AppContext.BaseDirectory, "InkCanvas.RawInputHelper.exe");
+            Check(File.Exists(helperPath),
+                $"RawInput helper executable was not copied to test output: {helperPath}");
+            string manifestBytes = System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(helperPath));
+            Check(manifestBytes.IndexOf("PerMonitorV2", StringComparison.Ordinal) >= 0,
+                "RawInput helper must carry a PerMonitorV2 manifest so absolute mice stay in physical pixels");
         }
 
         private static void LineErasePreviewsUntilRelease()
@@ -4132,6 +4300,67 @@ namespace InkCanvas.Calibration.Tests
                     fixture.Window, "_committedStrokeVisuals").Count == 0
                   && committedLayer.Visuals.Count == 0,
                 "Repeated RawInput strokes retained committed drawing visuals after idle release");
+        }
+
+        private static void TabletPenKeepsWpfFallbackUntilRawFrameDecodes()
+        {
+            var settings = TranslationSettings();
+            settings.Input.UseRawInputStack = true;
+            settings.Input.ContinuousCanvasInput = true;
+            settings.Canvas.InkStyle = 2;
+            using var fixture = new Fixture(settings);
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(fixture.Window).Handle;
+            Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+            Set(fixture.Window, "_rawInputInitialized", true);
+            Set(fixture.Window, "_rawInputUsesHelper", true);
+            Set(fixture.Window, "_rawContactTracker", new ContactTracker(800, 450));
+            Set(fixture.Window, "_rawPenContactTracker", new ContactTracker(800, 450));
+            Field<HashSet<IntPtr>>(fixture.Window, "_rawPenDeviceHandles").Add(new IntPtr(0x201));
+
+            var canCapture = typeof(MainWindow).GetMethod("CanRawInputCapturePhysicalPen", Members);
+            Check(!(bool)canCapture.Invoke(fixture.Window, null),
+                "A detected tablet must not suppress WPF pen events before any raw pen frame decodes");
+
+            // Simulate the WPF fallback stroke that is already in progress when RawInput first
+            // proves it can decode this tablet. The decoded frame must be ignored for that stroke.
+            Set(fixture.Window, "_rawWpfFallbackPenId", 77);
+            Set(fixture.Window, "_rawWpfFallbackPenSuppressUntilTick", long.MaxValue);
+            var penDown = new RawHidTouch.RawContact(
+                0, false, 0, true, 500, 500, 1000, 1000, 0, 0, 0.7);
+            typeof(MainWindow).GetMethod("ProcessRawFrame", Members).Invoke(fixture.Window, new object[]
+            {
+                MakeRawHidFrame("TABLET", 0x0D, 0x02, false, penDown), 10L
+            });
+            Check(Field<bool>(fixture.Window, "_rawPenInputObserved"),
+                "A decoded tablet pen frame did not mark RawInput pen capability as observed");
+            Check(Field<System.Collections.IDictionary>(fixture.Window, "_rawContacts").Count == 0,
+                "RawInput duplicated the WPF fallback pen stroke while the first raw frame was observed");
+
+            // After the fallback stroke lifts, hold off trailing raw frames until the
+            // matching raw lift arrives instead of blocking the next quick stroke.
+            Set(fixture.Window, "_rawWpfFallbackPenId", -1);
+            Set(fixture.Window, "_rawWpfFallbackPenSuppressUntilTick", Environment.TickCount64 + 5000);
+            typeof(MainWindow).GetMethod("ProcessRawFrame", Members).Invoke(fixture.Window, new object[]
+            {
+                MakeRawHidFrame("TABLET", 0x0D, 0x02, false, penDown), 20L
+            });
+            Check(Field<System.Collections.IDictionary>(fixture.Window, "_rawContacts").Count == 0,
+                "Trailing raw pen frames bypassed the post-WPF grace window");
+
+            var penUp = new RawHidTouch.RawContact(
+                0, false, 0, false, 500, 500, 1000, 1000, 0, 0, 0.0);
+            typeof(MainWindow).GetMethod("ProcessRawFrame", Members).Invoke(fixture.Window, new object[]
+            {
+                MakeRawHidFrame("TABLET", 0x0D, 0x02, false, penUp), 30L
+            });
+            Check(Field<long>(fixture.Window, "_rawWpfFallbackPenSuppressUntilTick") == 0,
+                "A raw lift frame did not end the post-WPF grace window");
+            Check((bool)canCapture.Invoke(fixture.Window, null),
+                "RawInput pen takeover did not activate after a valid pen frame was decoded");
+
+            Set(fixture.Window, "_rawLastPenTick", Environment.TickCount64 - 5000);
+            Check(!(bool)canCapture.Invoke(fixture.Window, null),
+                "RawInput kept swallowing WPF pen input after the helper stopped delivering pen frames");
         }
 
         private static RawHidTouch.RawFrame MakeRawHidFrame(
@@ -8341,6 +8570,9 @@ namespace InkCanvas.Calibration.Tests
 
         [DllImport("user32.dll")]
         private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
+        [DllImport("user32.dll")]
+        private static extern int GetSystemMetrics(int nIndex);
 
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]

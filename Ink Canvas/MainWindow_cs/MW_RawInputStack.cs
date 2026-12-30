@@ -142,6 +142,11 @@ namespace Ink_Canvas
         private long _rawLastTouchTick;
         /// <summary>最后一次收到笔 HID 帧的时刻，用于识别数位板笔提升出来的绝对坐标鼠标副本。</summary>
         private long _rawLastPenTick;
+        /// <summary>只有真正解出过有效笔帧，才允许 RawInput 接管并屏蔽 WPF 数位笔事件。</summary>
+        private bool _rawPenInputObserved;
+        /// <summary>尚未证明 RawInput 笔链路可用时，这笔由 WPF 原生完成；其间丢弃重复的 raw 帧。</summary>
+        private int _rawWpfFallbackPenId = -1;
+        private long _rawWpfFallbackPenSuppressUntilTick;
         /// <summary>最后一次收到 WPF 触摸（TouchDown/Move/Up）的时刻。物理笔与鼠标不算，避免用笔书写时误判 raw 停摆。</summary>
         private long _wpfLastInputTick;
         private long _rawWatchdogRestartTick;
@@ -1362,8 +1367,27 @@ namespace Ink_Canvas
         private void ProcessRawFrame(RawHidTouch.RawFrame frame, long ticks)
         {
             bool isPenFrame = IsRawPenFrame(frame);
-            if (isPenFrame && IsRawPenOwnedByWpf())
-                return;
+            if (isPenFrame)
+            {
+                if (frame.DeviceHandle != IntPtr.Zero)
+                {
+                    _rawHidDeviceHandles.Add(frame.DeviceHandle);
+                    _rawPenDeviceHandles.Add(frame.DeviceHandle);
+                }
+                if (HasUsableRawPenContact(frame))
+                {
+                    _rawPenInputObserved = true;
+                    _rawLastPenTick = Environment.TickCount64;
+                }
+                if (IsRawPenOwnedByWpf() || IsWpfFallbackPenActive())
+                    return;
+                if (IsWpfFallbackPenGraceActive())
+                {
+                    if (!HasPressedRawPenContact(frame))
+                        _rawWpfFallbackPenSuppressUntilTick = 0;
+                    return;
+                }
+            }
 
             if (_rawInputUsesHelper)
             {
@@ -1437,6 +1461,43 @@ namespace Ink_Canvas
             if (!isPenFrame)
                 PublishRawFrameToPalmPreview(frame);
         }
+
+        private static bool HasUsableRawPenContact(RawHidTouch.RawFrame frame)
+        {
+            if (frame?.Contacts == null) return false;
+            for (int i = 0; i < frame.Contacts.Count; i++)
+            {
+                RawHidTouch.RawContact contact = frame.Contacts[i];
+                if (contact != null
+                    && contact.XLogMax > contact.XLogMin
+                    && contact.YLogMax > contact.YLogMin)
+                    return true;
+            }
+            return false;
+        }
+
+        private static bool HasPressedRawPenContact(RawHidTouch.RawFrame frame)
+        {
+            if (frame?.Contacts == null) return false;
+            for (int i = 0; i < frame.Contacts.Count; i++)
+            {
+                RawHidTouch.RawContact contact = frame.Contacts[i];
+                if (contact != null
+                    && contact.Down
+                    && contact.XLogMax > contact.XLogMin
+                    && contact.YLogMax > contact.YLogMin)
+                    return true;
+            }
+            return false;
+        }
+
+        private bool IsWpfFallbackPenActive()
+            => _rawWpfFallbackPenSuppressUntilTick == long.MaxValue;
+
+        private bool IsWpfFallbackPenGraceActive()
+            => _rawWpfFallbackPenSuppressUntilTick != 0
+               && _rawWpfFallbackPenSuppressUntilTick != long.MaxValue
+               && Environment.TickCount64 <= _rawWpfFallbackPenSuppressUntilTick;
 
         private static ContactTracker.ContactEvent OffsetRawPenContactEvent(
             ContactTracker.ContactEvent ev)
@@ -1822,6 +1883,8 @@ namespace Ink_Canvas
             // 工具栏内抑制中的触点不计入双指手势）。
             if (CountActiveCanvasRawTouches() > 1)
             {
+                if (_isVideoPresenterSpecialMode && _rawGestureActive && !_boothRawGestureHasMoved)
+                    AnchorRawBoothGestureStabilizer();
                 // 手势进行中又来第三根手指：保持当前手势，不重置基线。
                 if (_rawPalmActive || _rawGestureActive) return;
                 // 多指手掌擦候选还没过判定窗口时先不让双指手势抢走；
@@ -2315,6 +2378,12 @@ namespace Ink_Canvas
             _rawGestureActive = true;
             _rawGestureCompleted = false;
             _rawGestureHasBaseline = false;
+            if (_isVideoPresenterSpecialMode)
+            {
+                _boothRawGestureHasMoved = false;
+                RawBoothGestureStabilizer.Reset();
+                AnchorRawBoothGestureStabilizer();
+            }
             // 手势期间关闭逐帧历史记录，结束时统一提交一条撤销记录。
             // 展台手势只变换预览/视图，不写入撤销历史（与既有约定一致）。
             if (!_isVideoPresenterSpecialMode && !IsBoardRoamingMode)
@@ -2336,6 +2405,8 @@ namespace Ink_Canvas
             _rawGestureHasBaseline = false;
             _rawGestureId1 = -1;
             _rawGestureId2 = -1;
+            _boothRawGestureHasMoved = false;
+            RawBoothGestureStabilizer.Reset();
         }
 
         private bool CanStartRawCanvasGesture()
@@ -2353,6 +2424,12 @@ namespace Ink_Canvas
 
         private void UpdateRawGesture()
         {
+            if (_isVideoPresenterSpecialMode)
+            {
+                UpdateRawBoothGestureFromContacts();
+                return;
+            }
+
             if (!_rawContacts.TryGetValue(_rawGestureId1, out var first)
                 || !_rawContacts.TryGetValue(_rawGestureId2, out var second))
                 return;
@@ -2383,17 +2460,6 @@ namespace Ink_Canvas
             double deltaY = centerY - _rawGestureLastCenterY;
             double scale = _rawGestureLastDistance > 1 ? distance / _rawGestureLastDistance : 1;
             double degrees = (angle - _rawGestureLastAngle) * 180.0 / Math.PI;
-
-            // 视频展台：双指作用于摄像头预览画面 + 画布墨迹，不走普通画布变换。
-            if (_isVideoPresenterSpecialMode)
-            {
-                UpdateRawBoothGesture(centerX, centerY, deltaX, deltaY, scale);
-                _rawGestureLastCenterX = centerX;
-                _rawGestureLastCenterY = centerY;
-                _rawGestureLastDistance = distance;
-                _rawGestureLastAngle = angle;
-                return;
-            }
 
             // WPF Matrix 方法按调用顺序追加。先把上一帧指心平移到当前指心，
             // 再围绕当前指心缩放/旋转；否则先缩放后平移会用错支点，在双指平移时
@@ -2491,6 +2557,8 @@ namespace Ink_Canvas
             _rawSuppressedWpfStyli.Clear();
             _rawSuppressedWpfPenIds.Clear();
             _rawFinishingWpfPenUpTimestamps.Clear();
+            _rawWpfFallbackPenId = -1;
+            _rawWpfFallbackPenSuppressUntilTick = 0;
 
             foreach (int id in _rawDecIds)
                 dec.Remove(id);

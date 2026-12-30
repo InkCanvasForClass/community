@@ -428,7 +428,6 @@ namespace Ink_Canvas
 
             if (inkCanvas.EditingMode == InkCanvasEditingMode.Select)
             {
-                if (_isVideoPresenterSpecialMode) return;
                 ToggleSelectionOptionsPopup();
                 return;
             }

@@ -47,6 +47,7 @@ namespace Ink_Canvas
         /// </summary>
         internal void TwoFingerGestureBorder_MouseUp(object sender, MouseButtonEventArgs e)
         {
+            RefreshGestureTogglesForCurrentContext();
             if (AnimationsHelper.IsPopupTargetingOpen(TwoFingerGestureBorder)
                 || AnimationsHelper.IsPopupTargetingOpen(BoardTwoFingerGestureBorder))
             {
@@ -1748,7 +1749,6 @@ namespace Ink_Canvas
 
             if (inkCanvas.EditingMode == InkCanvasEditingMode.Select)
             {
-                if (_isVideoPresenterSpecialMode) return;
                 ToggleSelectionOptionsPopup();
                 return;
             }

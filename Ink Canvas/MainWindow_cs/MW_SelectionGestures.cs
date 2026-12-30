@@ -2000,7 +2000,6 @@ namespace Ink_Canvas
 
         private bool CanUseRectangleSelectionInput()
             => Settings?.Gesture?.UseRectangleSelection == true
-               && !_isVideoPresenterSpecialMode
                && !IsBoardRoamingMode
                && inkCanvas?.EditingMode == InkCanvasEditingMode.Select
                && RectangleSelectionInputLayer != null
@@ -2246,6 +2245,19 @@ namespace Ink_Canvas
         private void RectangleSelectionInputLayer_TouchDown(
             object sender, TouchEventArgs e)
         {
+            if (_isVideoPresenterSpecialMode)
+            {
+                var boothContainer = VideoPresenterSpecialModeContainer ?? (IInputElement)inkCanvas;
+                bool boothHandled = BeginBoothDirectTouchContact(e.TouchDevice.Id,
+                    e.GetTouchPoint(boothContainer).Position);
+                if (boothHandled || _isBoothDirectTouchGestureActive)
+                {
+                    EndRectangleSelection(commit: false);
+                    inkCanvas?.CaptureTouch(e.TouchDevice);
+                    e.Handled = true;
+                    return;
+                }
+            }
             if (_rectangleSelectionTouchId >= 0) return;
             Point point = RectangleSelectionPointToCanvas(
                 e.GetTouchPoint(RectangleSelectionInputLayer).Position);
@@ -2258,6 +2270,17 @@ namespace Ink_Canvas
         private void RectangleSelectionInputLayer_TouchMove(
             object sender, TouchEventArgs e)
         {
+            if (_isVideoPresenterSpecialMode && _boothTouchContacts != null
+                && _boothTouchContacts.FindIndex(c => c.Key == e.TouchDevice.Id) >= 0)
+            {
+                var boothContainer = VideoPresenterSpecialModeContainer ?? (IInputElement)inkCanvas;
+                if (MoveBoothDirectTouchContact(e.TouchDevice.Id,
+                        e.GetTouchPoint(boothContainer).Position))
+                {
+                    e.Handled = true;
+                    return;
+                }
+            }
             if (_rectangleSelectionTouchId != e.TouchDevice.Id) return;
             UpdateRectangleSelection(RectangleSelectionPointToCanvas(
                 e.GetTouchPoint(RectangleSelectionInputLayer).Position));
@@ -2267,6 +2290,18 @@ namespace Ink_Canvas
         private void RectangleSelectionInputLayer_TouchUp(
             object sender, TouchEventArgs e)
         {
+            if (_isVideoPresenterSpecialMode && _boothTouchContacts != null
+                && _boothTouchContacts.FindIndex(c => c.Key == e.TouchDevice.Id) >= 0)
+            {
+                bool wasGestureActive = _isBoothDirectTouchGestureActive;
+                EndBoothDirectTouchContact(e.TouchDevice.Id);
+                if (wasGestureActive)
+                {
+                    inkCanvas?.ReleaseTouchCapture(e.TouchDevice);
+                    e.Handled = true;
+                    return;
+                }
+            }
             if (_rectangleSelectionTouchId != e.TouchDevice.Id) return;
             UpdateRectangleSelection(RectangleSelectionPointToCanvas(
                 e.GetTouchPoint(RectangleSelectionInputLayer).Position));
@@ -2373,7 +2408,11 @@ namespace Ink_Canvas
                 if (SelectionOptionsPopupContent.LassoModeButton != null)
                     SelectionOptionsPopupContent.LassoModeButton.IsChecked = !rectangleMode;
                 if (SelectionOptionsPopupContent.RectangleModeButton != null)
+                {
+                    SelectionOptionsPopupContent.RectangleModeButton.IsEnabled = true;
                     SelectionOptionsPopupContent.RectangleModeButton.IsChecked = rectangleMode;
+                }
+                SelectionOptionsPopupContent.SetGestureOptionsVisible(true);
                 if (SelectionOptionsPopupContent.TwoFingerZoomToggle != null)
                     SelectionOptionsPopupContent.TwoFingerZoomToggle.IsOn =
                         Settings?.Gesture?.IsEnableTwoFingerZoomOnSelection ?? true;

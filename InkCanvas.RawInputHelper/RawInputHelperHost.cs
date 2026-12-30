@@ -62,6 +62,42 @@ namespace InkCanvas.RawInputHelper
         [DllImport("winmm.dll")]
         private static extern uint timeEndPeriod(uint period);
 
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+
+        [DllImport("shcore.dll")]
+        private static extern int SetProcessDpiAwareness(int value);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetProcessDPIAware();
+
+        /// <summary>
+        /// Absolute mice and GetCursorPos are converted to screen pixels inside this process.
+        /// Keep the helper on the same physical-pixel coordinate space as the PMv2 main app.
+        /// </summary>
+        private static void EnsurePerMonitorV2Awareness()
+        {
+            try
+            {
+                if (SetProcessDpiAwarenessContext(new IntPtr(-4)))
+                    return;
+            }
+            catch (EntryPointNotFoundException) { }
+            catch (DllNotFoundException) { }
+
+            try
+            {
+                if (SetProcessDpiAwareness(2) == 0)
+                    return;
+            }
+            catch (EntryPointNotFoundException) { }
+            catch (DllNotFoundException) { }
+
+            try { SetProcessDPIAware(); }
+            catch (EntryPointNotFoundException) { }
+            catch (DllNotFoundException) { }
+        }
+
         internal static bool IsHelperCommand(string[] args)
         {
             foreach (string arg in args)
@@ -97,6 +133,8 @@ namespace InkCanvas.RawInputHelper
                 {
                     return 2;
                 }
+
+                EnsurePerMonitorV2Awareness();
 
                 _logPath = Path.Combine(Path.GetTempPath(),
                     $"ICC.RawInputHelper.{parentPid}.{Environment.ProcessId}.log");

@@ -105,8 +105,14 @@ namespace InkCanvas.Calibration.Tests
                 PopupRepeatedPanKeepsInkVisible, PopupNearEdgeExpandsPreview,
                 LateManipulationDoesNotStartRoaming, PipelineRebindPreservesRoamingMode,
                 DesktopRoamingIsActiveWithoutDisablingBooth, BoothRoamingHighlightIsExclusive,
+                BoothRoamingSecondClickOpensMenuAndMovesPreview,
+                BoothSelectionSecondClickOpensOptionsMenu,
+                BoothGestureMenuReflectsRoamingAndPenModes,
+                BoothAnnotationGestureUsesGestureMenu,
                 RoamingZoomResumesAfterSingleFingerDropAndCancel,
                 BoothDirectTouchZoomResumesAndIgnoresMultiTouchSetting,
+                BoothPalmGestureUsesRobustClustersAndClampsJumps,
+                BoothRoamingGestureAddsInertiaAfterRelease,
                 ShapeAndPenToolbarHighlightsStayInSync, VideoBoothComponentUsesEntryLabelWithoutHighlight,
                 GpuPreviewRoamingPanCommitsCompactHistory, GpuPreviewTwoFingerRoamingZoomsAndCommitsHistory,
                 GpuPreviewSelectionUsesAndCommitsDeferredTransform,
@@ -144,9 +150,25 @@ namespace InkCanvas.Calibration.Tests
             Set(window, "pageLastUserInkMutationUtc", new DateTime[101]);
             Set(window, "StrokeInitialHistory", new Dictionary<Stroke, StylusPointCollection>());
             Set(window, "timeMachine", new TimeMachine());
-            foreach (string name in new[] { "dec", "_boardRoamingContacts", "_boardRoamingContactIds", "_boothTouchContacts", "circles" })
+            foreach (string name in new[]
+                     {
+                         "dec", "_boardRoamingContacts", "_boardRoamingContactIds", "_boothTouchContacts", "circles",
+                         "_activeTouchStrokeIds", "_activeRealtimeTouchStrokeIds", "_activeRealtimeStylusStrokeIds",
+                         "_realtimeBrushTipStates", "_pauseStraightenTimers", "_shapeDrawSessions", "_activeErasers",
+                         "_pendingLineEraseStrokes", "_canvasGestureContacts", "_palmContacts", "_rawContacts",
+                         "_boothDownTouchIds"
+                     })
             {
                 var field = typeof(MainWindow).GetField(name, Members);
+                field.SetValue(window, Activator.CreateInstance(field.FieldType));
+            }
+            foreach (var field in typeof(MainWindow).GetFields(Members))
+            {
+                if (field.GetValue(window) != null || !field.FieldType.IsGenericType) continue;
+                var genericType = field.FieldType.GetGenericTypeDefinition();
+                if (genericType != typeof(Dictionary<,>)
+                    && genericType != typeof(List<>)
+                    && genericType != typeof(HashSet<>)) continue;
                 field.SetValue(window, Activator.CreateInstance(field.FieldType));
             }
             Set(window, "_boardRoamingPrimaryContactId", -1);
@@ -214,6 +236,190 @@ namespace InkCanvas.Calibration.Tests
             Call(window, "UpdateBoardRoamingButtonState");
             Check(ReferenceEquals(roaming.Background, Brushes.Transparent),
                 "Leaving video booth roaming did not clear its highlight");
+        }
+
+        private static void BoothRoamingSecondClickOpensMenuAndMovesPreview()
+        {
+            var window = CreateWindow(false);
+            Set(window, "_isVideoPresenterSpecialMode", true);
+            Set(window, "_boardToolbarViews", new Dictionary<string, FrameworkElement>());
+            AddInk(window, StrokeAt(200, 150));
+            var popup = Field<BoardRoamingPopupContent>(window, "BoardRoamingPopupContent");
+            var popupHost = Field<Popup>(window, "BoardRoamingPopup");
+            popupHost.Child = popup;
+            popup.UpdateLayout();
+            var inputDevice = Enum.Parse(typeof(BoardRoamingPopupContent)
+                .GetNestedType("DragInputDevice", BindingFlags.NonPublic), "Mouse");
+            try
+            {
+                Call(window, "ActivateBoardRoamingMode", true, true);
+                Check(popupHost.IsOpen,
+                    "Second click on video booth roaming did not open the roaming menu");
+                Check(popup.PreviewImageControl.Source is BitmapSource,
+                    "Video booth roaming menu opened without a preview bitmap");
+                Check(popup.GestureOptionsPanelControl.Visibility == Visibility.Collapsed,
+                    "Video booth roaming menu should keep only the overview map and hide gesture toggles");
+
+                double startTranslateX = Field<double>(window, "_boothPreviewTranslateX");
+                double startTranslateY = Field<double>(window, "_boothPreviewTranslateY");
+                var viewport = Field<Rect>(window, "_boardRoamingViewportInPreview");
+                var start = new Point(viewport.X + viewport.Width / 2, viewport.Y + viewport.Height / 2);
+                Call(popup, "BeginDrag", start, inputDevice);
+                Check(Field<bool>(window, "_isBoardRoamingPopupDragActive"),
+                    "Video booth roaming menu viewport drag did not start");
+                Call(popup, "MoveDrag", start + new Vector(30, 20));
+                Check(Math.Abs(Field<double>(window, "_boothPreviewTranslateX") - startTranslateX) > 0.1
+                      && Math.Abs(Field<double>(window, "_boothPreviewTranslateY") - startTranslateY) > 0.1,
+                    "Dragging the video booth roaming viewport did not move the preview and ink");
+                Call(popup, "EndDrag");
+                Check(!Field<bool>(window, "_isBoardRoamingPopupDragActive"),
+                    "Video booth roaming viewport drag did not finish on release");
+            }
+            finally
+            {
+                Call(popup, "EndDrag");
+                popupHost.IsOpen = false;
+            }
+        }
+
+        private static void BoothAnnotationGestureUsesGestureMenu()
+        {
+            var previous = SettingsManager.Settings;
+            try
+            {
+                SettingsManager.Settings = new Settings();
+                SettingsManager.Settings.Gesture.IsEnableMultiTouchModeBooth = false;
+                SettingsManager.Settings.Gesture.IsEnableTwoFingerTranslateBooth = false;
+                SettingsManager.Settings.Gesture.IsEnableTwoFingerZoomBooth = false;
+                var window = CreateWindow(false);
+                AddInk(window, StrokeAt(200, 150));
+                Set(window, "_isVideoPresenterSpecialMode", true);
+                Set(window, "_boothCurrentPhotoIndex", -1);
+                Set(window, "_currentToolMode", "pen");
+                Set(window, "_boothPreviewScale", 1.0);
+                Set(window, "VideoPresenterFullCanvasScale", new ScaleTransform(1, 1));
+                Set(window, "VideoPresenterFullCanvasTranslate", new TranslateTransform(0, 0));
+
+                Check(!(bool)Call(window, "BeginBoothDirectTouchContact", 1, new Point(100, 100)),
+                    "Booth annotation with gestures disabled should not start preview manipulation");
+
+                SettingsManager.Settings.Gesture.IsEnableTwoFingerZoomBooth = true;
+                Check(!(bool)Call(window, "BeginBoothDirectTouchContact", 1, new Point(100, 100)),
+                    "Booth annotation first finger should not start preview manipulation before the second finger");
+                Check((bool)Call(window, "BeginBoothDirectTouchContact", 2, new Point(200, 100)),
+                    "Booth annotation did not enable preview pinch when the gesture menu enabled zoom");
+                Call(window, "MoveBoothDirectTouchContact", 2, new Point(300, 100));
+                double zoomAfterStep = Field<double>(window, "_boothPreviewScale");
+                Check(zoomAfterStep > 1.05 && zoomAfterStep < 1.2,
+                    $"Booth annotation zoom did not follow the gesture menu with a damped first step: {zoomAfterStep}");
+                Call(window, "EndBoothDirectTouchContact", 1);
+                Call(window, "EndBoothDirectTouchContact", 2);
+
+                SettingsManager.Settings.Gesture.IsEnableTwoFingerZoomBooth = false;
+                SettingsManager.Settings.Gesture.IsEnableTwoFingerTranslateBooth = true;
+                Set(window, "_boothPreviewScale", 1.0);
+                Set(window, "_boothPreviewTranslateX", 0.0);
+                Set(window, "_boothPreviewTranslateY", 0.0);
+                Call(window, "ApplyBoothPreviewTransform");
+                Call(window, "BeginBoothDirectTouchContact", 3, new Point(100, 100));
+                Check((bool)Call(window, "BeginBoothDirectTouchContact", 4, new Point(200, 100)),
+                    "Booth annotation did not enable preview pan when the gesture menu enabled translation");
+                Call(window, "MoveBoothDirectTouchContact", 4, new Point(250, 100));
+                double panAfterStep = Field<double>(window, "_boothPreviewTranslateX");
+                Check(Math.Abs(Field<double>(window, "_boothPreviewScale") - 1.0) < 0.001
+                      && panAfterStep > 2.0 && panAfterStep < 25.0,
+                    $"Booth annotation pan/zoom switches did not follow the gesture menu independently: pan={panAfterStep}");
+                Call(window, "EndBoothDirectTouchContact", 3);
+                Call(window, "EndBoothDirectTouchContact", 4);
+            }
+            finally
+            {
+                SettingsManager.Settings = previous;
+            }
+        }
+
+        private static void BoothSelectionSecondClickOpensOptionsMenu()
+        {
+            var previous = SettingsManager.Settings;
+            Popup selectionPopup = null;
+            try
+            {
+                SettingsManager.Settings = new Settings();
+                SettingsManager.Settings.Gesture.UseRectangleSelection = true;
+                var window = CreateWindow(false);
+                Set(window, "_isVideoPresenterSpecialMode", true);
+                Set(window, "_currentToolMode", "select");
+                var canvas = Field<WpfInkCanvas>(window, "inkCanvas");
+                canvas.EditingMode = InkCanvasEditingMode.Select;
+                var selectButton = new BoardToolbarButton();
+                Set(window, "_boardToolbarViews",
+                    new Dictionary<string, FrameworkElement> { ["board.select"] = selectButton });
+                var content = new SelectionOptionsPopupContent();
+                var popup = new Popup { Child = content };
+                selectionPopup = popup;
+                Set(window, "SelectionOptionsPopupContent", content);
+                Set(window, "SelectionOptionsPopup", popup);
+                Set(window, "RectangleSelectionInputLayer", new System.Windows.Controls.Canvas());
+                Set(window, "RectangleSelectionMarquee", new System.Windows.Shapes.Rectangle());
+
+                Call(window, "BoardLassoIcon_Click", null, new RoutedEventArgs());
+                Check(popup.IsOpen,
+                    "Second click on video booth lasso select did not open the selection options menu");
+                Check(content.GestureOptionsPanelControl.Visibility == Visibility.Visible,
+                    "Video booth selection menu should match whiteboard and keep selection gesture toggles");
+                Check(content.RectangleModeButton.IsEnabled && content.RectangleModeButton.IsChecked == true
+                      && content.LassoModeButton.IsChecked != true,
+                    "Video booth selection menu did not preserve the configured rectangle selection mode");
+                Check((bool)Call(window, "CanUseRectangleSelectionInput"),
+                    "Video booth rectangle selection input was still blocked");
+            }
+            finally
+            {
+                if (selectionPopup != null) selectionPopup.IsOpen = false;
+                SettingsManager.Settings = previous;
+            }
+        }
+
+        private static void BoothGestureMenuReflectsRoamingAndPenModes()
+        {
+            var previous = SettingsManager.Settings;
+            try
+            {
+                SettingsManager.Settings = new Settings();
+                SettingsManager.Settings.Gesture.IsEnableMultiTouchModeBooth = false;
+                SettingsManager.Settings.Gesture.IsEnableTwoFingerTranslateBooth = true;
+                SettingsManager.Settings.Gesture.IsEnableTwoFingerZoomBooth = true;
+                SettingsManager.Settings.Gesture.IsEnableTwoFingerRotationBooth = false;
+                var window = CreateWindow(false);
+                Set(window, "_isVideoPresenterSpecialMode", true);
+                var content = new Ink_Canvas.Controls.GesturePopupContent();
+                Set(window, "BoardGesturePopupContent", content);
+                Set(window, "FloatingBarGesturePopupContent", new Ink_Canvas.Controls.GesturePopupContent());
+                Set(window, "_currentToolMode", "roaming");
+
+                Call(window, "RefreshGestureTogglesForCurrentContext");
+                Check(content.TwoFingerMoveRowControl.Visibility == Visibility.Collapsed,
+                    "Booth roaming should not expose a separate two-finger move switch");
+                Check(content.TwoFingerZoomToggle.IsOn && !content.TwoFingerZoomRowControl.IsEnabled,
+                    "Booth roaming should force zoom on and disable its switch");
+                Check(!content.TwoFingerRotationToggle.IsOn && !content.TwoFingerRotationRow.IsEnabled,
+                    "Booth roaming should force rotation off");
+
+                SettingsManager.Settings.Gesture.IsEnableTwoFingerTranslateBooth = false;
+                SettingsManager.Settings.Gesture.IsEnableTwoFingerZoomBooth = false;
+                Set(window, "_currentToolMode", "pen");
+                Call(window, "RefreshGestureTogglesForCurrentContext");
+                Check(content.TwoFingerMoveRowControl.Visibility == Visibility.Visible
+                      && content.TwoFingerMoveRowControl.IsEnabled,
+                    "Booth pen mode did not restore the gesture menu move switch");
+                Check(!content.TwoFingerTranslateToggle.IsOn && !content.TwoFingerZoomToggle.IsOn
+                      && content.TwoFingerZoomRowControl.IsEnabled,
+                    "Booth pen mode did not follow the gesture menu translate/zoom settings");
+            }
+            finally
+            {
+                SettingsManager.Settings = previous;
+            }
         }
 
         private static void ShapeAndPenToolbarHighlightsStayInSync()
@@ -2141,10 +2347,11 @@ namespace InkCanvas.Calibration.Tests
                 Check(began1 && began2,
                     "Video booth roaming must accept direct touch pan/zoom even when booth multi-touch is on and gesture switches are off");
 
-                Call(window, "MoveBoothDirectTouchContact", 2, new Point(300, 100));
+                for (int step = 1; step <= 12; step++)
+                    Call(window, "MoveBoothDirectTouchContact", 2, new Point(200 + step * 100.0 / 12, 100));
                 double scaleAfterFirstZoom = Field<double>(window, "_boothPreviewScale");
-                Check(scaleAfterFirstZoom > 1.8,
-                    $"Expected first booth zoom to scale near 2x, got {scaleAfterFirstZoom}");
+                Check(scaleAfterFirstZoom > 1.7,
+                    $"Expected first booth zoom to scale near 2x after smoothing, got {scaleAfterFirstZoom}");
 
                 // Lift finger 2 while keeping finger 1 down, then re-place finger 3
                 Call(window, "EndBoothDirectTouchContact", 2);
@@ -2152,9 +2359,10 @@ namespace InkCanvas.Calibration.Tests
                     "Lifting one finger in video booth must keep direct touch zoom session alive");
 
                 Call(window, "BeginBoothDirectTouchContact", 3, new Point(200, 100));
-                Call(window, "MoveBoothDirectTouchContact", 3, new Point(300, 100));
+                for (int step = 1; step <= 12; step++)
+                    Call(window, "MoveBoothDirectTouchContact", 3, new Point(200 + step * 100.0 / 12, 100));
                 double scaleAfterSecondZoom = Field<double>(window, "_boothPreviewScale");
-                Check(scaleAfterSecondZoom > scaleAfterFirstZoom * 1.8,
+                Check(scaleAfterSecondZoom > scaleAfterFirstZoom * 1.6,
                     $"Expected resumed booth zoom to continue scaling: first={scaleAfterFirstZoom}, second={scaleAfterSecondZoom}");
 
                 Call(window, "EndBoothDirectTouchContact", 1);
@@ -2163,6 +2371,132 @@ namespace InkCanvas.Calibration.Tests
                     "Lifting all contacts in video booth must end the direct touch gesture session");
             }
             finally { SettingsManager.Settings = previous; }
+        }
+
+        private static void BoothPalmGestureUsesRobustClustersAndClampsJumps()
+        {
+            var previous = SettingsManager.Settings;
+            MainWindow window = null;
+            try
+            {
+                SettingsManager.Settings = new Settings();
+                window = CreateWindow(false);
+                AddInk(window, StrokeAt(200, 150));
+                Set(window, "InkCanvasGridForInkReplay", new Grid());
+                Set(window, "_isVideoPresenterSpecialMode", true);
+                Set(window, "_boothCurrentPhotoIndex", -1);
+                Set(window, "_currentToolMode", "roaming");
+                Set(window, "_boothPreviewScale", 1.0);
+                Set(window, "VideoPresenterFullCanvasScale", new ScaleTransform(1, 1));
+                Set(window, "VideoPresenterFullCanvasTranslate", new TranslateTransform(0, 0));
+                var container = new Grid { Width = 800, Height = 450 };
+                container.Measure(new Size(800, 450));
+                container.Arrange(new Rect(0, 0, 800, 450));
+                Set(window, "VideoPresenterSpecialModeContainer", container);
+
+                var palmContacts = new Dictionary<int, Point>
+                {
+                    [1] = new Point(100, 100),
+                    [2] = new Point(112, 96),
+                    [3] = new Point(104, 110),
+                    [4] = new Point(320, 100),
+                    [5] = new Point(334, 96),
+                    [6] = new Point(322, 110)
+                };
+                foreach (var pair in palmContacts)
+                    Check((bool)Call(window, "BeginBoothDirectTouchContact", pair.Key, pair.Value),
+                        "Booth roaming did not accept palm contact " + pair.Key);
+
+                for (int step = 1; step <= 8; step++)
+                {
+                    foreach (int id in new[] { 4, 5, 6 })
+                    {
+                        Point basePoint = palmContacts[id];
+                        Point current = new Point(basePoint.X + step * 60.0 / 8, basePoint.Y);
+                        palmContacts[id] = basePoint;
+                        Call(window, "MoveBoothDirectTouchContact", id, current);
+                    }
+                }
+                double scaleAfterPalmMove = Field<double>(window, "_boothPreviewScale");
+                Check(scaleAfterPalmMove > 1.15 && scaleAfterPalmMove < 1.6,
+                    $"Two-palm cluster zoom was not smooth and bounded: {scaleAfterPalmMove}");
+
+                double beforeOutlierScale = Field<double>(window, "_boothPreviewScale");
+                Call(window, "MoveBoothDirectTouchContact", 4, new Point(3000, -2000));
+                double afterOneOutlierScale = Field<double>(window, "_boothPreviewScale");
+                Check(afterOneOutlierScale <= beforeOutlierScale * 1.1,
+                    $"A single noisy palm contact caused an unbounded zoom jump: {beforeOutlierScale}->{afterOneOutlierScale}");
+                for (int i = 0; i < 30; i++)
+                    Call(window, "MoveBoothDirectTouchContact", 4, new Point(3000, -2000));
+                double afterOutlierTranslate = Field<double>(window, "_boothPreviewTranslateX");
+                double afterOutlierTranslateY = Field<double>(window, "_boothPreviewTranslateY");
+                double finalScale = Field<double>(window, "_boothPreviewScale");
+                double visible = Math.Min(Math.Max(64, 450 * 0.25), 800 * finalScale);
+                double minX = visible - 800 * finalScale;
+                double maxX = 800 - visible;
+                double visibleY = Math.Min(Math.Max(64, 450 * 0.25), 450 * finalScale);
+                double minY = visibleY - 450 * finalScale;
+                double maxY = 450 - visibleY;
+                Check(afterOutlierTranslate >= minX - 1 && afterOutlierTranslate <= maxX + 1
+                      && afterOutlierTranslateY >= minY - 1 && afterOutlierTranslateY <= maxY + 1,
+                    $"A noisy palm contact pushed the preview off screen: ({afterOutlierTranslate}, {Field<double>(window, "_boothPreviewTranslateY")})");
+            }
+            finally
+            {
+                if (window != null) Call(window, "ResetBoothDirectTouchContacts");
+                SettingsManager.Settings = previous;
+            }
+        }
+
+        private static void BoothRoamingGestureAddsInertiaAfterRelease()
+        {
+            var previous = SettingsManager.Settings;
+            MainWindow window = null;
+            try
+            {
+                SettingsManager.Settings = new Settings();
+                window = CreateWindow(false);
+                AddInk(window, StrokeAt(200, 150));
+                Set(window, "InkCanvasGridForInkReplay", new Grid());
+                Set(window, "_isVideoPresenterSpecialMode", true);
+                Set(window, "_boothCurrentPhotoIndex", -1);
+                Set(window, "_currentToolMode", "roaming");
+                Set(window, "_boothPreviewScale", 1.0);
+                Set(window, "VideoPresenterFullCanvasScale", new ScaleTransform(1, 1));
+                Set(window, "VideoPresenterFullCanvasTranslate", new TranslateTransform(0, 0));
+                var container = new Grid { Width = 800, Height = 450 };
+                container.Measure(new Size(800, 450));
+                container.Arrange(new Rect(0, 0, 800, 450));
+                Set(window, "VideoPresenterSpecialModeContainer", container);
+
+                Call(window, "BeginBoothDirectTouchContact", 1, new Point(100, 100));
+                System.Threading.Thread.Sleep(25);
+                Call(window, "MoveBoothDirectTouchContact", 1, new Point(150, 100));
+                System.Threading.Thread.Sleep(25);
+                Call(window, "MoveBoothDirectTouchContact", 1, new Point(220, 100));
+                System.Threading.Thread.Sleep(25);
+                Call(window, "MoveBoothDirectTouchContact", 1, new Point(300, 100));
+                double beforeRelease = Field<double>(window, "_boothPreviewTranslateX");
+                Call(window, "EndBoothDirectTouchContact", 1);
+                Check(Field<bool>(window, "_boothRoamInertiaActive"),
+                    "Fast booth roaming release did not start inertia");
+                Check(Field<bool>(window, "_boothInkPreviewActive"),
+                    "Booth roaming inertia did not keep the ink preview active");
+                Call(window, "StepBoothRoamInertia", 0.05);
+                double afterStep = Field<double>(window, "_boothPreviewTranslateX");
+                Check(afterStep > beforeRelease + 0.5,
+                    $"Booth roaming inertia did not continue moving: before={beforeRelease}, after={afterStep}");
+                Call(window, "ResetBoothDirectTouchContacts");
+                Check(!Field<bool>(window, "_boothRoamInertiaActive"),
+                    "Resetting booth touches did not stop roaming inertia");
+                Check(!Field<bool>(window, "_boothInkPreviewActive"),
+                    "Stopping booth roaming inertia did not commit the ink preview");
+            }
+            finally
+            {
+                if (window != null) Call(window, "ResetBoothDirectTouchContacts");
+                SettingsManager.Settings = previous;
+            }
         }
 
         public static void BlankOneStrokeRoamBenchmark()

@@ -982,15 +982,30 @@ namespace Ink_Canvas
             {
                 bool multiTouch = GestureMultiTouchEnabledForCurrentContext;
                 content.MultiTouchToggle.IsOn = multiTouch;
-                content.TwoFingerTranslateToggle.IsOn =
-                    GestureTwoFingerTranslateConfiguredForCurrentContext;
-                content.TwoFingerZoomToggle.IsOn =
-                    GestureTwoFingerZoomConfiguredForCurrentContext;
-                content.TwoFingerRotationToggle.IsOn =
-                    GestureTwoFingerRotationConfiguredForCurrentContext;
-                content.TwoFingerTranslateToggle.IsEnabled = !multiTouch;
-                content.TwoFingerZoomToggle.IsEnabled = !multiTouch;
-                content.TwoFingerRotationToggle.IsEnabled = !multiTouch;
+                bool roaming = IsVideoBoothRoamingActive;
+                content.SetBoothRoamingMode(roaming);
+                if (roaming)
+                {
+                    // 展台漫游本身就是移动：强制平移+缩放、禁用旋转，不提供移动开关。
+                    content.TwoFingerTranslateToggle.IsOn = true;
+                    content.TwoFingerZoomToggle.IsOn = true;
+                    content.TwoFingerRotationToggle.IsOn = false;
+                    content.TwoFingerTranslateToggle.IsEnabled = false;
+                    content.TwoFingerZoomToggle.IsEnabled = false;
+                    content.TwoFingerRotationToggle.IsEnabled = false;
+                }
+                else
+                {
+                    content.TwoFingerTranslateToggle.IsOn =
+                        GestureTwoFingerTranslateConfiguredForCurrentContext;
+                    content.TwoFingerZoomToggle.IsOn =
+                        GestureTwoFingerZoomConfiguredForCurrentContext;
+                    content.TwoFingerRotationToggle.IsOn =
+                        GestureTwoFingerRotationConfiguredForCurrentContext;
+                    content.TwoFingerTranslateToggle.IsEnabled = !multiTouch;
+                    content.TwoFingerZoomToggle.IsEnabled = !multiTouch;
+                    content.TwoFingerRotationToggle.IsEnabled = !multiTouch;
+                }
                 string suppressedTip = multiTouch
                     ? "多指书写开启期间暂时停用；关闭多指书写后恢复原设置。"
                     : null;

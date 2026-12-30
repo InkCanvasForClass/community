@@ -29,6 +29,10 @@ namespace Ink_Canvas.Controls
         public Button CloseButtonControl => Shell?.CloseButtonControl;
         public SettingsSwitch TwoFingerZoomToggle => ToggleSwitchEnableTwoFingerZoom;
         public SettingsSwitch TwoFingerRotationToggle => ToggleSwitchEnableTwoFingerRotation;
+        public FrameworkElement GestureOptionsPanelControl => GestureOptionsPanel;
+
+        public void SetGestureOptionsVisible(bool visible)
+            => GestureOptionsPanel.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
 
         public BoardRoamingPopupContent()
         {

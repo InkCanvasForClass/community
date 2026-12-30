@@ -62,7 +62,7 @@ namespace Ink_Canvas
 
         internal void ActivateBoardRoamingMode(bool togglePopupWhenActive = true, bool hideSubPanels = true)
         {
-            if (IsBoardRoamingMode)
+            if (IsBoardRoamingViewportActive)
             {
                 if (!togglePopupWhenActive) return;
                 UpdateBoardRoamingPopupPlacementTarget();
@@ -173,6 +173,12 @@ namespace Ink_Canvas
         private bool IsBoardRoamingMode
             => !_isVideoPresenterSpecialMode && IsRoamingToolSelected;
 
+        /// <summary>
+        /// 展台漫游不进入白板内容漫游的状态机，但共享同一套漫游菜单和视口预览。
+        /// </summary>
+        private bool IsBoardRoamingViewportActive
+            => IsBoardRoamingMode || IsVideoBoothRoamingActive;
+
         private void UpdateBoardRoamingButtonState()
         {
             var foreground = Application.Current.TryFindResource("FloatingBarForegroundBrush") as Brush
@@ -237,7 +243,7 @@ namespace Ink_Canvas
 
         private void BeginBoardRoaming(Point point)
         {
-            if (!IsBoardRoamingMode || _isBoardRoamingPointerDown || IsCurrentPageFrozen
+            if (!IsBoardRoamingViewportActive || _isBoardRoamingPointerDown || IsCurrentPageFrozen
                 || !double.IsFinite(point.X) || !double.IsFinite(point.Y)) return;
 
             var inputTransform = GetBoardRoamingInputTransform(inkCanvas);
@@ -383,6 +389,7 @@ namespace Ink_Canvas
         /// </summary>
         private void CancelBoardRoamingInteraction()
         {
+            StopBoothRoamInertia(commitPreview: true);
             // 先记录手势类型，重置触点后仍需提交双指手势历史并结束插件视口变换。
             var wasTwoFingerGesture = _isBoardRoamingTwoFingerGesture;
             ResetBoardRoamingGestureState();
@@ -549,7 +556,8 @@ namespace Ink_Canvas
         /// </summary>
         internal void ExitBoardRoamingMode()
         {
-            if (!IsBoardRoamingMode)
+            StopBoothRoamInertia(commitPreview: true);
+            if (!IsBoardRoamingViewportActive)
             {
                 // 走收起动画：硬置 IsOpen 会截断进行中的动画，且漫游弹窗与其他菜单观感应一致。
                 AnimationsHelper.HidePopupWithSlideAndFade(BoardRoamingPopup);
@@ -1156,13 +1164,16 @@ namespace Ink_Canvas
 
         private void RefreshBoardRoamingPopup(bool updateBounds, bool forceRender)
         {
-            if (!IsBoardRoamingMode || BoardRoamingPopupContent == null || _isUpdatingBoardRoamingPopup
+            if (!IsBoardRoamingViewportActive || BoardRoamingPopupContent == null || _isUpdatingBoardRoamingPopup
                 || (!forceRender && BoardRoamingPopup?.IsOpen != true)
                 || !double.IsFinite(inkCanvas.ActualWidth) || !double.IsFinite(inkCanvas.ActualHeight)
                 || inkCanvas.ActualWidth <= 0 || inkCanvas.ActualHeight <= 0
                 || !double.IsFinite(_boardRoamingViewportWorldPosition.X)
                 || !double.IsFinite(_boardRoamingViewportWorldPosition.Y))
                 return;
+
+            // 展台漫游强制启用平移/缩放并禁用旋转，菜单仅保留鸟瞰视口。
+            BoardRoamingPopupContent.SetGestureOptionsVisible(!_isVideoPresenterSpecialMode);
 
             var viewport = new Rect(_boardRoamingViewportWorldPosition,
                 new Size(inkCanvas.ActualWidth, inkCanvas.ActualHeight));
@@ -1411,7 +1422,7 @@ namespace Ink_Canvas
 
         private void BoardRoamingPopupContent_ViewportPositionChanged(Point previewPosition)
         {
-            if (_isUpdatingBoardRoamingPopup || !IsBoardRoamingMode || !double.IsFinite(_boardRoamingPreviewScale)
+            if (_isUpdatingBoardRoamingPopup || !IsBoardRoamingViewportActive || !double.IsFinite(_boardRoamingPreviewScale)
                 || _boardRoamingPreviewScale <= 0 || !double.IsFinite(previewPosition.X)
                 || !double.IsFinite(previewPosition.Y)) return;
 
