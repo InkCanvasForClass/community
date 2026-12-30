@@ -1116,6 +1116,60 @@ jobs:
             -f sha="${SOURCE_SHA}" >/dev/null
           echo "Created source tag ${TAG} at ${SOURCE_SHA}."
 
+      - name: Sync source repository version.json
+        if: steps.publish_release.outputs.published == 'true' && github.repository == 'InkCanvasForClass/community'
+        env:
+          GH_TOKEN: ${{ secrets.COMMUNITY_UPDATE_TOKEN }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_SCOPE: ${{ needs.prepare.outputs.release_scope }}
+        run: |
+          set -euo pipefail
+          NEW_VERSION="${RELEASE_VERSION%%-*}"
+          case "$RELEASE_SCOPE" in
+            both) BRANCHES=(net6 net10) ;;
+            net6-only) BRANCHES=(net6) ;;
+            net10-only) BRANCHES=(net10) ;;
+            *) echo "::error::Unknown release scope: $RELEASE_SCOPE"; exit 1 ;;
+          esac
+
+          for branch in "${BRANCHES[@]}"; do
+            applied=false
+            for attempt in 1 2 3; do
+              file_json=$(gh api "/repos/${GITHUB_REPOSITORY}/contents/version.json?ref=${branch}")
+              file_sha=$(printf '%s' "$file_json" | jq -r '.sha')
+              current_content=$(printf '%s' "$file_json" | jq -r '.content' | tr -d '\n' | base64 -d)
+              current_version=$(printf '%s' "$current_content" | jq -r '.version')
+              if [ "$current_version" = "$NEW_VERSION" ]; then
+                echo "${branch}: version.json already ${NEW_VERSION}."
+                applied=true
+                break
+              fi
+              if [ "$(printf '%s\n%s\n' "$current_version" "$NEW_VERSION" | sort -V | tail -n 1)" = "$current_version" ]; then
+                echo "${branch}: version.json already ${current_version}, refusing downgrade to ${NEW_VERSION}."
+                applied=true
+                break
+              fi
+
+              updated_content=$(printf '%s' "$current_content" | jq --arg version "$NEW_VERSION" '.version = $version')
+              encoded_content=$(printf '%s\n' "$updated_content" | base64 -w 0)
+              if update_output=$(gh api --method PUT "/repos/${GITHUB_REPOSITORY}/contents/version.json" \
+                  -f message="chore(release): sync source version to ${NEW_VERSION} [skip ci]" \
+                  -f content="$encoded_content" \
+                  -f branch="$branch" \
+                  -f sha="$file_sha" 2>&1); then
+                echo "${branch}: synced version.json to ${NEW_VERSION}."
+                applied=true
+                break
+              fi
+              echo "${branch}: version.json update attempt ${attempt} failed: $(printf '%s' "$update_output" | head -n 1)"
+              sleep 2
+            done
+            if [ "$applied" != "true" ]; then
+              echo "::error::Failed to sync version.json on ${branch} to ${NEW_VERSION}."
+              exit 1
+            fi
+          done
+
   post_release:
     needs: [prepare, release]
     if: success() && needs.release.outputs.published == 'true' && needs.prepare.outputs.is_draft != 'true'
