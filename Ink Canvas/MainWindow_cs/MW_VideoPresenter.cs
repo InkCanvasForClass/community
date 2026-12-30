@@ -1242,6 +1242,22 @@ namespace Ink_Canvas
             }
         }
 
+        /// <summary>
+        /// 离开展台漫游/手势工具前先提交预览并清掉 DComp 预览矩阵。
+        /// 否则残留的预览变换会让新工具的首笔无法进入 D3D11 湿墨覆盖层，只能退回 WPF 实时层。
+        /// </summary>
+        private void FinalizeBoothPreviewBeforeToolChange()
+        {
+            if (!_isVideoPresenterSpecialMode) return;
+            StopBoothRoamInertia(commitPreview: true);
+            if (_boothTouchContacts.Count > 0 || _isBoothDirectTouchGestureActive)
+                ResetBoothDirectTouchContacts();
+            else
+                CommitBoothInkPreview();
+            if (_gpuInkHost?.HasPreviewTransform == true)
+                _gpuInkHost.ClearPreviewTransform(flushIfNeeded: true);
+        }
+
         private System.Windows.Point MapBoothInkPreviewInputPoint(System.Windows.Point point)
             => _boothInkPreviewActive && !_boothInkPreviewGpuOnly
                 ? _boothInkPreviewMatrix.Transform(point)

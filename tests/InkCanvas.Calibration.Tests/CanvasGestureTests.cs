@@ -104,6 +104,7 @@ namespace InkCanvas.Calibration.Tests
                     RawInputHelperModeStartsAndStops,
                     RawInputToolbarDownSuppressedButCanvasDragContinuesOverToolbar,
                     BoothPenMouseUsesRawInputStack,
+                    BoothRawPenWetInkUsesSharedD3D11Overlay,
                     MultiMouseHandBackNotStolenByOtherCanvasMouse,
                     RawInputPenUsesCanvasPipelineAndPressure,
                     RawInputPenTakesPriorityOverTouch,
@@ -4027,6 +4028,120 @@ namespace InkCanvas.Calibration.Tests
             }
         }
 
+        private static void BoothRawPenWetInkUsesSharedD3D11Overlay()
+        {
+            bool previousSoftware = GpuInkD3D11Engine.AllowSoftwareRasterizer;
+            bool savedDComp = GpuInkD3D11Engine.PreferDirectCompositionPresent;
+            bool savedBitmap = GpuInkD3D11Engine.PreferWriteableBitmapPresent;
+            GpuInkD3D11Engine.AllowSoftwareRasterizer = true;
+            GpuInkD3D11Engine.PreferDirectCompositionPresent = true;
+            GpuInkD3D11Engine.PreferWriteableBitmapPresent = false;
+            try
+            {
+                var settings = TranslationSettings();
+                settings.Input.UseRawInputStack = true;
+                settings.Input.UseRawInputMouse = false;
+                settings.Input.ContinuousCanvasInput = true;
+                settings.Input.RawInputRealtimeSmoothing = false;
+                settings.Canvas.InkStyle = 2;
+                settings.Canvas.DisablePressure = false;
+                using var fixture = new Fixture(
+                    settings, InkCanvasEditingMode.None, "pen");
+                var host = GpuInkCanvasHost.TryAttach(fixture.Canvas);
+                Check(host != null && host.IsActive,
+                    "GPU host attach failed for booth wet-ink test");
+                Set(fixture.Window, "_gpuInkHost", host);
+                try
+                {
+                    host.FlushNow();
+                    host.WarmPreviewCache();
+                    if (!host.UsingDirectComposition)
+                    {
+                        Console.WriteLine("  [SKIP] DirectComposition unavailable");
+                        return;
+                    }
+
+                    var hwnd = new System.Windows.Interop.WindowInteropHelper(
+                        fixture.Window).Handle;
+                    Set(fixture.Window, "_rawMainWindowHandle", hwnd);
+                    Set(fixture.Window, "_rawInputInitialized", true);
+                    Set(fixture.Window, "_isVideoPresenterSpecialMode", true);
+                    Set(fixture.Window, "_currentToolMode", "roaming");
+
+                    // A booth roaming gesture can leave a GPU preview matrix behind if
+                    // the user taps pen while inertia or a contact is still winding down.
+                    Set(fixture.Window, "_boothPreviewScale", 2.0);
+                    Set(fixture.Window, "_boothPreviewTranslateX", 10.0);
+                    Set(fixture.Window, "_boothPreviewTranslateY", 20.0);
+                    Check((bool)Call(fixture.Window, "EnsureBoothInkPreview"),
+                        "Booth roaming did not enter GPU ink preview mode");
+                    Set(fixture.Window, "_boothPreviewScale", 3.0);
+                    Set(fixture.Window, "_boothPreviewTranslateX", 30.0);
+                    Set(fixture.Window, "_boothPreviewTranslateY", 10.0);
+                    Call(fixture.Window, "UpdateBoothInkPreviewFromState");
+                    host.FlushPendingIfNotBatched();
+                    Check(host.HasPreviewTransform,
+                        "Booth roaming did not leave a GPU preview transform active");
+
+                    Call(fixture.Window, "UpdateCurrentToolMode", "pen");
+                    host.FlushPendingIfNotBatched();
+                    Check(!host.HasPreviewTransform
+                          && !Field<bool>(fixture.Window, "_boothInkPreviewActive"),
+                        "Switching booth roaming -> pen did not commit and clear the GPU preview transform");
+                    Check(host.CanAcceptDirectCompositionLiveStrokes,
+                        "Booth pen mode could not hand wet ink to the shared D3D11/DComp overlay");
+
+                    int strokesBefore = fixture.Canvas.Strokes.Count;
+                    var downPen = typeof(MainWindow).GetMethod(
+                        "HandleRawContactDownWithKind", Members);
+                    var move = typeof(MainWindow).GetMethod(
+                        "HandleRawContactMove", Members);
+                    var up = typeof(MainWindow).GetMethod(
+                        "HandleRawContactUp", Members);
+                    downPen.Invoke(fixture.Window, new[]
+                    {
+                        RawContactEvent(77, "Down", 300, 220, 0.72f), 0L, true
+                    });
+                    move.Invoke(fixture.Window, new[]
+                    {
+                        RawContactEvent(77, "Move", 360, 245, 0.91f), 1L
+                    });
+                    RealtimeInkFrameScheduler.Flush();
+                    var liveVisuals = (System.Collections.ICollection)typeof(MainWindow)
+                        .GetProperty("StrokeVisualList", Members).GetValue(fixture.Window);
+                    Check(liveVisuals.Count > 0,
+                        "Booth RawInput pen did not create a live stroke visual");
+                    Check(host.Engine.DirectCompositionTargetHandle == hwnd,
+                        "Booth wet ink must use the same main-window D3D11 target as dry ink");
+                    Check(Field<bool>(host, "_dcompLiveOverlayActive")
+                          && Field<bool>(fixture.Window, "_dcompLiveInkWpfSuppressed"),
+                        "Booth wet ink stayed on the WPF live layer instead of the D3D11/DComp overlay");
+
+                    up.Invoke(fixture.Window, new[]
+                    {
+                        RawContactEvent(77, "Up", 360, 245, 0.91f)
+                    });
+                    RealtimeInkFrameScheduler.Flush();
+                    Pump();
+                    Check(fixture.Canvas.Strokes.Count == strokesBefore + 1,
+                        "Booth RawInput pen did not commit its wet stroke");
+                    Check(!Field<bool>(host, "_dcompLiveOverlayActive")
+                          && !Field<bool>(fixture.Window, "_dcompLiveInkWpfSuppressed"),
+                        "Booth wet ink did not release the DComp live overlay after commit");
+                }
+                finally
+                {
+                    host?.Dispose();
+                }
+            }
+            finally
+            {
+                GpuInkD3D11Engine.AllowSoftwareRasterizer = previousSoftware;
+                GpuInkD3D11Engine.PreferDirectCompositionPresent = savedDComp;
+                GpuInkD3D11Engine.PreferWriteableBitmapPresent = savedBitmap;
+            }
+        }
+
         private static void RawInputPenUsesCanvasPipelineAndPressure()
         {
             var settings = TranslationSettings();
@@ -4552,9 +4667,27 @@ namespace InkCanvas.Calibration.Tests
                     Height = 6,
                     IgnorePressure = true
                 });
+            var partialOverlapStroke = new Stroke(
+                new StylusPointCollection
+                {
+                    new StylusPoint(310, 160),
+                    new StylusPoint(400, 160)
+                },
+                new DrawingAttributes
+                {
+                    Color = Colors.Green,
+                    Width = 6,
+                    Height = 6,
+                    IgnorePressure = true
+                });
             fixture.Canvas.Strokes.Add(outsideStroke);
+            fixture.Canvas.Strokes.Add(partialOverlapStroke);
             System.Windows.Controls.InkCanvas.SetLeft(fixture.Image, 170);
             System.Windows.Controls.InkCanvas.SetTop(fixture.Image, 130);
+            var partialImage = new Image { Width = 20, Height = 20, IsHitTestVisible = false };
+            fixture.Canvas.Children.Add(partialImage);
+            System.Windows.Controls.InkCanvas.SetLeft(partialImage, 330);
+            System.Windows.Controls.InkCanvas.SetTop(partialImage, 130);
             fixture.Canvas.UpdateLayout();
 
             Call(fixture.Window, "CompleteRectangleSelection",
@@ -4563,11 +4696,14 @@ namespace InkCanvas.Calibration.Tests
             Rect imageBounds = (Rect)Call(
                 fixture.Window, "GetUIElementBounds", fixture.Image);
             Check(selected.Contains(fixture.Ink)
+                  && selected.Contains(partialOverlapStroke)
                   && !selected.Contains(outsideStroke),
-                "Rectangle selection did not select exactly the fully enclosed ink strokes");
+                "Rectangle selection must select fully enclosed and intersecting ink strokes only");
             Check(Field<HashSet<FrameworkElement>>(
-                      fixture.Window, "_selectedElements").Contains(fixture.Image),
-                "Rectangle selection omitted an enclosed media element: " +
+                      fixture.Window, "_selectedElements").Contains(fixture.Image)
+                  && Field<HashSet<FrameworkElement>>(
+                      fixture.Window, "_selectedElements").Contains(partialImage),
+                "Rectangle selection must select enclosed and intersecting media elements: " +
                 $"bounds={imageBounds} visibility={fixture.Image.Visibility} " +
                 $"actual={fixture.Image.ActualWidth}x{fixture.Image.ActualHeight}");
             Check(overlay.Visibility == Visibility.Visible,
@@ -5635,6 +5771,11 @@ namespace InkCanvas.Calibration.Tests
                 "Exiting Booth must collapse and disable EraserOverlayCanvas");
             Check(Field<string>(fixture.Window, "_currentToolMode") == "pen",
                 "Returning to Whiteboard must converge on pen tool, never select/roaming/cursor");
+            var restoredBoardPen = fixture.Window.FindView("board.pen") as BoardToolbarButton;
+            Check(restoredBoardPen != null
+                  && restoredBoardPen.Background != null
+                  && !restoredBoardPen.Background.Equals(Brushes.Transparent),
+                "Returning to Whiteboard must reapply pen highlight to the rebuilt board toolbar");
             Check(fixture.Canvas.EditingMode != InkCanvasEditingMode.Select,
                 "Returning to Whiteboard must never stay in InkCanvasEditingMode.Select");
             Check(fixture.Canvas.IsManipulationEnabled,

@@ -835,6 +835,76 @@ namespace Ink_Canvas
             button.Foreground = Brushes.White;
         }
 
+        /// <summary>
+        /// 同步白板侧工具栏的当前工具高亮。模式切换会重建按钮，必须由统一的工具状态入口
+        /// 在重建之后再次落高光，而不能只在点击按钮时更新。
+        /// </summary>
+        private void RefreshBoardToolbarToolHighlight(string mode)
+        {
+            var boardPen = FindView("board.pen") as BoardToolbarButton;
+            var boardHighlighter = FindView("board.highlighter") as BoardToolbarButton;
+            var boardLaserPen = FindView("board.laserPen") as BoardToolbarButton;
+            var boardEraser = FindView("board.eraser") as BoardToolbarButton;
+            var boardStrokeEraser = FindView("board.strokeEraser") as BoardToolbarButton;
+            var boardSelect = FindView("board.select") as BoardToolbarButton;
+            var boardRoaming = FindView("board.roaming") as BoardToolbarButton;
+            var boardShape = FindView("board.shape") as BoardToolbarButton;
+            if (boardPen == null && boardHighlighter == null && boardLaserPen == null
+                && boardEraser == null && boardStrokeEraser == null
+                && boardSelect == null && boardRoaming == null && boardShape == null)
+                return;
+
+            var foreground = Application.Current.TryFindResource("FloatingBarForegroundBrush") as Brush
+                ?? Application.Current.TryFindResource("FloatBarForeground") as Brush
+                ?? Brushes.White;
+            var accent = Application.Current.TryFindResource("FloatingBarAccentBrush") as Brush
+                ?? InkResourceCache.GetBrush(Color.FromRgb(37, 99, 235));
+
+            ResetBoardToolbarButtonInactiveAppearance(boardPen, foreground);
+            ResetBoardToolbarButtonInactiveAppearance(boardHighlighter, foreground);
+            ResetBoardToolbarButtonInactiveAppearance(boardLaserPen, foreground);
+            ResetBoardToolbarButtonInactiveAppearance(boardEraser, foreground);
+            ResetBoardToolbarButtonInactiveAppearance(boardStrokeEraser, foreground);
+            ResetBoardToolbarButtonInactiveAppearance(boardSelect, foreground);
+            ResetBoardToolbarButtonInactiveAppearance(boardRoaming, foreground);
+            ResetBoardToolbarButtonInactiveAppearance(boardShape, foreground);
+
+            switch (mode)
+            {
+                case "pen":
+                case "color":
+                    SetBoardToolbarButtonActiveAppearance(GetBoardPenToolbarButton(penType), accent);
+                    break;
+                case "eraser":
+                    if (boardEraser != null && ToolGroupViewProperties.GetIntegratedEraser(boardEraser))
+                        ApplyIntegratedBoardEraserIcon(boardEraser, strokeEraser: false);
+                    SetBoardToolbarButtonActiveAppearance(boardEraser, accent);
+                    break;
+                case "eraserByStrokes":
+                    {
+                        bool integrated = boardEraser != null
+                                          && ToolGroupViewProperties.GetIntegratedEraser(boardEraser);
+                        var target = integrated ? boardEraser : boardStrokeEraser;
+                        if (integrated)
+                            ApplyIntegratedBoardEraserIcon(boardEraser, strokeEraser: true);
+                        SetBoardToolbarButtonActiveAppearance(target, accent);
+                        break;
+                    }
+                case "select":
+                    SetBoardToolbarButtonActiveAppearance(boardSelect, accent);
+                    break;
+                case "roaming":
+                    SetBoardToolbarButtonActiveAppearance(boardRoaming, accent);
+                    break;
+                case "shape":
+                    SetBoardToolbarButtonActiveAppearance(boardShape, accent);
+                    break;
+                case "cursor":
+                    ResetBoardToolbarButtonInactiveAppearance(BoardInkFreezeBtn, foreground);
+                    break;
+            }
+        }
+
         internal async void HideSubPanels(
             string mode = null,
             bool autoAlignCenter = false,
@@ -6446,6 +6516,7 @@ namespace Ink_Canvas
             mode = NormalizeToolModeForFreeze(mode);
 
             ApplyFloatingBarIconHighlightImmediate(mode);
+            RefreshBoardToolbarToolHighlight(mode);
 
             _pendingHighlightMode = mode;
             RefreshFloatingBarHighlightPosition();
@@ -7118,6 +7189,14 @@ namespace Ink_Canvas
             {
                 TraceToolbarMode("UpdateCurrentToolMode(" + mode + ") blocked by mode transition");
                 return;
+            }
+            if (_isVideoPresenterSpecialMode
+                && !string.Equals(mode, "roaming", StringComparison.OrdinalIgnoreCase)
+                && (_boothInkPreviewActive || _isBoothDirectTouchGestureActive
+                    || _boothTouchContacts.Count > 0 || _boothRoamInertiaActive
+                    || _gpuInkHost?.HasPreviewTransform == true))
+            {
+                FinalizeBoothPreviewBeforeToolChange();
             }
             if (!string.Equals(mode, "shape", StringComparison.OrdinalIgnoreCase))
             {

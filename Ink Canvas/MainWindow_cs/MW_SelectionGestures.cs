@@ -2118,7 +2118,7 @@ namespace Ink_Canvas
             foreach (Stroke stroke in inkCanvas.Strokes)
             {
                 Rect bounds = GetRectangleSelectionStrokeBounds(stroke);
-                if (!bounds.IsEmpty && selectionRect.Contains(bounds))
+                if (!bounds.IsEmpty && selectionRect.IntersectsWith(bounds))
                     selectedStrokes.Add(stroke);
             }
 
@@ -2136,7 +2136,7 @@ namespace Ink_Canvas
                     || IsSecAgentEditableSceneGroup(element)
                     ? GetSceneElementBounds(element)
                     : GetUIElementBounds(element);
-                if (!bounds.IsEmpty && selectionRect.Contains(bounds))
+                if (!bounds.IsEmpty && selectionRect.IntersectsWith(bounds))
                     selectedElements.Add(element);
             }
 
