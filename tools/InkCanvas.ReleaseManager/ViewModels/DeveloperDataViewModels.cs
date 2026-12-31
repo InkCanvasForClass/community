@@ -165,12 +165,113 @@ namespace InkCanvas.ReleaseManager.ViewModels
             try
             {
                 using JsonDocument document = JsonDocument.Parse(value);
-                return JsonSerializer.Serialize(document.RootElement, PrettyJsonOptions);
+                string pretty = JsonSerializer.Serialize(
+                    document.RootElement,
+                    PrettyJsonOptions);
+                return DecodeStringEscapesForDisplay(pretty);
             }
             catch (JsonException)
             {
                 return value;
             }
+        }
+
+        private static string DecodeStringEscapesForDisplay(string json)
+        {
+            var builder = new StringBuilder(json.Length);
+            bool inString = false;
+            for (int index = 0; index < json.Length; index++)
+            {
+                char character = json[index];
+                if (!inString)
+                {
+                    builder.Append(character);
+                    if (character == '"')
+                        inString = true;
+                    continue;
+                }
+                if (character == '"')
+                {
+                    builder.Append(character);
+                    inString = false;
+                    continue;
+                }
+                if (character != '\\' || index + 1 >= json.Length)
+                {
+                    builder.Append(character);
+                    continue;
+                }
+
+                char escaped = json[++index];
+                switch (escaped)
+                {
+                    case 'r':
+                        if (index + 2 < json.Length &&
+                            json[index + 1] == '\\' &&
+                            json[index + 2] == 'n')
+                        {
+                            index += 2;
+                        }
+                        AppendReadableLineBreak(builder);
+                        break;
+                    case 'n':
+                        AppendReadableLineBreak(builder);
+                        break;
+                    case 't':
+                        builder.Append('\t');
+                        break;
+                    case '"':
+                        builder.Append('"');
+                        break;
+                    case '\\':
+                        builder.Append('\\');
+                        break;
+                    case 'b':
+                        builder.Append('\b');
+                        break;
+                    case 'f':
+                        builder.Append('\f');
+                        break;
+                    case 'u':
+                        if (index + 4 < json.Length &&
+                            ushort.TryParse(
+                                json.Substring(index + 1, 4),
+                                NumberStyles.HexNumber,
+                                CultureInfo.InvariantCulture,
+                                out ushort codePoint))
+                        {
+                            builder.Append((char)codePoint);
+                            index += 4;
+                        }
+                        else
+                        {
+                            builder.Append("\\u");
+                        }
+                        break;
+                    default:
+                        builder.Append('\\');
+                        builder.Append(escaped);
+                        break;
+                }
+            }
+            return builder.ToString();
+        }
+
+        private static void AppendReadableLineBreak(StringBuilder builder)
+        {
+            int lineStart = builder.Length - 1;
+            while (lineStart >= 0 && builder[lineStart] != '\n')
+                lineStart--;
+            int indent = 0;
+            for (int index = lineStart + 1;
+                 index < builder.Length && builder[index] == ' ';
+                 index++)
+            {
+                indent++;
+            }
+            builder.Append('\n');
+            for (int index = 0; index < indent; index++)
+                builder.Append(' ');
         }
 
         private static string CollapseWhitespace(string content)

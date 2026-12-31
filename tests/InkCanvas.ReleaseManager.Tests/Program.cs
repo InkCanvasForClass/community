@@ -851,7 +851,7 @@ namespace InkCanvas.ReleaseManager.Tests
         {
             string longJson =
                 "{\"id\":\"dev-trace\",\"telemetry_level\":\"Basic\"," +
-                "\"update_channel\":\"Preview\",\"description\":\"测试 " +
+                "\"update_channel\":\"Preview\",\"description\":\"测试 第一行\\r\\n第二行\\n第三行 " +
                 new string('x', 240) +
                 "\",\"nested\":{\"ok\":true}}";
             var row = new DeveloperTelemetryDataRow
@@ -872,8 +872,13 @@ namespace InkCanvas.ReleaseManager.Tests
             Check(viewModel.FullContent.Contains("\n", StringComparison.Ordinal) &&
                   viewModel.FullContent.Contains("\"description\"", StringComparison.Ordinal) &&
                   viewModel.FullContent.Contains("测试", StringComparison.Ordinal) &&
+                  !viewModel.FullContent.Contains("\\r\\n", StringComparison.Ordinal) &&
+                  !viewModel.FullContent.Contains("\\n", StringComparison.Ordinal) &&
+                  viewModel.FullContent.Contains("第一行", StringComparison.Ordinal) &&
+                  viewModel.FullContent.Contains("第二行", StringComparison.Ordinal) &&
+                  viewModel.FullContent.Contains("第三行", StringComparison.Ordinal) &&
                   viewModel.FullContent.Contains(new string('x', 240), StringComparison.Ordinal),
-                "detail content should preserve and pretty-print the complete payload");
+                "detail content should preserve the complete payload and decode Unicode and line breaks");
 
             var shortViewModel = new TelemetryDataRowViewModel(new DeveloperTelemetryDataRow
             {
