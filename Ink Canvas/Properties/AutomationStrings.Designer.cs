@@ -44,6 +44,8 @@ namespace Ink_Canvas.Properties
 
         public static string AutoFold_App_AdmoxBooth => ResourceManager.GetString(nameof(AutoFold_App_AdmoxBooth), _resourceCulture);
 
+        public static string AutoFold_App_ElectronicNote => ResourceManager.GetString(nameof(AutoFold_App_ElectronicNote), _resourceCulture);
+
         public static string AutoFold_App_HiteBoard => ResourceManager.GetString(nameof(AutoFold_App_HiteBoard), _resourceCulture);
 
         public static string AutoFold_App_HiteCamera => ResourceManager.GetString(nameof(AutoFold_App_HiteCamera), _resourceCulture);
@@ -75,6 +77,8 @@ namespace Ink_Canvas.Properties
         public static string AutoFold_OldZyBoard => ResourceManager.GetString(nameof(AutoFold_OldZyBoard), _resourceCulture);
 
         public static string AutoKill_EasiNote5 => ResourceManager.GetString(nameof(AutoKill_EasiNote5), _resourceCulture);
+
+        public static string AutoKill_ElectronicNote => ResourceManager.GetString(nameof(AutoKill_ElectronicNote), _resourceCulture);
 
         public static string AutoKill_HiteAfterKillEnterAnnotation => ResourceManager.GetString(nameof(AutoKill_HiteAfterKillEnterAnnotation), _resourceCulture);
 

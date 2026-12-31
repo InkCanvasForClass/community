@@ -518,6 +518,9 @@
   <data name="Main_Uri_Screenshot" xml:space="preserve">
     <value>Taking screenshot via URI</value>
   </data>
+  <data name="Main_Timer_AutoClosedElectronicNote" xml:space="preserve">
+    <value>Electronic Whiteboard (Xincheng OEM) has been automatically closed</value>
+  </data>
   <data name="Main_Timer_AutoClosedInkeys" xml:space="preserve">
     <value>Inkeys has been automatically closed</value>
   </data>

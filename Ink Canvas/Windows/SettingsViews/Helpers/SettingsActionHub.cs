@@ -577,7 +577,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
             var mw = GetMainWindow();
             if (mw == null) return;
             var auto = SettingsManager.Settings.Automation;
-            bool anyKill = auto.IsAutoKillEasiNote || auto.IsAutoKillPPTService ||
+            bool anyKill = auto.IsAutoKillEasiNote || auto.IsAutoKillElectronicNote || auto.IsAutoKillPPTService ||
                 auto.IsAutoKillHiteAnnotation || auto.IsAutoKillInkCanvas ||
                 auto.IsAutoKillICA || auto.IsAutoKillIDT || auto.IsAutoKillVComYouJiao ||
                 auto.IsAutoKillSeewoLauncher2DesktopAnnotation;

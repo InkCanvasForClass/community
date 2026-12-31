@@ -276,6 +276,8 @@ namespace Ink_Canvas.Properties
         public static string Main_Board_FrozenCannotDelete => ResourceManager.GetString(nameof(Main_Board_FrozenCannotDelete), _resourceCulture);
         public static string Main_Board_CustomBgApplied => ResourceManager.GetString(nameof(Main_Board_CustomBgApplied), _resourceCulture);
 
+        public static string Main_Timer_AutoClosedElectronicNote => ResourceManager.GetString(nameof(Main_Timer_AutoClosedElectronicNote), _resourceCulture);
+
         public static string Main_Timer_AutoClosedInkeys => ResourceManager.GetString(nameof(Main_Timer_AutoClosedInkeys), _resourceCulture);
 
         public static string Main_Timer_AutoClosedYouJiao => ResourceManager.GetString(nameof(Main_Timer_AutoClosedYouJiao), _resourceCulture);

@@ -288,6 +288,7 @@
     <Resource Include="Resources\Icons-png\AdmoxBooth.png" />
     <Resource Include="Resources\Icons-png\AdmoxWhiteboard.png" />
     <Resource Include="Resources\Icons-png\Donview.png" />
+    <Resource Include="Resources\Icons-png\ElectronicNote.png" />
     <Resource Include="Resources\Icons-png\EasiNote3.png" />
     <Resource Include="Resources\Icons-png\HiteLightBoard.png" />
     <Resource Include="Resources\Icons-png\ica.png" />

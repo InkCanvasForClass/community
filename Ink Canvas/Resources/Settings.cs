@@ -1932,6 +1932,7 @@ namespace Ink_Canvas
         [JsonIgnore]
         public bool IsEnableAutoFold =>
             IsAutoFoldInEasiNote
+            || IsAutoFoldInElectronicNote
             || IsAutoFoldInEasiCamera
             || IsAutoFoldInEasiNote3C
             || IsAutoFoldInEasiNote5C
@@ -1966,6 +1967,12 @@ namespace Ink_Canvas
 
         [JsonProperty("isAutoFoldInEasiNoteIgnoreDesktopAnno")]
         public bool IsAutoFoldInEasiNoteIgnoreDesktopAnno { get; set; }
+
+        /// <summary>
+        /// 电子白板（鑫城 OEM，进程名 ElectronicNote）。希沃白板 5 的换皮版本，收纳逻辑与希沃白板 5 一致。
+        /// </summary>
+        [JsonProperty("isAutoFoldInElectronicNote")]
+        public bool IsAutoFoldInElectronicNote { get; set; }
 
         [JsonProperty("isAutoFoldInEasiCamera")]
         public bool IsAutoFoldInEasiCamera { get; set; }
@@ -2035,6 +2042,12 @@ namespace Ink_Canvas
 
         [JsonProperty("isAutoKillEasiNote")]
         public bool IsAutoKillEasiNote { get; set; }
+
+        /// <summary>
+        /// 自动查杀电子白板（鑫城 OEM，进程名 ElectronicNote）。
+        /// </summary>
+        [JsonProperty("isAutoKillElectronicNote")]
+        public bool IsAutoKillElectronicNote { get; set; }
 
         [JsonProperty("isAutoKillHiteAnnotation")]
         public bool IsAutoKillHiteAnnotation { get; set; }
@@ -2169,6 +2182,7 @@ namespace Ink_Canvas
             { "SeewoWhiteboard3Floating", false },
             { "SeewoWhiteboard5Floating", false },
             { "SeewoWhiteboard5CFloating", false },
+            { "ElectronicNoteFloating", false },
             { "SeewoPincoSideBarFloating", false },
             { "SeewoPincoDrawingFloating", false },
             { "SeewoPincoBoardService", false },

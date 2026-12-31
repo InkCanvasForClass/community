@@ -1284,6 +1284,7 @@ namespace Ink_Canvas
             Settings.Automation.IsAutoFoldInEasiNote3C = false;
             Settings.Automation.IsAutoFoldInEasiNote3 = false;
             Settings.Automation.IsAutoFoldInEasiNote5C = true;
+            Settings.Automation.IsAutoFoldInElectronicNote = false;
             Settings.Automation.IsAutoFoldInSeewoPincoTeacher = false;
             Settings.Automation.IsAutoFoldInHiteTouchPro = false;
             Settings.Automation.IsAutoFoldInHiteCamera = false;
@@ -1298,6 +1299,7 @@ namespace Ink_Canvas
             Settings.Automation.IsAutoFoldInPPTSlideShow = false;
             Settings.Automation.IsAutoKillPPTService = false;
             Settings.Automation.IsAutoKillEasiNote = false;
+            Settings.Automation.IsAutoKillElectronicNote = false;
             Settings.Automation.IsAutoKillVComYouJiao = false;
             Settings.Automation.IsAutoKillInkCanvas = false;
             Settings.Automation.IsAutoKillICA = false;
