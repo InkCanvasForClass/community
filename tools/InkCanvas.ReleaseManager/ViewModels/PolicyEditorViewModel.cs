@@ -17,12 +17,18 @@ namespace InkCanvas.ReleaseManager.ViewModels
         protected bool SetField<T>(
             ref T field,
             T value,
-            string propertyName)
+            string propertyName,
+            params string[] dependentPropertyNames)
         {
             if (EqualityComparer<T>.Default.Equals(field, value))
                 return false;
             field = value;
             OnPropertyChanged(propertyName);
+            if (dependentPropertyNames != null)
+            {
+                foreach (string dependentPropertyName in dependentPropertyNames)
+                    OnPropertyChanged(dependentPropertyName);
+            }
             Changed?.Invoke(this, EventArgs.Empty);
             return true;
         }
@@ -68,25 +74,44 @@ namespace InkCanvas.ReleaseManager.ViewModels
         public string MinInclusive
         {
             get => _minInclusive;
-            set => SetField(ref _minInclusive, value ?? string.Empty, nameof(MinInclusive));
+            set => SetField(
+                ref _minInclusive,
+                value ?? string.Empty,
+                nameof(MinInclusive),
+                nameof(RangeDescription),
+                nameof(HumanSummary));
         }
 
         public string MaxExclusive
         {
             get => _maxExclusive;
-            set => SetField(ref _maxExclusive, value ?? string.Empty, nameof(MaxExclusive));
+            set => SetField(
+                ref _maxExclusive,
+                value ?? string.Empty,
+                nameof(MaxExclusive),
+                nameof(RangeDescription),
+                nameof(HumanSummary));
         }
 
         public string Target
         {
             get => _target;
-            set => SetField(ref _target, value ?? string.Empty, nameof(Target));
+            set => SetField(
+                ref _target,
+                value ?? string.Empty,
+                nameof(Target),
+                nameof(HumanSummary));
         }
 
         public string Severity
         {
             get => _severity;
-            set => SetField(ref _severity, value ?? string.Empty, nameof(Severity));
+            set => SetField(
+                ref _severity,
+                value ?? string.Empty,
+                nameof(Severity),
+                nameof(SeverityLabel),
+                nameof(HumanSummary));
         }
 
         public string Reason
@@ -98,18 +123,87 @@ namespace InkCanvas.ReleaseManager.ViewModels
         public string TargetRuntime
         {
             get => _targetRuntime;
-            set => SetField(ref _targetRuntime, value ?? string.Empty, nameof(TargetRuntime));
+            set => SetField(
+                ref _targetRuntime,
+                value ?? string.Empty,
+                nameof(TargetRuntime),
+                nameof(HumanSummary));
         }
 
         public string DeadlineText
         {
             get => _deadlineText;
-            set => SetField(ref _deadlineText, value ?? string.Empty, nameof(DeadlineText));
+            set => SetField(
+                ref _deadlineText,
+                value ?? string.Empty,
+                nameof(DeadlineText),
+                nameof(HumanSummary));
         }
 
         public string RangeText =>
             "[" + (string.IsNullOrWhiteSpace(MinInclusive) ? "-∞" : MinInclusive) +
             ", " + (string.IsNullOrWhiteSpace(MaxExclusive) ? "+∞" : MaxExclusive) + ")";
+
+        public string RangeDescription
+        {
+            get
+            {
+                string minimum = (MinInclusive ?? string.Empty).Trim();
+                string maximum = (MaxExclusive ?? string.Empty).Trim();
+                if (!string.IsNullOrWhiteSpace(minimum) && !string.IsNullOrWhiteSpace(maximum))
+                    return Loc.Format("Policy_Range_Both", minimum, maximum);
+                if (!string.IsNullOrWhiteSpace(minimum))
+                    return Loc.Format("Policy_Range_MinOnly", minimum);
+                if (!string.IsNullOrWhiteSpace(maximum))
+                    return Loc.Format("Policy_Range_MaxOnly", maximum);
+                return Loc.Get("Policy_Range_Any");
+            }
+        }
+
+        public string SeverityLabel
+        {
+            get
+            {
+                string severity = (Severity ?? string.Empty).Trim();
+                if (string.Equals(severity, "optional", StringComparison.OrdinalIgnoreCase))
+                    return Loc.Get("Severity_Optional");
+                if (string.Equals(severity, "recommended", StringComparison.OrdinalIgnoreCase))
+                    return Loc.Get("Severity_Recommended");
+                if (string.Equals(severity, "required", StringComparison.OrdinalIgnoreCase))
+                    return Loc.Get("Severity_Required");
+                if (string.Equals(severity, "critical", StringComparison.OrdinalIgnoreCase))
+                    return Loc.Get("Severity_Critical");
+                return string.IsNullOrWhiteSpace(severity)
+                    ? Loc.Get("Policy_SeverityUnset")
+                    : severity;
+            }
+        }
+
+        public string HumanSummary
+        {
+            get
+            {
+                string target = string.IsNullOrWhiteSpace(Target)
+                    ? Loc.Get("Policy_StepTargetMissing")
+                    : Target.Trim();
+                string summary = Loc.Format(
+                    "Policy_StepSummary",
+                    RangeDescription,
+                    target,
+                    SeverityLabel);
+                if (!string.IsNullOrWhiteSpace(TargetRuntime))
+                {
+                    summary += " · " +
+                               Loc.Format("Policy_StepRuntimeSuffix", TargetRuntime.Trim());
+                }
+                if (!string.IsNullOrWhiteSpace(DeadlineText))
+                {
+                    summary += " · " +
+                               Loc.Format("Policy_StepDeadlineSuffix", DeadlineText.Trim());
+                }
+                return summary;
+            }
+        }
     }
 
     internal sealed class PolicyPackageEditor : PolicyChildEditor

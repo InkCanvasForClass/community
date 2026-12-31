@@ -176,14 +176,26 @@
   <data name="Policy_SimulatorDeviceId" xml:space="preserve"><value>Simulated device ID (optional)</value></data>
   <data name="Policy_SimulatorNow" xml:space="preserve"><value>Evaluation time (UTC)</value></data>
   <data name="Policy_SimulatorTitle" xml:space="preserve"><value>Client decision simulator</value></data>
-  <data name="Policy_StepDeadline" xml:space="preserve"><value>deadline (optional)</value></data>
-  <data name="Policy_StepId" xml:space="preserve"><value>Step ID</value></data>
-  <data name="Policy_StepMax" xml:space="preserve"><value>maxExclusive</value></data>
-  <data name="Policy_StepMin" xml:space="preserve"><value>minInclusive</value></data>
-  <data name="Policy_StepReason" xml:space="preserve"><value>Reason</value></data>
-  <data name="Policy_StepRuntime" xml:space="preserve"><value>Target runtime</value></data>
+  <data name="Policy_Range_Any" xml:space="preserve"><value>Applies to: any version</value></data>
+  <data name="Policy_Range_Both" xml:space="preserve"><value>Applies to: ≥ {0} and &lt; {1}</value></data>
+  <data name="Policy_Range_MaxOnly" xml:space="preserve"><value>Applies to: &lt; {0}</value></data>
+  <data name="Policy_Range_MinOnly" xml:space="preserve"><value>Applies to: ≥ {0}</value></data>
+  <data name="Policy_SeverityUnset" xml:space="preserve"><value>Severity not set</value></data>
+  <data name="Policy_StepDeadline" xml:space="preserve"><value>Becomes blocking at (optional)</value></data>
+  <data name="Policy_StepDeadlineSuffix" xml:space="preserve"><value>becomes blocking at {0}</value></data>
+  <data name="Policy_StepDeadlineTooltip" xml:space="preserve"><value>After this time, the step escalates to blocking usage.</value></data>
+  <data name="Policy_StepId" xml:space="preserve"><value>Step name</value></data>
+  <data name="Policy_StepMax" xml:space="preserve"><value>Version upper bound (exclusive)</value></data>
+  <data name="Policy_StepMaxTooltip" xml:space="preserve"><value>Leave empty for no upper version bound.</value></data>
+  <data name="Policy_StepMin" xml:space="preserve"><value>Version lower bound (inclusive)</value></data>
+  <data name="Policy_StepMinTooltip" xml:space="preserve"><value>Leave empty for no lower version bound.</value></data>
+  <data name="Policy_StepReason" xml:space="preserve"><value>Update message</value></data>
+  <data name="Policy_StepRuntime" xml:space="preserve"><value>Applies to runtime</value></data>
+  <data name="Policy_StepRuntimeSuffix" xml:space="preserve"><value>{0} only</value></data>
   <data name="Policy_StepSeverity" xml:space="preserve"><value>Severity</value></data>
-  <data name="Policy_StepTarget" xml:space="preserve"><value>Target version</value></data>
+  <data name="Policy_StepSummary" xml:space="preserve"><value>{0}; when matched, update to {1} ({2})</value></data>
+  <data name="Policy_StepTarget" xml:space="preserve"><value>Update to version</value></data>
+  <data name="Policy_StepTargetMissing" xml:space="preserve"><value>target version not set</value></data>
   <data name="Policy_Summary" xml:space="preserve"><value>{0} files loaded · {1} active channels</value></data>
   <data name="Policy_SyncedShort" xml:space="preserve"><value>Synced</value></data>
   <data name="Policy_TabOverrides" xml:space="preserve"><value>Revoked &amp; overrides</value></data>
@@ -260,10 +272,10 @@
   <data name="Settings_SourceRepository" xml:space="preserve"><value>Source repository</value></data>
   <data name="Settings_Title" xml:space="preserve"><value>Repository settings</value></data>
   <data name="Settings_WorkflowFile" xml:space="preserve"><value>Release workflow</value></data>
-  <data name="Severity_Critical" xml:space="preserve"><value>critical · blocks usage</value></data>
-  <data name="Severity_Optional" xml:space="preserve"><value>optional</value></data>
-  <data name="Severity_Recommended" xml:space="preserve"><value>recommended</value></data>
-  <data name="Severity_Required" xml:space="preserve"><value>required</value></data>
+  <data name="Severity_Critical" xml:space="preserve"><value>Blocks usage</value></data>
+  <data name="Severity_Optional" xml:space="preserve"><value>Optional update</value></data>
+  <data name="Severity_Recommended" xml:space="preserve"><value>Recommended update</value></data>
+  <data name="Severity_Required" xml:space="preserve"><value>Required update</value></data>
   <data name="Workflow_SummaryIdle" xml:space="preserve"><value>Showing the latest {0} workflow runs</value></data>
   <data name="Workflow_SummaryRunning" xml:space="preserve"><value>{0} running · {1} runs loaded</value></data>
   <data name="WorkflowRun_DurationMinutes" xml:space="preserve"><value>{0}m {1}s</value></data>

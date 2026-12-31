@@ -820,7 +820,18 @@
                                                                         CornerRadius="6"
                                                                         Padding="12"
                                                                         Margin="0,0,0,10">
-                                                                    <Grid>
+                                                                    <StackPanel>
+                                                                        <Border Background="{StaticResource AccentSoftBrush}"
+                                                                                CornerRadius="5"
+                                                                                Padding="9,6"
+                                                                                Margin="0,0,0,10">
+                                                                            <TextBlock Text="{Binding HumanSummary}"
+                                                                                       TextWrapping="Wrap"
+                                                                                       Foreground="{StaticResource AccentBrush}"
+                                                                                       FontSize="12"
+                                                                                       FontWeight="SemiBold" />
+                                                                        </Border>
+                                                                        <Grid>
                                                                         <Grid.RowDefinitions>
                                                                             <RowDefinition Height="Auto" />
                                                                             <RowDefinition Height="10" />
@@ -901,12 +912,14 @@
                                                                                 <TextBlock Text="{loc:Loc Policy_StepMin}"
                                                                                            Style="{StaticResource FieldLabelText}" />
                                                                                 <TextBox Text="{Binding MinInclusive, UpdateSourceTrigger=PropertyChanged}"
+                                                                                         ToolTip="{loc:Loc Policy_StepMinTooltip}"
                                                                                          FontFamily="Cascadia Mono, Consolas, monospace" />
                                                                             </StackPanel>
                                                                             <StackPanel Grid.Column="2">
                                                                                 <TextBlock Text="{loc:Loc Policy_StepMax}"
                                                                                            Style="{StaticResource FieldLabelText}" />
                                                                                 <TextBox Text="{Binding MaxExclusive, UpdateSourceTrigger=PropertyChanged}"
+                                                                                         ToolTip="{loc:Loc Policy_StepMaxTooltip}"
                                                                                          FontFamily="Cascadia Mono, Consolas, monospace" />
                                                                             </StackPanel>
                                                                             <StackPanel Grid.Column="4">
@@ -923,6 +936,7 @@
                                                                                 <TextBlock Text="{loc:Loc Policy_StepDeadline}"
                                                                                            Style="{StaticResource FieldLabelText}" />
                                                                                 <TextBox Text="{Binding DeadlineText, UpdateSourceTrigger=PropertyChanged}"
+                                                                                         ToolTip="{loc:Loc Policy_StepDeadlineTooltip}"
                                                                                          FontFamily="Cascadia Mono, Consolas, monospace" />
                                                                             </StackPanel>
                                                                         </Grid>
@@ -932,7 +946,8 @@
                                                                                        Style="{StaticResource FieldLabelText}" />
                                                                             <TextBox Text="{Binding Reason, UpdateSourceTrigger=PropertyChanged}" />
                                                                         </StackPanel>
-                                                                    </Grid>
+                                                                        </Grid>
+                                                                    </StackPanel>
                                                                 </Border>
                                                             </DataTemplate>
                                                         </ItemsControl.ItemTemplate>
@@ -1315,21 +1330,18 @@
                                                                     <TextBlock Text="{Binding Id}"
                                                                                FontWeight="SemiBold"
                                                                                TextTrimming="CharacterEllipsis" />
-                                                                    <TextBlock Margin="0,3,0,0"
-                                                                               FontFamily="Cascadia Mono, Consolas, monospace"
+                                                                    <TextBlock Text="{Binding HumanSummary}"
+                                                                               Margin="0,4,0,0"
+                                                                               TextWrapping="Wrap"
                                                                                FontSize="11.5"
-                                                                               Foreground="{StaticResource TextSecondaryBrush}">
-                                                                        <Run Text="{Binding RangeText, Mode=OneWay}" />
-                                                                        <Run Text=" → " />
-                                                                        <Run Text="{Binding Target, Mode=OneWay}" />
-                                                                    </TextBlock>
+                                                                               Foreground="{StaticResource TextSecondaryBrush}" />
                                                                 </StackPanel>
                                                                 <Border Grid.Column="1"
                                                                         VerticalAlignment="Center"
                                                                         CornerRadius="4"
                                                                         Padding="7,2"
                                                                         Background="{Binding Severity, Converter={StaticResource ToneBrush}, ConverterParameter=Background}">
-                                                                    <TextBlock Text="{Binding Severity}"
+                                                                    <TextBlock Text="{Binding SeverityLabel}"
                                                                                FontSize="11"
                                                                                FontWeight="SemiBold"
                                                                                Foreground="{Binding Severity, Converter={StaticResource ToneBrush}, ConverterParameter=Foreground}" />

@@ -176,14 +176,26 @@
   <data name="Policy_SimulatorDeviceId" xml:space="preserve"><value>模拟设备 ID（可选）</value></data>
   <data name="Policy_SimulatorNow" xml:space="preserve"><value>评估时间（UTC）</value></data>
   <data name="Policy_SimulatorTitle" xml:space="preserve"><value>客户端决策模拟器</value></data>
-  <data name="Policy_StepDeadline" xml:space="preserve"><value>deadline（可选）</value></data>
-  <data name="Policy_StepId" xml:space="preserve"><value>步骤 ID</value></data>
-  <data name="Policy_StepMax" xml:space="preserve"><value>maxExclusive</value></data>
-  <data name="Policy_StepMin" xml:space="preserve"><value>minInclusive</value></data>
-  <data name="Policy_StepReason" xml:space="preserve"><value>原因说明</value></data>
-  <data name="Policy_StepRuntime" xml:space="preserve"><value>目标运行时</value></data>
+  <data name="Policy_Range_Any" xml:space="preserve"><value>适用版本：未限定</value></data>
+  <data name="Policy_Range_Both" xml:space="preserve"><value>适用版本：≥ {0} 且 &lt; {1}</value></data>
+  <data name="Policy_Range_MaxOnly" xml:space="preserve"><value>适用版本：&lt; {0}</value></data>
+  <data name="Policy_Range_MinOnly" xml:space="preserve"><value>适用版本：≥ {0}</value></data>
+  <data name="Policy_SeverityUnset" xml:space="preserve"><value>未设置强度</value></data>
+  <data name="Policy_StepDeadline" xml:space="preserve"><value>强制生效时间（可选）</value></data>
+  <data name="Policy_StepDeadlineSuffix" xml:space="preserve"><value>截止 {0} 后转为阻止使用</value></data>
+  <data name="Policy_StepDeadlineTooltip" xml:space="preserve"><value>到达该时间后，此步骤会升级为阻止使用。</value></data>
+  <data name="Policy_StepId" xml:space="preserve"><value>步骤名称</value></data>
+  <data name="Policy_StepMax" xml:space="preserve"><value>版本上限（不包含）</value></data>
+  <data name="Policy_StepMaxTooltip" xml:space="preserve"><value>留空表示不设版本上限。</value></data>
+  <data name="Policy_StepMin" xml:space="preserve"><value>版本下限（包含）</value></data>
+  <data name="Policy_StepMinTooltip" xml:space="preserve"><value>留空表示不设版本下限。</value></data>
+  <data name="Policy_StepReason" xml:space="preserve"><value>更新提示文案</value></data>
+  <data name="Policy_StepRuntime" xml:space="preserve"><value>适用运行时</value></data>
+  <data name="Policy_StepRuntimeSuffix" xml:space="preserve"><value>仅限 {0}</value></data>
   <data name="Policy_StepSeverity" xml:space="preserve"><value>严重等级</value></data>
-  <data name="Policy_StepTarget" xml:space="preserve"><value>目标版本</value></data>
+  <data name="Policy_StepSummary" xml:space="preserve"><value>{0}，命中后更新到 {1}（{2}）</value></data>
+  <data name="Policy_StepTarget" xml:space="preserve"><value>更新到版本</value></data>
+  <data name="Policy_StepTargetMissing" xml:space="preserve"><value>未指定目标版本</value></data>
   <data name="Policy_Summary" xml:space="preserve"><value>已加载 {0} 份 · {1} 个活跃通道</value></data>
   <data name="Policy_SyncedShort" xml:space="preserve"><value>已同步</value></data>
   <data name="Policy_TabOverrides" xml:space="preserve"><value>撤销与设备覆盖</value></data>
@@ -260,10 +272,10 @@
   <data name="Settings_SourceRepository" xml:space="preserve"><value>源码仓库</value></data>
   <data name="Settings_Title" xml:space="preserve"><value>仓库设置</value></data>
   <data name="Settings_WorkflowFile" xml:space="preserve"><value>发版工作流</value></data>
-  <data name="Severity_Critical" xml:space="preserve"><value>critical · 阻止使用</value></data>
-  <data name="Severity_Optional" xml:space="preserve"><value>optional · 可选</value></data>
-  <data name="Severity_Recommended" xml:space="preserve"><value>recommended · 推荐</value></data>
-  <data name="Severity_Required" xml:space="preserve"><value>required · 强制</value></data>
+  <data name="Severity_Critical" xml:space="preserve"><value>阻止使用</value></data>
+  <data name="Severity_Optional" xml:space="preserve"><value>可选更新</value></data>
+  <data name="Severity_Recommended" xml:space="preserve"><value>推荐更新</value></data>
+  <data name="Severity_Required" xml:space="preserve"><value>强制更新</value></data>
   <data name="Workflow_SummaryIdle" xml:space="preserve"><value>最近 {0} 条工作流运行记录</value></data>
   <data name="Workflow_SummaryRunning" xml:space="preserve"><value>{0} 条运行中 · 共 {1} 条记录</value></data>
   <data name="WorkflowRun_DurationMinutes" xml:space="preserve"><value>{0} 分 {1} 秒</value></data>
