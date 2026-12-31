@@ -38,6 +38,7 @@ namespace InkCanvas.Calibration.Tests
             ProcessProtectionExcludesVersionedUpdateDirectory();
             PreparedInstallAndStateFilesRoundTrip();
             VersionFormatterFormatsModernAndLegacyMetadata();
+            TelemetryVersionPreservesPrereleaseChannel();
             AboutPageDisplaysAssemblyVersionWithCommit();
             UpdatePayloadValidationRejectsIncompletePackages();
             RetainedOldVersionsSettingIsClamped();
@@ -997,6 +998,38 @@ namespace InkCanvas.Calibration.Tests
                 "abcdef0",
                 AppVersionFormatter.GetCommit("1.8.1.6.abcdef0"),
                 "legacy commit extraction");
+        }
+
+        private static void TelemetryVersionPreservesPrereleaseChannel()
+        {
+            AssertEqual(
+                "1.8.1.13-preview1",
+                TelemetryUploader.ResolveTelemetryVersion(
+                    "1.8.1.13-preview1",
+                    "1.8.1.13+abcdef0",
+                    new Version(1, 8, 1, 13)),
+                "telemetry must keep the full release tag from the active versioned layout");
+            AssertEqual(
+                "1.8.1.13-preview1",
+                TelemetryUploader.ResolveTelemetryVersion(
+                    "UNKNOWN",
+                    "1.8.1.13-preview1+abcdef0",
+                    new Version(1, 8, 1, 13)),
+                "telemetry fallback must keep the prerelease suffix from informational version");
+            AssertEqual(
+                "1.8.1.12",
+                TelemetryUploader.ResolveTelemetryVersion(
+                    null,
+                    "1.8.1.12+abcdef0",
+                    new Version(1, 8, 1, 12)),
+                "stable telemetry fallback must use the release tag");
+            AssertEqual(
+                "1.8.1.9",
+                TelemetryUploader.ResolveTelemetryVersion(
+                    "v1.8.1.9",
+                    null,
+                    new Version(1, 8, 1, 9)),
+                "telemetry version must normalize a leading v prefix");
         }
 
         private static void AboutPageDisplaysAssemblyVersionWithCommit()

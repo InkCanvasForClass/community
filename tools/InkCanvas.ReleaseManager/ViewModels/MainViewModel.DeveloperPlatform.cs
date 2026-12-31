@@ -417,8 +417,11 @@ namespace InkCanvas.ReleaseManager.ViewModels
             VersionDistribution.Clear();
             EnvironmentDistribution.Clear();
             OsDistribution.Clear();
-            foreach (TelemetryDistributionItem item in stats?.VersionDistribution ??
-                     new List<TelemetryDistributionItem>())
+            var versionComparer = Comparer<string>.Create(
+                ReleaseVersionHelper.CompareReleaseTags);
+            foreach (TelemetryDistributionItem item in
+                     (stats?.VersionDistribution ?? new List<TelemetryDistributionItem>())
+                     .OrderByDescending(entry => entry.Label, versionComparer))
             {
                 VersionDistribution.Add(item);
             }

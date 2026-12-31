@@ -373,7 +373,8 @@ namespace InkCanvas.ReleaseManager.Services
                             "name",
                             "version",
                             "environment",
-                            "os") ?? "—";
+                            "os",
+                            "os_name") ?? "—";
                         double value = ReadDouble(
                             item,
                             "count",

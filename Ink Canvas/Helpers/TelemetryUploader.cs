@@ -37,6 +37,21 @@ namespace Ink_Canvas.Helpers
             lock (NetworkLogSyncRoot) NetworkLogTimestamps.Remove(dataType);
         }
 
+        internal static string ResolveTelemetryVersion(
+            string currentReleaseVersion,
+            string informationalVersion,
+            Version fallbackVersion)
+        {
+            string normalized = (currentReleaseVersion ?? string.Empty).Trim().TrimStart('v', 'V');
+            if (!string.IsNullOrWhiteSpace(normalized) &&
+                !string.Equals(normalized, "UNKNOWN", StringComparison.OrdinalIgnoreCase))
+            {
+                return normalized;
+            }
+
+            return AppVersionFormatter.GetReleaseTag(informationalVersion, fallbackVersion);
+        }
+
         public static async Task UploadTelemetryIfNeededAsync()
         {
             try
@@ -88,7 +103,13 @@ namespace Ink_Canvas.Helpers
                         true);
                 }
 
-                string appVersion = Assembly.GetExecutingAssembly().GetName().Version.ToString();
+                Assembly executingAssembly = Assembly.GetExecutingAssembly();
+                string appVersion = ResolveTelemetryVersion(
+                    AutoUpdateHelper.GetCurrentReleaseVersion(),
+                    executingAssembly
+                        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
+                        .InformationalVersion,
+                    executingAssembly.GetName().Version);
                 string systemVersion = NormalizeWindowsVersion(DeviceIdentifier.GetSystemVersion());
                 var usageStats = DeviceIdentifier.GetTelemetryStats();
                 double processUptimeSeconds;
