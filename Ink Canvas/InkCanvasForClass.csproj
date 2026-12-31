@@ -276,6 +276,7 @@
   <ItemGroup>
     <Resource Include="Resources\Cursors\Cursor.cur" />
     <Resource Include="Resources\Cursors\Pen.cur" />
+    <Resource Include="Resources\DeveloperAvatars\223trimethylpentane.png" />
     <Resource Include="Resources\DeveloperAvatars\aaaaaaccd.jpg" />
     <Resource Include="Resources\DeveloperAvatars\Alan-CRL.png" />
     <Resource Include="Resources\DeveloperAvatars\NetheriteBowl.png" />

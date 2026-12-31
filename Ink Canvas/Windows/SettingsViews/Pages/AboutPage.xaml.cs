@@ -77,6 +77,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 new AvatarItem { AvatarPath = "/Resources/DeveloperAvatars/aaaaaaccd.jpg", AvatarImage = LoadDecodedAvatar("/Resources/DeveloperAvatars/aaaaaaccd.jpg"), Name = "Aesthed" },
                 new AvatarItem { AvatarPath = "/Resources/DeveloperAvatars/wwei.png", AvatarImage = LoadDecodedAvatar("/Resources/DeveloperAvatars/wwei.png"), Name = "Wei" },
                 new AvatarItem { AvatarPath = "/Resources/DeveloperAvatars/Alan-CRL.png", AvatarImage = LoadDecodedAvatar("/Resources/DeveloperAvatars/Alan-CRL.png"), Name = "Alan-CRL" },
+                new AvatarItem { AvatarPath = "/Resources/DeveloperAvatars/223trimethylpentane.png", AvatarImage = LoadDecodedAvatar("/Resources/DeveloperAvatars/223trimethylpentane.png"), Name = "2-2-3-trimethylpentane" },
                 new AvatarItem { AvatarPath = "/Resources/DeveloperAvatars/PrefacedCorg.jpg", AvatarImage = LoadDecodedAvatar("/Resources/DeveloperAvatars/PrefacedCorg.jpg"), Name = "PrefacedCorg" },
                 new AvatarItem { AvatarPath = "/Resources/DeveloperAvatars/PANDA-JSR.jpg", AvatarImage = LoadDecodedAvatar("/Resources/DeveloperAvatars/PANDA-JSR.jpg"), Name = "PANDA-JSR" },
                 new AvatarItem { AvatarPath = "/Resources/DeveloperAvatars/Super-Yyt.png", AvatarImage = LoadDecodedAvatar("/Resources/DeveloperAvatars/Super-Yyt.png"), Name = "zhaishis(Super-Yyt)" },
