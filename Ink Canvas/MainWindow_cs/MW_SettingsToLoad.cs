@@ -647,7 +647,8 @@ namespace Ink_Canvas
             {
                 StartOrStoptimerCheckAutoFold();
 
-                if (Settings.Automation.IsAutoKillEasiNote || Settings.Automation.IsAutoKillPPTService ||
+                if (Settings.Automation.IsAutoKillEasiNote || Settings.Automation.IsAutoKillElectronicNote ||
+                    Settings.Automation.IsAutoKillPPTService ||
                     Settings.Automation.IsAutoKillHiteAnnotation || Settings.Automation.IsAutoKillInkCanvas
                     || Settings.Automation.IsAutoKillICA || Settings.Automation.IsAutoKillIDT ||
                     Settings.Automation.IsAutoKillVComYouJiao

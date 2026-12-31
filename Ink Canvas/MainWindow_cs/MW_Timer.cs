@@ -235,6 +235,7 @@ namespace Ink_Canvas
             timerNtpSync.Start();
             bool anyAutoKillEnabled = Settings?.Automation != null && (
                 Settings.Automation.IsAutoKillEasiNote ||
+                Settings.Automation.IsAutoKillElectronicNote ||
                 Settings.Automation.IsAutoKillPPTService ||
                 Settings.Automation.IsAutoKillHiteAnnotation ||
                 Settings.Automation.IsAutoKillInkCanvas ||
@@ -624,6 +625,11 @@ namespace Ink_Canvas
                     if (HasRunningProcess("SeewoStart")) arg += " /IM SeewoStart.exe";
                 }
 
+                if (Settings.Automation.IsAutoKillElectronicNote)
+                {
+                    if (HasRunningProcess("ElectronicNote")) arg += " /IM ElectronicNote.exe";
+                }
+
                 if (Settings.Automation.IsAutoKillHiteAnnotation)
                 {
                     if (HasRunningProcess("HiteAnnotation")) arg += " /IM HiteAnnotation.exe";
@@ -670,6 +676,14 @@ namespace Ink_Canvas
                         Dispatcher.BeginInvoke(new Action(() =>
                         {
                             ShowNotification("「希沃白板 5」已自动关闭");
+                        }));
+                    }
+
+                    if (arg.Contains("ElectronicNote"))
+                    {
+                        Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            ShowNotification(Properties.MainWindowStrings.Main_Timer_AutoClosedElectronicNote);
                         }));
                     }
 
@@ -841,6 +855,15 @@ namespace Ink_Canvas
                             catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
                         }
                     }
+                    else if (Settings.Automation.IsAutoFoldInElectronicNote && windowProcessName == "ElectronicNote" &&
+                             window.Handle == foregroundHandle)
+                    {
+                        return true;
+                    }
+                    else if (Settings.Automation.IsAutoFoldInAnyuCamera && windowProcessName == "AnyuCamera")
+                    {
+                        return true;
+                    }
                     else if (Settings.Automation.IsAutoFoldInEasiCamera && windowProcessName == "EasiCamera")
                     {
                         return true;
@@ -971,6 +994,10 @@ namespace Ink_Canvas
                             }
                         }
                     }
+                    else if (Settings.Automation.IsAutoFoldInElectronicNote && windowProcessName == "ElectronicNote")
+                        return true;
+                    else if (Settings.Automation.IsAutoFoldInAnyuCamera && windowProcessName == "AnyuCamera")
+                        return true;
                     else if (Settings.Automation.IsAutoFoldInEasiCamera && windowProcessName == "EasiCamera")
                         return true;
                     else if (Settings.Automation.IsAutoFoldInEasiNote5C && windowProcessName == "EasiNote5C")
@@ -1070,6 +1097,10 @@ namespace Ink_Canvas
                         }
                     }
                 }
+                else if (Settings.Automation.IsAutoFoldInElectronicNote && windowProcessName == "ElectronicNote")
+                    return true;
+                else if (Settings.Automation.IsAutoFoldInAnyuCamera && windowProcessName == "AnyuCamera")
+                    return true;
                 else if (Settings.Automation.IsAutoFoldInEasiCamera && windowProcessName == "EasiCamera")
                     return true;
                 else if (Settings.Automation.IsAutoFoldInEasiNote5C && windowProcessName == "EasiNote5C")
@@ -1159,6 +1190,16 @@ namespace Ink_Canvas
                         }
                         catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
                     }
+                }
+                else if (Settings.Automation.IsAutoFoldInElectronicNote && windowProcessName == "ElectronicNote" &&
+                         foregroundWindow.IsFullScreen)
+                {
+                    return true;
+                }
+                else if (Settings.Automation.IsAutoFoldInAnyuCamera && windowProcessName == "AnyuCamera" &&
+                         foregroundWindow.IsFullScreen)
+                {
+                    return true;
                 }
                 else if (Settings.Automation.IsAutoFoldInEasiCamera && windowProcessName == "EasiCamera" &&
                          foregroundWindow.IsFullScreen)

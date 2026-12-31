@@ -48,6 +48,12 @@
   <data name="AutoFold_App_AdmoxBooth" xml:space="preserve">
     <value>安道展台</value>
   </data>
+  <data name="AutoFold_App_AnyuCamera" xml:space="preserve">
+    <value>Anyu视频展台</value>
+  </data>
+  <data name="AutoFold_App_ElectronicNote" xml:space="preserve">
+    <value>电子白板（鑫城OEM）</value>
+  </data>
   <data name="AutoFold_App_HiteBoard" xml:space="preserve">
     <value>鸿合白板</value>
   </data>
@@ -95,6 +101,9 @@
   </data>
   <data name="AutoKill_EasiNote5" xml:space="preserve">
     <value>自动查杀 希沃白板 5</value>
+  </data>
+  <data name="AutoKill_ElectronicNote" xml:space="preserve">
+    <value>自动查杀 电子白板（鑫城OEM）</value>
   </data>
   <data name="AutoKill_HiteAfterKillEnterAnnotation" xml:space="preserve">
     <value>鸿合屏幕书写查杀后自动进入批注</value>

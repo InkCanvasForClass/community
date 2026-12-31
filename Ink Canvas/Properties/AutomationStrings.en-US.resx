@@ -48,6 +48,12 @@
   <data name="AutoFold_App_AdmoxBooth" xml:space="preserve">
     <value>Admox visual presenter</value>
   </data>
+  <data name="AutoFold_App_AnyuCamera" xml:space="preserve">
+    <value>Anyu visual presenter</value>
+  </data>
+  <data name="AutoFold_App_ElectronicNote" xml:space="preserve">
+    <value>Electronic Whiteboard (Xincheng OEM)</value>
+  </data>
   <data name="AutoFold_App_HiteBoard" xml:space="preserve">
     <value>HiteBoard</value>
   </data>
@@ -95,6 +101,9 @@
   </data>
   <data name="AutoKill_EasiNote5" xml:space="preserve">
     <value>Auto kill Seewo Whiteboard 5</value>
+  </data>
+  <data name="AutoKill_ElectronicNote" xml:space="preserve">
+    <value>Auto kill Electronic Whiteboard (Xincheng OEM)</value>
   </data>
   <data name="AutoKill_HiteAfterKillEnterAnnotation" xml:space="preserve">
     <value>Enter annotation after killing Hite screen writing</value>

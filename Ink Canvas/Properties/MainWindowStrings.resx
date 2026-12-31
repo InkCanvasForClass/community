@@ -536,6 +536,9 @@
   <data name="Main_Board_CustomBgApplied" xml:space="preserve">
     <value>已应用自定义背景色: {0}</value>
   </data>
+  <data name="Main_Timer_AutoClosedElectronicNote" xml:space="preserve">
+    <value>「电子白板（鑫城OEM）」已自动关闭</value>
+  </data>
   <data name="Main_Timer_AutoClosedInkeys" xml:space="preserve">
     <value>「智绘教 Inkeys」已自动关闭</value>
   </data>

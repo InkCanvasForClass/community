@@ -114,6 +114,12 @@
                     </handy:SettingsCard.HeaderIcon>
                     <handy:Switch x:Name="CardAutoFoldInEasiNote" Toggled="ToggleSwitchAutoFoldInEasiNote_Toggled" />
                   </handy:SettingsCard>
+                  <handy:SettingsCard Header="{x:Static props:AutomationStrings.AutoFold_App_ElectronicNote}">
+                    <handy:SettingsCard.HeaderIcon>
+                      <Image Width="20" Height="20" Source="/Resources/Icons-png/ElectronicNote.png" />
+                    </handy:SettingsCard.HeaderIcon>
+                    <handy:Switch x:Name="CardAutoFoldInElectronicNote" Toggled="ToggleSwitchAutoFoldInElectronicNote_Toggled" />
+                  </handy:SettingsCard>
                   <handy:SettingsCard Header="{x:Static props:AutomationStrings.AutoFold_App_SeewoCamera}">
                     <handy:SettingsCard.HeaderIcon>
                       <Image Width="20" Height="20" Source="/Resources/Icons-png/EasiCamera.png" />
@@ -224,6 +230,12 @@
                     </handy:SettingsCard.HeaderIcon>
                     <handy:Switch x:Name="CardAutoFoldInOldZyBoard" Toggled="ToggleSwitchAutoFoldInOldZyBoard_Toggled" />
                   </handy:SettingsCard>
+                  <handy:SettingsCard Header="{x:Static props:AutomationStrings.AutoFold_App_AnyuCamera}">
+                    <handy:SettingsCard.HeaderIcon>
+                      <Image Width="20" Height="20" Source="/Resources/Icons-png/AnyuCamera.png" />
+                    </handy:SettingsCard.HeaderIcon>
+                    <handy:Switch x:Name="CardAutoFoldInAnyuCamera" Toggled="ToggleSwitchAutoFoldInAnyuCamera_Toggled" />
+                  </handy:SettingsCard>
                 </handy:SettingsExpander.Items>
               </handy:SettingsExpander>
               <controls:LabeledSettingsCard Name="CardAutoFoldInPPTSlideShow" Header="{x:Static props:AutomationStrings.Automation_AutoFoldInPPT}" Toggled="ToggleSwitchAutoFoldInPPTSlideShow_Toggled">
@@ -255,6 +267,7 @@
               <TextBlock Text="{x:Static props:AutomationStrings.AutoKill_Title}" Style="{StaticResource SettingsSectionHeaderStyle}" />
               <controls:LabeledSettingsCard Name="CardAutoKillPPTService" Header="{x:Static props:AutomationStrings.AutoKill_PPTTools}" Description="{x:Static props:AutomationStrings.AutoKill_PPTToolsHint}" IconSource="/Resources/Icons-png/PPTTools.png" Toggled="ToggleSwitchAutoKillPPTService_Toggled" />
               <controls:LabeledSettingsCard Name="CardAutoKillEasiNote" Header="{x:Static props:AutomationStrings.AutoKill_EasiNote5}" IconSource="/Resources/Icons-png/EasiNote.png" Toggled="ToggleSwitchAutoKillEasiNote_Toggled" />
+              <controls:LabeledSettingsCard Name="CardAutoKillElectronicNote" Header="{x:Static props:AutomationStrings.AutoKill_ElectronicNote}" IconSource="/Resources/Icons-png/ElectronicNote.png" Toggled="ToggleSwitchAutoKillElectronicNote_Toggled" />
               <controls:LabeledSettingsCard Name="CardAutoKillHiteAnnotation" Header="{x:Static props:AutomationStrings.AutoKill_HiteAnnotation}" IconSource="/Resources/Icons-png/HiteAnnotation.png" Toggled="ToggleSwitchAutoKillHiteAnnotation_Toggled" />
               <controls:LabeledSettingsCard Name="CardAutoKillVComYouJiao" Header="{x:Static props:AutomationStrings.AutoKill_YouJiao}" IconSource="/Resources/Icons-png/VComYouJiao.png" Toggled="ToggleSwitchAutoKillVComYouJiao_Toggled" />
               <controls:LabeledSettingsCard Name="CardAutoKillSeewoLauncher2DesktopAnnotation" Header="{x:Static props:AutomationStrings.AutoKill_SeewoDesktop2Anno}" Description="{x:Static props:AutomationStrings.AutoKill_SeewoDesktop2AnnoHint}" IconSource="/Resources/Icons-png/Seewo2Annotation.png" Toggled="ToggleSwitchAutoKillSeewoLauncher2DesktopAnnotation_Toggled" />
@@ -386,6 +399,12 @@
                       <Image Width="20" Height="20" Source="/Resources/Icons-png/EasiNote.png" />
                     </handy:SettingsCard.HeaderIcon>
                     <handy:Switch x:Name="ToggleSwitchSeewoWhiteboard5Floating" Toggled="ToggleSwitchSeewoWhiteboard5Floating_Toggled" />
+                  </handy:SettingsCard>
+                  <handy:SettingsCard Header="{x:Static props:AutomationStrings.AutoFold_App_ElectronicNote}">
+                    <handy:SettingsCard.HeaderIcon>
+                      <Image Width="20" Height="20" Source="/Resources/Icons-png/ElectronicNote.png" />
+                    </handy:SettingsCard.HeaderIcon>
+                    <handy:Switch x:Name="ToggleSwitchElectronicNoteFloating" Toggled="ToggleSwitchElectronicNoteFloating_Toggled" />
                   </handy:SettingsCard>
                   <handy:SettingsCard Header="{x:Static props:AutomationStrings.FloatingInterceptor_App_SeewoBoard5C}">
                     <handy:SettingsCard.HeaderIcon>

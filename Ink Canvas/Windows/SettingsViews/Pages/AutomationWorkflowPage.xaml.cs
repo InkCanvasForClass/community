@@ -122,7 +122,9 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             var auto = SettingsManager.Settings.Automation;
 
             CardAutoFoldInEasiNote.IsOn = auto.IsAutoFoldInEasiNote;
+            CardAutoFoldInElectronicNote.IsOn = auto.IsAutoFoldInElectronicNote;
             CardAutoFoldInEasiCamera.IsOn = auto.IsAutoFoldInEasiCamera;
+            CardAutoFoldInAnyuCamera.IsOn = auto.IsAutoFoldInAnyuCamera;
             CardAutoFoldInEasiNote3.IsOn = auto.IsAutoFoldInEasiNote3;
             CardAutoFoldInEasiNote3C.IsOn = auto.IsAutoFoldInEasiNote3C;
             CardAutoFoldInEasiNote5C.IsOn = auto.IsAutoFoldInEasiNote5C;
@@ -142,6 +144,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
             CardAutoKillPPTService.IsOn = auto.IsAutoKillPPTService;
             CardAutoKillEasiNote.IsOn = auto.IsAutoKillEasiNote;
+            CardAutoKillElectronicNote.IsOn = auto.IsAutoKillElectronicNote;
             CardAutoKillHiteAnnotation.IsOn = auto.IsAutoKillHiteAnnotation;
             CardAutoKillVComYouJiao.IsOn = auto.IsAutoKillVComYouJiao;
             CardAutoKillSeewoLauncher2DesktopAnnotation.IsOn = auto.IsAutoKillSeewoLauncher2DesktopAnnotation;
@@ -199,6 +202,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 ToggleSwitchSeewoWhiteboard3Floating.IsOn = auto.FloatingWindowInterceptor.InterceptRules.ContainsKey("SeewoWhiteboard3Floating") && auto.FloatingWindowInterceptor.InterceptRules["SeewoWhiteboard3Floating"];
                 ToggleSwitchSeewoWhiteboard5Floating.IsOn = auto.FloatingWindowInterceptor.InterceptRules.ContainsKey("SeewoWhiteboard5Floating") && auto.FloatingWindowInterceptor.InterceptRules["SeewoWhiteboard5Floating"];
                 ToggleSwitchSeewoWhiteboard5CFloating.IsOn = auto.FloatingWindowInterceptor.InterceptRules.ContainsKey("SeewoWhiteboard5CFloating") && auto.FloatingWindowInterceptor.InterceptRules["SeewoWhiteboard5CFloating"];
+                ToggleSwitchElectronicNoteFloating.IsOn = auto.FloatingWindowInterceptor.InterceptRules.ContainsKey("ElectronicNoteFloating") && auto.FloatingWindowInterceptor.InterceptRules["ElectronicNoteFloating"];
                 ToggleSwitchSeewoPincoSideBarFloating.IsOn = auto.FloatingWindowInterceptor.InterceptRules.ContainsKey("SeewoPincoSideBarFloating") && auto.FloatingWindowInterceptor.InterceptRules["SeewoPincoSideBarFloating"];
                 ToggleSwitchSeewoPincoDrawingFloating.IsOn = auto.FloatingWindowInterceptor.InterceptRules.ContainsKey("SeewoPincoDrawingFloating") && auto.FloatingWindowInterceptor.InterceptRules["SeewoPincoDrawingFloating"];
                 ToggleSwitchSeewoPPTFloating.IsOn = auto.FloatingWindowInterceptor.InterceptRules.ContainsKey("SeewoPPTFloating") && auto.FloatingWindowInterceptor.InterceptRules["SeewoPPTFloating"];
@@ -219,8 +223,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void ToggleSwitchAutoFoldInEasiNote_Toggled(object sender, RoutedEventArgs e)
         { if (!_isLoaded) return; SettingsManager.Settings.Automation.IsAutoFoldInEasiNote = CardAutoFoldInEasiNote.IsOn; SettingsManager.SaveSettingsToFile(); SettingsActionHub.OnAutoFoldChanged(); }
+        private void ToggleSwitchAutoFoldInElectronicNote_Toggled(object sender, RoutedEventArgs e)
+        { if (!_isLoaded) return; SettingsManager.Settings.Automation.IsAutoFoldInElectronicNote = CardAutoFoldInElectronicNote.IsOn; SettingsManager.SaveSettingsToFile(); SettingsActionHub.OnAutoFoldChanged(); }
         private void ToggleSwitchAutoFoldInEasiCamera_Toggled(object sender, RoutedEventArgs e)
         { if (!_isLoaded) return; SettingsManager.Settings.Automation.IsAutoFoldInEasiCamera = CardAutoFoldInEasiCamera.IsOn; SettingsManager.SaveSettingsToFile(); SettingsActionHub.OnAutoFoldChanged(); }
+        private void ToggleSwitchAutoFoldInAnyuCamera_Toggled(object sender, RoutedEventArgs e)
+        { if (!_isLoaded) return; SettingsManager.Settings.Automation.IsAutoFoldInAnyuCamera = CardAutoFoldInAnyuCamera.IsOn; SettingsManager.SaveSettingsToFile(); SettingsActionHub.OnAutoFoldChanged(); }
         private void ToggleSwitchAutoFoldInEasiNote3_Toggled(object sender, RoutedEventArgs e)
         { if (!_isLoaded) return; SettingsManager.Settings.Automation.IsAutoFoldInEasiNote3 = CardAutoFoldInEasiNote3.IsOn; SettingsManager.SaveSettingsToFile(); SettingsActionHub.OnAutoFoldChanged(); }
         private void ToggleSwitchAutoFoldInEasiNote3C_Toggled(object sender, RoutedEventArgs e)
@@ -274,6 +282,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         { if (!_isLoaded) return; SettingsManager.Settings.Automation.IsAutoKillPPTService = CardAutoKillPPTService.IsOn; SettingsManager.SaveSettingsToFile(); UpdateAutoKillTimer(); }
         private void ToggleSwitchAutoKillEasiNote_Toggled(object sender, RoutedEventArgs e)
         { if (!_isLoaded) return; SettingsManager.Settings.Automation.IsAutoKillEasiNote = CardAutoKillEasiNote.IsOn; SettingsManager.SaveSettingsToFile(); UpdateAutoKillTimer(); }
+        private void ToggleSwitchAutoKillElectronicNote_Toggled(object sender, RoutedEventArgs e)
+        { if (!_isLoaded) return; SettingsManager.Settings.Automation.IsAutoKillElectronicNote = CardAutoKillElectronicNote.IsOn; SettingsManager.SaveSettingsToFile(); UpdateAutoKillTimer(); }
         private void ToggleSwitchAutoKillHiteAnnotation_Toggled(object sender, RoutedEventArgs e)
         { if (!_isLoaded) return; SettingsManager.Settings.Automation.IsAutoKillHiteAnnotation = CardAutoKillHiteAnnotation.IsOn; SettingsManager.SaveSettingsToFile(); UpdateAutoKillTimer(); }
         private void ToggleSwitchAutoKillVComYouJiao_Toggled(object sender, RoutedEventArgs e)
@@ -462,6 +472,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             bool anyOn = ToggleSwitchSeewoWhiteboard3Floating.IsOn
                 || ToggleSwitchSeewoWhiteboard5Floating.IsOn
                 || ToggleSwitchSeewoWhiteboard5CFloating.IsOn
+                || ToggleSwitchElectronicNoteFloating.IsOn
                 || ToggleSwitchSeewoPincoSideBarFloating.IsOn
                 || ToggleSwitchSeewoPincoDrawingFloating.IsOn
                 || ToggleSwitchSeewoPPTFloating.IsOn
@@ -483,6 +494,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         { if (!_isLoaded) return; SettingsActionHub.OnFloatingWindowInterceptorRuleChanged("SeewoWhiteboard5Floating", ToggleSwitchSeewoWhiteboard5Floating.IsOn); UpdateFloatingWindowInterceptorEnabled(); }
         private void ToggleSwitchSeewoWhiteboard5CFloating_Toggled(object sender, RoutedEventArgs e)
         { if (!_isLoaded) return; SettingsActionHub.OnFloatingWindowInterceptorRuleChanged("SeewoWhiteboard5CFloating", ToggleSwitchSeewoWhiteboard5CFloating.IsOn); UpdateFloatingWindowInterceptorEnabled(); }
+        private void ToggleSwitchElectronicNoteFloating_Toggled(object sender, RoutedEventArgs e)
+        { if (!_isLoaded) return; SettingsActionHub.OnFloatingWindowInterceptorRuleChanged("ElectronicNoteFloating", ToggleSwitchElectronicNoteFloating.IsOn); UpdateFloatingWindowInterceptorEnabled(); }
         private void ToggleSwitchSeewoPincoSideBarFloating_Toggled(object sender, RoutedEventArgs e)
         { if (!_isLoaded) return; SettingsActionHub.OnFloatingWindowInterceptorRuleChanged("SeewoPincoSideBarFloating", ToggleSwitchSeewoPincoSideBarFloating.IsOn); UpdateFloatingWindowInterceptorEnabled(); }
         private void ToggleSwitchSeewoPincoDrawingFloating_Toggled(object sender, RoutedEventArgs e)

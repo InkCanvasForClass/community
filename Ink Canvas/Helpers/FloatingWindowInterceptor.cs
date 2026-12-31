@@ -148,6 +148,10 @@ namespace Ink_Canvas.Helpers
             /// </summary>
             SeewoWhiteboard5CFloating,
             /// <summary>
+            /// 电子白板（鑫城OEM） 桌面悬浮窗
+            /// </summary>
+            ElectronicNoteFloating,
+            /// <summary>
             /// 希沃品课教师端 桌面悬浮窗
             /// </summary>
             SeewoPincoSideBarFloating,
@@ -425,6 +429,31 @@ namespace Ink_Canvas.Helpers
                 StyleMatchType = WindowStyleMatchType.Exact,
                 WindowSizeMatches = new List<WindowSizeMatch>
                 {
+                    new WindowSizeMatch { MatchType = WindowSizeMatchType.DpiScale, Width = 550, Height = 200 },
+                    new WindowSizeMatch { MatchType = WindowSizeMatchType.Scale, Width = 550, Height = 200 }
+                },
+                ExactTitleMatch = false,
+                ExactClassNameMatch = false
+            };
+
+            // 外部白板 5 桌面悬浮窗（鑫城 OEM 换皮版，进程名 ElectronicNote），规则与希沃白板5 完全一致
+            _interceptRules[InterceptType.ElectronicNoteFloating] = new InterceptRule
+            {
+                Type = InterceptType.ElectronicNoteFloating,
+                ProcessName = "ElectronicNote",
+                WindowTitlePattern = "",
+                ClassNamePattern = "HwndWrapper[ElectronicNote;;",
+                IsEnabled = true,
+                RequiresAdmin = false,
+                Description = "电子白板（鑫城OEM） 桌面悬浮窗",
+                HasWindowStyle = true,
+                // 与希沃白板5 一致：精确匹配 0x16080000（无边框无标题栏）。必须精确匹配，
+                // 若改为子集匹配，带 WS_CAPTION|WS_SYSMENU 的全屏主窗口也会命中，表现为「白板主程序被隐藏」。
+                WindowStyle = 0x16080000,
+                StyleMatchType = WindowStyleMatchType.Exact,
+                WindowSizeMatches = new List<WindowSizeMatch>
+                {
+                    // 沿用希沃白板5 的实测尺寸 550x200；不要加全屏变体，全屏尺寸是主窗口的特征。
                     new WindowSizeMatch { MatchType = WindowSizeMatchType.DpiScale, Width = 550, Height = 200 },
                     new WindowSizeMatch { MatchType = WindowSizeMatchType.Scale, Width = 550, Height = 200 }
                 },

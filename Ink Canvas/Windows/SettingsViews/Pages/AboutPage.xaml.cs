@@ -58,7 +58,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         {
             var developers = new ObservableCollection<AvatarItem>
             {
-                new AvatarItem { AvatarPath = "/Resources/DeveloperAvatars/CJKmkp.jpg", AvatarImage = LoadDecodedAvatar("/Resources/DeveloperAvatars/CJKmkp.jpg"), Name = "CJK_mkp", Role = LocalizationHelper.GetString("About_Dev_ICCCE") },
+                new AvatarItem { AvatarPath = "/Resources/DeveloperAvatars/CJKmkp.png", AvatarImage = LoadDecodedAvatar("/Resources/DeveloperAvatars/CJKmkp.png"), Name = "CJK_mkp", Role = LocalizationHelper.GetString("About_Dev_ICCCE") },
                 new AvatarItem { AvatarPath = "/Resources/DeveloperAvatars/dubi906w.jpg", AvatarImage = LoadDecodedAvatar("/Resources/DeveloperAvatars/dubi906w.jpg"), Name = "Dubi906w", Role = LocalizationHelper.GetString("About_Dev_ICC") },
                 new AvatarItem { AvatarPath = "/Resources/DeveloperAvatars/ChangSakura.png", AvatarImage = LoadDecodedAvatar("/Resources/DeveloperAvatars/ChangSakura.png"), Name = "ChangSakura", Role = LocalizationHelper.GetString("About_Dev_ICA") },
                 new AvatarItem { AvatarPath = "/Resources/DeveloperAvatars/WXRIW.png", AvatarImage = LoadDecodedAvatar("/Resources/DeveloperAvatars/WXRIW.png"), Name = "WXRIW", Role = LocalizationHelper.GetString("About_Dev_InkCanvas") }
@@ -77,6 +77,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 new AvatarItem { AvatarPath = "/Resources/DeveloperAvatars/aaaaaaccd.jpg", AvatarImage = LoadDecodedAvatar("/Resources/DeveloperAvatars/aaaaaaccd.jpg"), Name = "Aesthed" },
                 new AvatarItem { AvatarPath = "/Resources/DeveloperAvatars/wwei.png", AvatarImage = LoadDecodedAvatar("/Resources/DeveloperAvatars/wwei.png"), Name = "Wei" },
                 new AvatarItem { AvatarPath = "/Resources/DeveloperAvatars/Alan-CRL.png", AvatarImage = LoadDecodedAvatar("/Resources/DeveloperAvatars/Alan-CRL.png"), Name = "Alan-CRL" },
+                new AvatarItem { AvatarPath = "/Resources/DeveloperAvatars/223trimethylpentane.png", AvatarImage = LoadDecodedAvatar("/Resources/DeveloperAvatars/223trimethylpentane.png"), Name = "2-2-3-trimethylpentane" },
                 new AvatarItem { AvatarPath = "/Resources/DeveloperAvatars/PrefacedCorg.jpg", AvatarImage = LoadDecodedAvatar("/Resources/DeveloperAvatars/PrefacedCorg.jpg"), Name = "PrefacedCorg" },
                 new AvatarItem { AvatarPath = "/Resources/DeveloperAvatars/PANDA-JSR.jpg", AvatarImage = LoadDecodedAvatar("/Resources/DeveloperAvatars/PANDA-JSR.jpg"), Name = "PANDA-JSR" },
                 new AvatarItem { AvatarPath = "/Resources/DeveloperAvatars/Super-Yyt.png", AvatarImage = LoadDecodedAvatar("/Resources/DeveloperAvatars/Super-Yyt.png"), Name = "zhaishis(Super-Yyt)" },

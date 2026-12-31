@@ -515,6 +515,9 @@
   <data name="Main_Uri_Screenshot" xml:space="preserve">
     <value>URI 让我截个图，茄子！名场面预定</value>
   </data>
+  <data name="Main_Timer_AutoClosedElectronicNote" xml:space="preserve">
+    <value>「电子白板（鑫城OEM）」被自动请去喝茶了</value>
+  </data>
   <data name="Main_Timer_AutoClosedInkeys" xml:space="preserve">
     <value>「智绘教 Inkeys」被自动请去喝茶了</value>
   </data>
