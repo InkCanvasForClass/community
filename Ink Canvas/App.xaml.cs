@@ -1561,16 +1561,9 @@ namespace Ink_Canvas
                 TryApplyGlobalUIFontFromParsedSettings(parsedSettings);
                 ThemeHelper.ApplySystemAccentColor();
 
-                bool shouldShowSplashScreenForUpdate = ShouldShowSplashScreenFromParsed(parsedSettings)
-                    && !IsLaunchByFileOrUri(e.Args);
-                if (shouldShowSplashScreenForUpdate)
-                {
-                    SplashScreen.CachedSettingsJson = CachedSettingsJson;
-                    ShowSplashScreen();
-                    SetSplashMessage("正在启动 Ink Canvas...");
-                    SetSplashProgress(25);
-                    Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
-                }
+                // 更新/回滚交接期不显示闪屏：旧实例可能刚释放 GPU 资源，
+                // 此时再创建 AllowsTransparency + 特效的窗口会额外增加图形栈压力。
+                // 旧版本包同样走这个分支，避免交接窗口期与新进程抢 DWM 合成。
 
                 if (IsDefaultStartupMode)
                 {

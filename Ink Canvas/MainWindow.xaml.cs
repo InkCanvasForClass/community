@@ -2038,9 +2038,7 @@ namespace Ink_Canvas
             DisarmCloseShapeMenuAfterLongPressLift();
             CancelScheduledShapeMenuClose();
             ShutdownRawInputStack();
-            ShutdownGpuInkHost();
-            DisposeWinRTInkOverlay();
-            Helpers.InkLiveRender.Shutdown();
+            ReleaseGpuResourcesCore();
 
             // 重启可直接调用 Application.Shutdown，无法依赖取消 Closing。写入线程不等待 UI 续体。
             // 先等待保存，再启动退出保险丝，避免保险丝提前中断写入。

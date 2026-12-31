@@ -20,6 +20,7 @@ namespace Ink_Canvas
         private bool _dcompLiveRetryRenderingHooked;
         private DispatcherTimer _dcompLiveRetryTimer;
         private readonly List<Stroke> _dcompLiveStrokeScratch = new List<Stroke>();
+        private bool _gpuReleasedForHandoff;
 
         internal bool IsGpuInkActive => _gpuInkHost?.IsActive == true;
 
@@ -74,6 +75,31 @@ namespace Ink_Canvas
             var host = _gpuInkHost;
             _gpuInkHost = null;
             host?.Dispose();
+        }
+
+        /// <summary>
+        /// 释放全部 GPU 相关资源（D3D11 墨迹、WinRT 覆盖层、实时墨迹渲染）。
+        /// 退出与更新交接共用，释放后墨迹退回 WPF InkPresenter 呈现。
+        /// </summary>
+        private void ReleaseGpuResourcesCore()
+        {
+            ShutdownGpuInkHost();
+            DisposeWinRTInkOverlay();
+            Helpers.InkLiveRender.Shutdown();
+        }
+
+        /// <summary>
+        /// 更新/回滚交接前释放 GPU 资源，避免新旧实例同时占用图形栈。
+        /// 弱驱动（如国产显卡）在双进程并发使用 D3D/DComp 时可能触发 VIDEO_* 蓝屏。
+        /// </summary>
+        internal void ReleaseGpuResourcesForHandoff()
+        {
+            if (_gpuReleasedForHandoff) return;
+            _gpuReleasedForHandoff = true;
+            ReleaseGpuResourcesCore();
+            LogHelper.WriteLogToFile(
+                "[Update] 已释放 GPU 墨迹/覆盖层资源，准备交接给新版本进程",
+                LogHelper.LogType.Info);
         }
 
         private void BeginDirectCompositionLiveSyncBatch()

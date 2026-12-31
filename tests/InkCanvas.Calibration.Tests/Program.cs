@@ -87,9 +87,11 @@ namespace InkCanvas.Calibration.Tests
                 InkResourceCacheTests.RunAll, HotkeyRegistrationTests.RunAll, FloatingBarEdgeFlip,
                 StrokeFileOpenTests.RunAll, CameraProviderRegistryTests.RunAll, CameraPropertyPolicyTests.RunAll,
                 InkGeometrySemanticTests.RunAll,
-                GpuInkRendererTests.RunAll, DialogInfrastructureTests.RunAll, AutoUpdateSelectionTests.RunAll,
+                GpuInkRendererTests.RunAll, GpuAdapterCompatibilityTests.RunAll,
+                DialogInfrastructureTests.RunAll, AutoUpdateSelectionTests.RunAll,
                 VersionedUpdateTests.RunAll, UpdatePolicyTests.RunAll };
             if (Array.IndexOf(args, "--gpu-ink-only") >= 0) tests = new Action[] { GpuInkRendererTests.RunAll };
+            if (Array.IndexOf(args, "--gpu-compat-only") >= 0) tests = new Action[] { GpuAdapterCompatibilityTests.RunAll };
             if (Array.IndexOf(args, "--present-benchmark") >= 0)
                 tests = new Action[] { GpuInkRendererTests.RunPresentationBenchmark };
             if (Array.IndexOf(args, "--toolbar-edge-only") >= 0) tests = new Action[] { InkeysMotionMathTests.RunAll, FloatingBarEdgeFlip };
