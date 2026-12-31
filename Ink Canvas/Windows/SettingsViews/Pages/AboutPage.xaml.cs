@@ -58,7 +58,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         {
             var developers = new ObservableCollection<AvatarItem>
             {
-                new AvatarItem { AvatarPath = "/Resources/DeveloperAvatars/CJKmkp.jpg", AvatarImage = LoadDecodedAvatar("/Resources/DeveloperAvatars/CJKmkp.jpg"), Name = "CJK_mkp", Role = LocalizationHelper.GetString("About_Dev_ICCCE") },
+                new AvatarItem { AvatarPath = "/Resources/DeveloperAvatars/CJKmkp.png", AvatarImage = LoadDecodedAvatar("/Resources/DeveloperAvatars/CJKmkp.png"), Name = "CJK_mkp", Role = LocalizationHelper.GetString("About_Dev_ICCCE") },
                 new AvatarItem { AvatarPath = "/Resources/DeveloperAvatars/dubi906w.jpg", AvatarImage = LoadDecodedAvatar("/Resources/DeveloperAvatars/dubi906w.jpg"), Name = "Dubi906w", Role = LocalizationHelper.GetString("About_Dev_ICC") },
                 new AvatarItem { AvatarPath = "/Resources/DeveloperAvatars/ChangSakura.png", AvatarImage = LoadDecodedAvatar("/Resources/DeveloperAvatars/ChangSakura.png"), Name = "ChangSakura", Role = LocalizationHelper.GetString("About_Dev_ICA") },
                 new AvatarItem { AvatarPath = "/Resources/DeveloperAvatars/WXRIW.png", AvatarImage = LoadDecodedAvatar("/Resources/DeveloperAvatars/WXRIW.png"), Name = "WXRIW", Role = LocalizationHelper.GetString("About_Dev_InkCanvas") }
