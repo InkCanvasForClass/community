@@ -370,6 +370,12 @@
   <data name="Telemetry_DisconnectedSummary" xml:space="preserve"><value>Connect to the developer platform to view telemetry</value></data>
   <data name="Telemetry_DisconnectedTitle" xml:space="preserve"><value>Platform telemetry is not connected</value></data>
   <data name="Telemetry_EnvironmentDistribution" xml:space="preserve"><value>Environment distribution</value></data>
+  <data name="Telemetry_FilterAll" xml:space="preserve"><value>All</value></data>
+  <data name="Telemetry_FilterDataType" xml:space="preserve"><value>Data type</value></data>
+  <data name="Telemetry_FilterDevice" xml:space="preserve"><value>Device ID / keyword</value></data>
+  <data name="Telemetry_FilterEnvironment" xml:space="preserve"><value>Environment</value></data>
+  <data name="Telemetry_FilterTime" xml:space="preserve"><value>Time range</value></data>
+  <data name="Telemetry_FilterVersion" xml:space="preserve"><value>Version</value></data>
   <data name="Telemetry_HistoricalMergedNote" xml:space="preserve"><value>{0} merged from historical data</value></data>
   <data name="Telemetry_HistoricalMergedVersion" xml:space="preserve"><value>{0} (historical combined)</value></data>
   <data name="Telemetry_HistoricalVersionNormalized" xml:space="preserve"><value>Telemetry versions corrected from release history: {0}</value></data>
@@ -377,6 +383,7 @@
   <data name="Telemetry_IssuesTitle" xml:space="preserve"><value>Issue clusters</value></data>
   <data name="Telemetry_LastSeen" xml:space="preserve"><value>last seen {0}</value></data>
   <data name="Telemetry_LoadFailed" xml:space="preserve"><value>Telemetry load failed: {0}</value></data>
+  <data name="Telemetry_LoadMore" xml:space="preserve"><value>Load more</value></data>
   <data name="Telemetry_MetricDevices" xml:space="preserve"><value>Unique devices</value></data>
   <data name="Telemetry_MetricIssues" xml:space="preserve"><value>Issue clusters</value></data>
   <data name="Telemetry_MetricTotal" xml:space="preserve"><value>Total reports</value></data>
@@ -384,12 +391,19 @@
   <data name="Telemetry_OpenWebsite" xml:space="preserve"><value>Open developer platform</value></data>
   <data name="Telemetry_OsDistribution" xml:space="preserve"><value>OS distribution</value></data>
   <data name="Telemetry_PartialStatus" xml:space="preserve"><value>Telemetry updated, but the software list could not be read: {0}</value></data>
+  <data name="Telemetry_RecentCount" xml:space="preserve"><value>Showing {0} / {1} matched / {2} loaded</value></data>
   <data name="Telemetry_RecentTitle" xml:space="preserve"><value>Recent reports</value></data>
   <data name="Telemetry_ReconnectRequired" xml:space="preserve"><value>The developer platform session expired. Connect again.</value></data>
   <data name="Telemetry_ReportCountShort" xml:space="preserve"><value>{0} reports</value></data>
   <data name="Telemetry_SoftwareStatus" xml:space="preserve"><value>{0} · {1}</value></data>
   <data name="Telemetry_Summary" xml:space="preserve"><value>{0} total reports · {1} unique devices · {2} issue clusters</value></data>
   <data name="Telemetry_SyncedStatus" xml:space="preserve"><value>Telemetry synchronized from dev-api.dy.ci.</value></data>
+  <data name="Telemetry_Time1h" xml:space="preserve"><value>Last hour</value></data>
+  <data name="Telemetry_Time24h" xml:space="preserve"><value>Last 24 hours</value></data>
+  <data name="Telemetry_Time30m" xml:space="preserve"><value>Last 30 min</value></data>
+  <data name="Telemetry_Time6h" xml:space="preserve"><value>Last 6 hours</value></data>
+  <data name="Telemetry_Time7d" xml:space="preserve"><value>Last 7 days</value></data>
+  <data name="Telemetry_TimeAll" xml:space="preserve"><value>All time</value></data>
   <data name="Telemetry_Title" xml:space="preserve"><value>Platform telemetry</value></data>
   <data name="Telemetry_TracePartialStatus" xml:space="preserve"><value>Trace details failed for {0} version(s); user counts may be incomplete: {1}</value></data>
   <data name="Telemetry_UniqueDevicesShort" xml:space="preserve"><value>{0} devices</value></data>

@@ -200,35 +200,47 @@ namespace InkCanvas.ReleaseManager.Services
             int pageSize = 20,
             CancellationToken cancellationToken = default)
         {
-            string path = "telemetry/data/?software=" + Uri.EscapeDataString(softwareId ?? string.Empty) +
-                          "&page=1&page_size=" + Math.Clamp(pageSize, 1, 100)
-                              .ToString(CultureInfo.InvariantCulture);
-            using JsonDocument document = await GetAuthenticatedDocumentAsync(
-                    path,
-                    cancellationToken)
-                .ConfigureAwait(false);
+            int requestedCount = Math.Clamp(pageSize, 1, 500);
             var result = new List<DeveloperTelemetryDataRow>();
-            foreach (JsonElement item in EnumerateItems(document.RootElement))
+            int page = 1;
+            while (result.Count < requestedCount)
             {
-                string content = item.TryGetProperty("content", out JsonElement contentElement)
-                    ? contentElement.ValueKind == JsonValueKind.String
-                        ? contentElement.GetString() ?? string.Empty
-                        : contentElement.GetRawText()
-                    : string.Empty;
-                string deviceId = ReadString(item, "device_id");
-                if (string.IsNullOrWhiteSpace(deviceId))
-                    deviceId = ReadTelemetryContentString(item, "id", "device_id");
-                result.Add(new DeveloperTelemetryDataRow
+                int currentPageSize = Math.Min(100, requestedCount - result.Count);
+                string path =
+                    "telemetry/data/?software=" + Uri.EscapeDataString(softwareId ?? string.Empty) +
+                    "&page=" + page.ToString(CultureInfo.InvariantCulture) +
+                    "&page_size=" + currentPageSize.ToString(CultureInfo.InvariantCulture);
+                using JsonDocument document = await GetAuthenticatedDocumentAsync(
+                        path,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                int added = 0;
+                foreach (JsonElement item in EnumerateItems(document.RootElement))
                 {
-                    Id = ReadString(item, "id"),
-                    DataType = ReadString(item, "data_type") ?? string.Empty,
-                    Version = ReadString(item, "version") ?? string.Empty,
-                    Environment = ReadString(item, "environment") ?? string.Empty,
-                    DeviceId = deviceId ?? string.Empty,
-                    Timestamp = ReadDate(item, "timestamp", "created_at"),
-                    Content = content,
-                    ContentPreview = content
-                });
+                    added++;
+                    string content = item.TryGetProperty("content", out JsonElement contentElement)
+                        ? contentElement.ValueKind == JsonValueKind.String
+                            ? contentElement.GetString() ?? string.Empty
+                            : contentElement.GetRawText()
+                        : string.Empty;
+                    string deviceId = ReadString(item, "device_id");
+                    if (string.IsNullOrWhiteSpace(deviceId))
+                        deviceId = ReadTelemetryContentString(item, "id", "device_id");
+                    result.Add(new DeveloperTelemetryDataRow
+                    {
+                        Id = ReadString(item, "id"),
+                        DataType = ReadString(item, "data_type") ?? string.Empty,
+                        Version = ReadString(item, "version") ?? string.Empty,
+                        Environment = ReadString(item, "environment") ?? string.Empty,
+                        DeviceId = deviceId ?? string.Empty,
+                        Timestamp = ReadDate(item, "timestamp", "created_at"),
+                        Content = content,
+                        ContentPreview = content
+                    });
+                }
+                if (added < currentPageSize)
+                    break;
+                page++;
             }
             return result;
         }

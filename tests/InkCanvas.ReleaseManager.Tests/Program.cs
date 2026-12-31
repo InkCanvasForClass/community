@@ -40,6 +40,7 @@ namespace InkCanvas.ReleaseManager.Tests
             Run("telemetry trace pagination and device extraction", TestTelemetryTracePagination);
             Run("telemetry unique-device aggregation", TestTelemetryTraceAggregation);
             Run("telemetry detail preview and formatting", TestTelemetryDetailFormatting);
+            Run("recent telemetry paging and filtering", TestRecentTelemetryPagingAndFilters);
             Run("telemetry version normalization and sorting", TestTelemetryVersionNormalization);
             Run("demo developer platform data", TestDemoDeveloperData);
             Run("update migration simulation from 1.8.1.0+", TestUpdateMigrationSimulation);
@@ -888,6 +889,116 @@ namespace InkCanvas.ReleaseManager.Tests
             Check(!shortViewModel.HasDetails &&
                   shortViewModel.FullContent.Contains("\"ok\": true", StringComparison.Ordinal),
                 "short telemetry content should stay compact without a details button");
+        }
+
+        private static void TestRecentTelemetryPagingAndFilters()
+        {
+            int port = GetFreePort();
+            string baseUrl = "http://127.0.0.1:" + port + "/api";
+            var requestedTargets = new List<string>();
+            using var server = new LoopbackHttpServer(
+                port,
+                request =>
+                {
+                    string target = request.Target ?? string.Empty;
+                    requestedTargets.Add(target);
+                    if (!target.StartsWith("/api/telemetry/data/", StringComparison.Ordinal))
+                        return LoopbackHttpResponse.Text("Not found", 404);
+                    bool secondPage = target.Contains("page=2", StringComparison.Ordinal);
+                    int start = secondPage ? 100 : 0;
+                    int count = secondPage ? 50 : 100;
+                    string rows = string.Join(
+                        ",",
+                        Enumerable.Range(start, count).Select(index =>
+                            "{\"id\":" + index +
+                            ",\"data_type\":\"trace\",\"version\":\"1.8.1.13-preview1\"," +
+                            "\"environment\":\"prod\",\"device_id\":\"dev-" + index +
+                            "\",\"timestamp\":\"2026-12-31T23:00:00Z\"," +
+                            "\"content\":{\"id\":\"dev-" + index + "\",\"ok\":true}}"));
+                    return JsonResponse("{\"count\":150,\"results\":[" + rows + "]}");
+                },
+                CancellationToken.None);
+
+            var client = new DeveloperPlatformClient(baseUrl);
+            client.SetCredentials("fresh-token", string.Empty);
+            List<DeveloperTelemetryDataRow> rows = client.GetRecentTelemetryAsync(
+                    "7ee6a502",
+                    pageSize: 150)
+                .GetAwaiter()
+                .GetResult();
+            Check(rows.Count == 150 &&
+                  requestedTargets.Count == 2 &&
+                  requestedTargets[0].Contains("page=1", StringComparison.Ordinal) &&
+                  requestedTargets[0].Contains("page_size=100", StringComparison.Ordinal) &&
+                  requestedTargets[1].Contains("page=2", StringComparison.Ordinal) &&
+                  requestedTargets[1].Contains("page_size=50", StringComparison.Ordinal),
+                "recent telemetry should paginate up to the requested 500-row limit");
+            Check(rows[0].Id == "0" && rows[149].Id == "149" &&
+                  rows[149].DeviceId == "dev-149",
+                "paginated recent telemetry should preserve order and device extraction");
+
+            DateTimeOffset now = new DateTimeOffset(
+                2027,
+                1,
+                1,
+                12,
+                0,
+                0,
+                TimeSpan.Zero);
+            var recentTrace = new TelemetryDataRowViewModel(new DeveloperTelemetryDataRow
+            {
+                DataType = "trace",
+                Version = "1.8.1.13-preview1",
+                Environment = "prod",
+                DeviceId = "Device-A1",
+                Timestamp = now.AddMinutes(-20),
+                Content = "{\"message\":\"needle\"}"
+            });
+            var olderLog = new TelemetryDataRowViewModel(new DeveloperTelemetryDataRow
+            {
+                DataType = "log",
+                Version = "1.8.1.9",
+                Environment = "dev",
+                DeviceId = string.Empty,
+                Timestamp = now.AddHours(-2),
+                Content = "{\"crash_file\":{\"content\":\"needle\"}}"
+            });
+            Check(MainViewModel.MatchesRecentTelemetryFilter(
+                      recentTrace,
+                      "device-a",
+                      "1h",
+                      "trace",
+                      "1.8.1.13-preview1",
+                      "prod",
+                      now),
+                "device ID search should be case-insensitive and combine with all filters");
+            Check(!MainViewModel.MatchesRecentTelemetryFilter(
+                      olderLog,
+                      string.Empty,
+                      "1h",
+                      string.Empty,
+                      string.Empty,
+                      string.Empty,
+                      now),
+                "time range should exclude older records");
+            Check(MainViewModel.MatchesRecentTelemetryFilter(
+                      olderLog,
+                      "needle",
+                      "6h",
+                      "log",
+                      "1.8.1.9",
+                      "dev",
+                      now),
+                "keyword and exact type/version/environment filters should match");
+            Check(!MainViewModel.MatchesRecentTelemetryFilter(
+                      recentTrace,
+                      string.Empty,
+                      "all",
+                      "log",
+                      string.Empty,
+                      string.Empty,
+                      now),
+                "data type filter should exclude other data types");
         }
 
         private static void TestBuiltInGitHubClientId()

@@ -370,6 +370,12 @@
   <data name="Telemetry_DisconnectedSummary" xml:space="preserve"><value>连接开发者平台后可查看遥测概览</value></data>
   <data name="Telemetry_DisconnectedTitle" xml:space="preserve"><value>尚未连接平台遥测</value></data>
   <data name="Telemetry_EnvironmentDistribution" xml:space="preserve"><value>环境分布</value></data>
+  <data name="Telemetry_FilterAll" xml:space="preserve"><value>全部</value></data>
+  <data name="Telemetry_FilterDataType" xml:space="preserve"><value>数据类型</value></data>
+  <data name="Telemetry_FilterDevice" xml:space="preserve"><value>设备 ID / 关键词</value></data>
+  <data name="Telemetry_FilterEnvironment" xml:space="preserve"><value>环境</value></data>
+  <data name="Telemetry_FilterTime" xml:space="preserve"><value>时间范围</value></data>
+  <data name="Telemetry_FilterVersion" xml:space="preserve"><value>版本</value></data>
   <data name="Telemetry_HistoricalMergedNote" xml:space="preserve"><value>{0} 按历史合并</value></data>
   <data name="Telemetry_HistoricalMergedVersion" xml:space="preserve"><value>{0}（历史合并）</value></data>
   <data name="Telemetry_HistoricalVersionNormalized" xml:space="preserve"><value>已按发布历史修正遥测版本：{0}</value></data>
@@ -377,6 +383,7 @@
   <data name="Telemetry_IssuesTitle" xml:space="preserve"><value>异常聚类</value></data>
   <data name="Telemetry_LastSeen" xml:space="preserve"><value>最近出现 {0}</value></data>
   <data name="Telemetry_LoadFailed" xml:space="preserve"><value>遥测加载失败：{0}</value></data>
+  <data name="Telemetry_LoadMore" xml:space="preserve"><value>加载更多</value></data>
   <data name="Telemetry_MetricDevices" xml:space="preserve"><value>独立设备</value></data>
   <data name="Telemetry_MetricIssues" xml:space="preserve"><value>异常聚类</value></data>
   <data name="Telemetry_MetricTotal" xml:space="preserve"><value>累计上报</value></data>
@@ -384,12 +391,19 @@
   <data name="Telemetry_OpenWebsite" xml:space="preserve"><value>打开开发者平台</value></data>
   <data name="Telemetry_OsDistribution" xml:space="preserve"><value>操作系统分布</value></data>
   <data name="Telemetry_PartialStatus" xml:space="preserve"><value>遥测已更新，但软件列表读取失败：{0}</value></data>
+  <data name="Telemetry_RecentCount" xml:space="preserve"><value>显示 {0} / 匹配 {1} / 已载入 {2}</value></data>
   <data name="Telemetry_RecentTitle" xml:space="preserve"><value>最近上报</value></data>
   <data name="Telemetry_ReconnectRequired" xml:space="preserve"><value>开发者平台会话已失效，请重新连接。</value></data>
   <data name="Telemetry_ReportCountShort" xml:space="preserve"><value>{0} 次上报</value></data>
   <data name="Telemetry_SoftwareStatus" xml:space="preserve"><value>{0} · {1}</value></data>
   <data name="Telemetry_Summary" xml:space="preserve"><value>累计 {0} 条上报 · {1} 台独立设备 · {2} 个异常聚类</value></data>
   <data name="Telemetry_SyncedStatus" xml:space="preserve"><value>已从 dev-api.dy.ci 同步遥测数据。</value></data>
+  <data name="Telemetry_Time1h" xml:space="preserve"><value>最近 1 小时</value></data>
+  <data name="Telemetry_Time24h" xml:space="preserve"><value>最近 24 小时</value></data>
+  <data name="Telemetry_Time30m" xml:space="preserve"><value>最近 30 分钟</value></data>
+  <data name="Telemetry_Time6h" xml:space="preserve"><value>最近 6 小时</value></data>
+  <data name="Telemetry_Time7d" xml:space="preserve"><value>最近 7 天</value></data>
+  <data name="Telemetry_TimeAll" xml:space="preserve"><value>全部时间</value></data>
   <data name="Telemetry_Title" xml:space="preserve"><value>平台遥测</value></data>
   <data name="Telemetry_TracePartialStatus" xml:space="preserve"><value>部分版本明细读取失败（{0} 个），人数可能偏低：{1}</value></data>
   <data name="Telemetry_UniqueDevicesShort" xml:space="preserve"><value>{0} 台设备</value></data>

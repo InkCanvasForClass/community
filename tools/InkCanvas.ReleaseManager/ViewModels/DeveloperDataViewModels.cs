@@ -100,6 +100,18 @@ namespace InkCanvas.ReleaseManager.ViewModels
         public string StatusTone { get; }
     }
 
+    internal sealed class TelemetryFilterOption
+    {
+        internal TelemetryFilterOption(string value, string label)
+        {
+            Value = value ?? string.Empty;
+            Label = label ?? string.Empty;
+        }
+
+        public string Value { get; }
+        public string Label { get; }
+    }
+
     internal sealed class TelemetryDataRowViewModel
     {
         private const int PreviewLength = 180;
@@ -120,6 +132,7 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 : versionOverride;
             Environment = row.Environment ?? string.Empty;
             DeviceId = row.DeviceId ?? string.Empty;
+            Timestamp = row.Timestamp;
             string content = !string.IsNullOrWhiteSpace(row.Content)
                 ? row.Content
                 : row.ContentPreview ?? string.Empty;
@@ -146,6 +159,7 @@ namespace InkCanvas.ReleaseManager.ViewModels
         public string Version { get; }
         public string Environment { get; }
         public string DeviceId { get; }
+        public DateTimeOffset? Timestamp { get; }
         public string FullContent { get; }
         public string ContentPreview { get; }
         public bool HasDetails { get; }

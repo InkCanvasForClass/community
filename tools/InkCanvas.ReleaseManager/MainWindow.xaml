@@ -2211,10 +2211,86 @@
                                         </StackPanel>
 
                                         <StackPanel Grid.Column="2">
-                                            <TextBlock Text="{loc:Loc Telemetry_RecentTitle}"
-                                                       Style="{StaticResource SectionTitleText}" />
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{loc:Loc Telemetry_RecentTitle}"
+                                                           Style="{StaticResource SectionTitleText}" />
+                                                <TextBlock Grid.Column="1"
+                                                           Text="{Binding RecentTelemetryCountText}"
+                                                           VerticalAlignment="Center"
+                                                           Style="{StaticResource MutedText}"
+                                                           FontSize="11.5" />
+                                            </Grid>
+                                            <Border Background="{StaticResource SurfaceAltBrush}"
+                                                    CornerRadius="6"
+                                                    Padding="10"
+                                                    Margin="0,10,0,12">
+                                                <StackPanel>
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="1.15*" />
+                                                            <ColumnDefinition Width="8" />
+                                                            <ColumnDefinition Width="0.85*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel Grid.Column="0">
+                                                            <TextBlock Text="{loc:Loc Telemetry_FilterDevice}"
+                                                                       Style="{StaticResource FieldLabelText}" />
+                                                            <TextBox Text="{Binding RecentTelemetryDeviceFilter, UpdateSourceTrigger=PropertyChanged}" />
+                                                        </StackPanel>
+                                                        <StackPanel Grid.Column="2">
+                                                            <TextBlock Text="{loc:Loc Telemetry_FilterTime}"
+                                                                       Style="{StaticResource FieldLabelText}" />
+                                                            <ComboBox SelectedValuePath="Tag"
+                                                                      SelectedValue="{Binding RecentTelemetryTimeFilter, Mode=TwoWay}">
+                                                                <ComboBoxItem Content="{loc:Loc Telemetry_TimeAll}" Tag="all" />
+                                                                <ComboBoxItem Content="{loc:Loc Telemetry_Time30m}" Tag="30m" />
+                                                                <ComboBoxItem Content="{loc:Loc Telemetry_Time1h}" Tag="1h" />
+                                                                <ComboBoxItem Content="{loc:Loc Telemetry_Time6h}" Tag="6h" />
+                                                                <ComboBoxItem Content="{loc:Loc Telemetry_Time24h}" Tag="24h" />
+                                                                <ComboBoxItem Content="{loc:Loc Telemetry_Time7d}" Tag="7d" />
+                                                            </ComboBox>
+                                                        </StackPanel>
+                                                    </Grid>
+                                                    <Grid Margin="0,8,0,0">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="6" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="6" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel Grid.Column="0">
+                                                            <TextBlock Text="{loc:Loc Telemetry_FilterDataType}"
+                                                                       Style="{StaticResource FieldLabelText}" />
+                                                            <ComboBox ItemsSource="{Binding RecentTelemetryTypeOptions}"
+                                                                      DisplayMemberPath="Label"
+                                                                      SelectedValuePath="Value"
+                                                                      SelectedValue="{Binding RecentTelemetryDataTypeFilter, Mode=TwoWay}" />
+                                                        </StackPanel>
+                                                        <StackPanel Grid.Column="2">
+                                                            <TextBlock Text="{loc:Loc Telemetry_FilterVersion}"
+                                                                       Style="{StaticResource FieldLabelText}" />
+                                                            <ComboBox ItemsSource="{Binding RecentTelemetryVersionOptions}"
+                                                                      DisplayMemberPath="Label"
+                                                                      SelectedValuePath="Value"
+                                                                      SelectedValue="{Binding RecentTelemetryVersionFilter, Mode=TwoWay}" />
+                                                        </StackPanel>
+                                                        <StackPanel Grid.Column="4">
+                                                            <TextBlock Text="{loc:Loc Telemetry_FilterEnvironment}"
+                                                                       Style="{StaticResource FieldLabelText}" />
+                                                            <ComboBox ItemsSource="{Binding RecentTelemetryEnvironmentOptions}"
+                                                                      DisplayMemberPath="Label"
+                                                                      SelectedValuePath="Value"
+                                                                      SelectedValue="{Binding RecentTelemetryEnvironmentFilter, Mode=TwoWay}" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </StackPanel>
+                                            </Border>
                                             <ItemsControl ItemsSource="{Binding RecentTelemetry}"
-                                                          Margin="0,10,0,0">
+                                                          Margin="0">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate>
                                                         <Border BorderBrush="{StaticResource BorderBrushSoft}"
@@ -2285,6 +2361,12 @@
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>
+                                            <Button Content="{loc:Loc Telemetry_LoadMore}"
+                                                    HorizontalAlignment="Center"
+                                                    Margin="0,6,0,0"
+                                                    Style="{StaticResource SecondaryButton}"
+                                                    Visibility="{Binding HasMoreRecentTelemetry, Converter={StaticResource BoolToVisibility}}"
+                                                    Click="LoadMoreRecentTelemetryButton_Click" />
                                         </StackPanel>
                                     </Grid>
                                 </StackPanel>

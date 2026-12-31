@@ -16,6 +16,8 @@ namespace InkCanvas.ReleaseManager.ViewModels
     {
         private const string DeveloperPlatformCredentialTarget =
             "InkCanvas.ReleaseManager/DeveloperPlatform";
+        private const int RecentTelemetryFetchLimit = 500;
+        private const int RecentTelemetryPageSize = 50;
 
         private readonly DeveloperPlatformAuthService _developerAuthService =
             new DeveloperPlatformAuthService();
@@ -36,6 +38,17 @@ namespace InkCanvas.ReleaseManager.ViewModels
         private string _telemetryTotalText = "0";
         private string _telemetryUniqueDevicesText = "0";
         private string _telemetryIssueCountText = "0";
+        private readonly List<TelemetryDataRowViewModel> _allRecentTelemetry =
+            new List<TelemetryDataRowViewModel>();
+        private string _recentTelemetryDeviceFilter = string.Empty;
+        private string _recentTelemetryTimeFilter = "all";
+        private string _recentTelemetryDataTypeFilter = string.Empty;
+        private string _recentTelemetryVersionFilter = string.Empty;
+        private string _recentTelemetryEnvironmentFilter = string.Empty;
+        private string _recentTelemetryCountText = string.Empty;
+        private bool _hasMoreRecentTelemetry;
+        private int _recentTelemetryVisibleCount = RecentTelemetryPageSize;
+        private bool _suppressRecentTelemetryRefresh;
 
         internal DeveloperPlatformClient DeveloperClient => _developerClient;
         internal DeveloperPlatformAuthService DeveloperAuth => _developerAuthService;
@@ -55,6 +68,12 @@ namespace InkCanvas.ReleaseManager.ViewModels
             new ObservableCollection<TelemetryIssueRowViewModel>();
         public ObservableCollection<TelemetryDataRowViewModel> RecentTelemetry { get; } =
             new ObservableCollection<TelemetryDataRowViewModel>();
+        public ObservableCollection<TelemetryFilterOption> RecentTelemetryTypeOptions { get; } =
+            new ObservableCollection<TelemetryFilterOption>();
+        public ObservableCollection<TelemetryFilterOption> RecentTelemetryVersionOptions { get; } =
+            new ObservableCollection<TelemetryFilterOption>();
+        public ObservableCollection<TelemetryFilterOption> RecentTelemetryEnvironmentOptions { get; } =
+            new ObservableCollection<TelemetryFilterOption>();
 
         public AnnouncementRowViewModel SelectedAnnouncement
         {
@@ -134,6 +153,83 @@ namespace InkCanvas.ReleaseManager.ViewModels
         {
             get => _telemetryIssueCountText;
             private set => SetProperty(ref _telemetryIssueCountText, value ?? "0");
+        }
+
+        public string RecentTelemetryDeviceFilter
+        {
+            get => _recentTelemetryDeviceFilter;
+            set
+            {
+                if (SetProperty(ref _recentTelemetryDeviceFilter, value ?? string.Empty) &&
+                    !_suppressRecentTelemetryRefresh)
+                {
+                    RefreshRecentTelemetryView(resetPage: true);
+                }
+            }
+        }
+
+        public string RecentTelemetryTimeFilter
+        {
+            get => _recentTelemetryTimeFilter;
+            set
+            {
+                if (SetProperty(ref _recentTelemetryTimeFilter, value ?? "all") &&
+                    !_suppressRecentTelemetryRefresh)
+                {
+                    RefreshRecentTelemetryView(resetPage: true);
+                }
+            }
+        }
+
+        public string RecentTelemetryDataTypeFilter
+        {
+            get => _recentTelemetryDataTypeFilter;
+            set
+            {
+                if (SetProperty(ref _recentTelemetryDataTypeFilter, value ?? string.Empty) &&
+                    !_suppressRecentTelemetryRefresh)
+                {
+                    RefreshRecentTelemetryView(resetPage: true);
+                }
+            }
+        }
+
+        public string RecentTelemetryVersionFilter
+        {
+            get => _recentTelemetryVersionFilter;
+            set
+            {
+                if (SetProperty(ref _recentTelemetryVersionFilter, value ?? string.Empty) &&
+                    !_suppressRecentTelemetryRefresh)
+                {
+                    RefreshRecentTelemetryView(resetPage: true);
+                }
+            }
+        }
+
+        public string RecentTelemetryEnvironmentFilter
+        {
+            get => _recentTelemetryEnvironmentFilter;
+            set
+            {
+                if (SetProperty(ref _recentTelemetryEnvironmentFilter, value ?? string.Empty) &&
+                    !_suppressRecentTelemetryRefresh)
+                {
+                    RefreshRecentTelemetryView(resetPage: true);
+                }
+            }
+        }
+
+        public string RecentTelemetryCountText
+        {
+            get => _recentTelemetryCountText;
+            private set => SetProperty(ref _recentTelemetryCountText, value ?? string.Empty);
+        }
+
+        public bool HasMoreRecentTelemetry
+        {
+            get => _hasMoreRecentTelemetry;
+            private set => SetProperty(ref _hasMoreRecentTelemetry, value);
         }
 
         public string DeveloperPlatformSiteUrl => Settings.DeveloperPlatformSiteUrl;
@@ -355,7 +451,9 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 Task<List<DeveloperTelemetryIssue>> issuesTask =
                     _developerClient.GetTelemetryIssuesAsync(softwareId);
                 Task<List<DeveloperTelemetryDataRow>> recentTask =
-                    _developerClient.GetRecentTelemetryAsync(softwareId, 20);
+                    _developerClient.GetRecentTelemetryAsync(
+                        softwareId,
+                        RecentTelemetryFetchLimit);
                 await Task.WhenAll(
                     totalStatsTask,
                     traceStatsTask,
@@ -822,7 +920,7 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 TelemetryIssues.Add(new TelemetryIssueRowViewModel(issue));
             }
 
-            RecentTelemetry.Clear();
+            _allRecentTelemetry.Clear();
             foreach (DeveloperTelemetryDataRow row in
                      recent ?? Array.Empty<DeveloperTelemetryDataRow>())
             {
@@ -830,8 +928,10 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 string displayVersion = ResolveTelemetryDisplayVersion(
                     mapping,
                     normalizationNotes);
-                RecentTelemetry.Add(new TelemetryDataRowViewModel(row, displayVersion));
+                _allRecentTelemetry.Add(new TelemetryDataRowViewModel(row, displayVersion));
             }
+            RebuildRecentTelemetryFilterOptions();
+            RefreshRecentTelemetryView(resetPage: true);
 
             long reportCount =
                 totalReportCount ?? stats?.TotalCount ?? traceAggregate?.ReportCount ?? 0;
@@ -856,6 +956,165 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 : Loc.Format(
                     "Telemetry_HistoricalVersionNormalized",
                     string.Join("；", distinctNotes));
+        }
+
+        private void RebuildRecentTelemetryFilterOptions()
+        {
+            _suppressRecentTelemetryRefresh = true;
+            string allLabel = Loc.Get("Telemetry_FilterAll");
+
+            RecentTelemetryTypeOptions.Clear();
+            RecentTelemetryTypeOptions.Add(new TelemetryFilterOption(string.Empty, allLabel));
+            foreach (string dataType in _allRecentTelemetry
+                         .Select(row => row.DataType)
+                         .Where(value => !string.IsNullOrWhiteSpace(value))
+                         .Distinct(StringComparer.OrdinalIgnoreCase)
+                         .OrderBy(value => value == "trace" ? 0 : value == "log" ? 1 : 2)
+                         .ThenBy(value => value, StringComparer.OrdinalIgnoreCase))
+            {
+                RecentTelemetryTypeOptions.Add(
+                    new TelemetryFilterOption(dataType, dataType));
+            }
+
+            RecentTelemetryVersionOptions.Clear();
+            RecentTelemetryVersionOptions.Add(new TelemetryFilterOption(string.Empty, allLabel));
+            var versionComparer = Comparer<string>.Create(
+                TelemetryVersionNormalizer.CompareVersions);
+            foreach (string version in _allRecentTelemetry
+                         .Select(row => row.Version)
+                         .Where(value => !string.IsNullOrWhiteSpace(value))
+                         .Distinct(StringComparer.OrdinalIgnoreCase)
+                         .OrderByDescending(value => value, versionComparer))
+            {
+                RecentTelemetryVersionOptions.Add(
+                    new TelemetryFilterOption(version, version));
+            }
+
+            RecentTelemetryEnvironmentOptions.Clear();
+            RecentTelemetryEnvironmentOptions.Add(new TelemetryFilterOption(string.Empty, allLabel));
+            foreach (string environment in _allRecentTelemetry
+                         .Select(row => row.Environment)
+                         .Where(value => !string.IsNullOrWhiteSpace(value))
+                         .Distinct(StringComparer.OrdinalIgnoreCase)
+                         .OrderBy(value => value, StringComparer.OrdinalIgnoreCase))
+            {
+                RecentTelemetryEnvironmentOptions.Add(
+                    new TelemetryFilterOption(environment, environment));
+            }
+
+            _recentTelemetryDeviceFilter = string.Empty;
+            _recentTelemetryTimeFilter = "all";
+            _recentTelemetryDataTypeFilter = string.Empty;
+            _recentTelemetryVersionFilter = string.Empty;
+            _recentTelemetryEnvironmentFilter = string.Empty;
+            OnPropertyChanged(nameof(RecentTelemetryDeviceFilter));
+            OnPropertyChanged(nameof(RecentTelemetryTimeFilter));
+            OnPropertyChanged(nameof(RecentTelemetryDataTypeFilter));
+            OnPropertyChanged(nameof(RecentTelemetryVersionFilter));
+            OnPropertyChanged(nameof(RecentTelemetryEnvironmentFilter));
+            _suppressRecentTelemetryRefresh = false;
+        }
+
+        private void RefreshRecentTelemetryView(bool resetPage)
+        {
+            if (resetPage)
+                _recentTelemetryVisibleCount = RecentTelemetryPageSize;
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            List<TelemetryDataRowViewModel> matched = _allRecentTelemetry
+                .Where(row => MatchesRecentTelemetryFilter(
+                    row,
+                    _recentTelemetryDeviceFilter,
+                    _recentTelemetryTimeFilter,
+                    _recentTelemetryDataTypeFilter,
+                    _recentTelemetryVersionFilter,
+                    _recentTelemetryEnvironmentFilter,
+                    now))
+                .ToList();
+
+            RecentTelemetry.Clear();
+            foreach (TelemetryDataRowViewModel row in matched.Take(_recentTelemetryVisibleCount))
+                RecentTelemetry.Add(row);
+
+            RecentTelemetryCountText = Loc.Format(
+                "Telemetry_RecentCount",
+                RecentTelemetry.Count,
+                matched.Count,
+                _allRecentTelemetry.Count);
+            HasMoreRecentTelemetry = RecentTelemetry.Count < matched.Count;
+        }
+
+        internal void LoadMoreRecentTelemetry()
+        {
+            if (!HasMoreRecentTelemetry)
+                return;
+            _recentTelemetryVisibleCount += RecentTelemetryPageSize;
+            RefreshRecentTelemetryView(resetPage: false);
+        }
+
+        internal static bool MatchesRecentTelemetryFilter(
+            TelemetryDataRowViewModel row,
+            string deviceFilter,
+            string timeFilter,
+            string dataTypeFilter,
+            string versionFilter,
+            string environmentFilter,
+            DateTimeOffset now)
+        {
+            if (row == null)
+                return false;
+            if (!string.IsNullOrWhiteSpace(dataTypeFilter) &&
+                !string.Equals(row.DataType, dataTypeFilter, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            if (!string.IsNullOrWhiteSpace(versionFilter) &&
+                !string.Equals(row.Version, versionFilter, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            if (!string.IsNullOrWhiteSpace(environmentFilter) &&
+                !string.Equals(
+                    row.Environment,
+                    environmentFilter,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            string timeKey = (timeFilter ?? "all").Trim().ToLowerInvariant();
+            if (timeKey != "all")
+            {
+                TimeSpan? window = timeKey switch
+                {
+                    "30m" => TimeSpan.FromMinutes(30),
+                    "1h" => TimeSpan.FromHours(1),
+                    "6h" => TimeSpan.FromHours(6),
+                    "24h" => TimeSpan.FromHours(24),
+                    "7d" => TimeSpan.FromDays(7),
+                    _ => null
+                };
+                if (window.HasValue &&
+                    (!row.Timestamp.HasValue ||
+                     row.Timestamp.Value.ToUniversalTime() < now.ToUniversalTime() - window.Value))
+                {
+                    return false;
+                }
+            }
+
+            string query = (deviceFilter ?? string.Empty).Trim();
+            if (query.Length == 0)
+                return true;
+            return Contains(row.DeviceId, query) ||
+                   Contains(row.Version, query) ||
+                   Contains(row.Environment, query) ||
+                   Contains(row.DataType, query) ||
+                   Contains(row.ContentPreview, query);
+        }
+
+        private static bool Contains(string value, string query)
+        {
+            return !string.IsNullOrWhiteSpace(value) &&
+                   value.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         private static string FormatTelemetryChannelLabel(string channel)
@@ -937,7 +1196,26 @@ namespace InkCanvas.ReleaseManager.ViewModels
             EnvironmentDistribution.Clear();
             OsDistribution.Clear();
             TelemetryIssues.Clear();
+            _allRecentTelemetry.Clear();
             RecentTelemetry.Clear();
+            _suppressRecentTelemetryRefresh = true;
+            RecentTelemetryTypeOptions.Clear();
+            RecentTelemetryVersionOptions.Clear();
+            RecentTelemetryEnvironmentOptions.Clear();
+            _recentTelemetryDeviceFilter = string.Empty;
+            _recentTelemetryTimeFilter = "all";
+            _recentTelemetryDataTypeFilter = string.Empty;
+            _recentTelemetryVersionFilter = string.Empty;
+            _recentTelemetryEnvironmentFilter = string.Empty;
+            OnPropertyChanged(nameof(RecentTelemetryDeviceFilter));
+            OnPropertyChanged(nameof(RecentTelemetryTimeFilter));
+            OnPropertyChanged(nameof(RecentTelemetryDataTypeFilter));
+            OnPropertyChanged(nameof(RecentTelemetryVersionFilter));
+            OnPropertyChanged(nameof(RecentTelemetryEnvironmentFilter));
+            _suppressRecentTelemetryRefresh = false;
+            _recentTelemetryVisibleCount = RecentTelemetryPageSize;
+            HasMoreRecentTelemetry = false;
+            RecentTelemetryCountText = Loc.Format("Telemetry_RecentCount", 0, 0, 0);
         }
 
         private void SaveDeveloperPlatformSession()
