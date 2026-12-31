@@ -30,6 +30,13 @@
     -->
     <Grid x:Name="RootGrid" Background="{x:Null}">
         <!--
+            D3D11 展台摄像头只能位于主窗口 WPF 内容之上；展台笔模式下把 WPF/多线程湿墨迹层
+            临时搬到这里，保证湿墨迹仍显示在摄像头画面上方且不新增任何窗口。
+        -->
+        <Grid x:Name="BoothInkWetOverlayLayer"
+              Background="{x:Null}"
+              IsHitTestVisible="False" />
+        <!--
             激光笔与渐隐墨迹纯视觉穿透层：位于主窗口 topMost DComp 干墨迹之上，
             但位于选择工具栏、白板/展台工具栏与浮动工具栏之下；IsHitTestVisible="False"
             保证 ScreenChromeWindow 的 WM_NCHITTEST 命中测试直接返回 HTTRANSPARENT，不拦截任何点击或书写。

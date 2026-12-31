@@ -11,7 +11,7 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
     /// The Vmr9Allocator is a custom allocator for the VideoMixingRenderer9
     /// </summary>
     [ComVisible(true)]
-    public class Vmr9Allocator: IVMRSurfaceAllocator9, IVMRImagePresenter9, ICustomAllocator
+    public class Vmr9Allocator: IVMRSurfaceAllocator9, IVMRImagePresenter9, ICustomAllocator, ISharedVideoTextureAllocator
     {
         internal const string VMR9_ERROR = "Do you have the graphics driver and DirectX properly installed?";
 
@@ -88,6 +88,33 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
         /// Private texture for YUV stuffs
         /// </summary>
         private IDirect3DTexture9 m_privateTexture;
+
+        // Optional GPU-side mirror used by D3D11 hosts. The standard VMR9 surface
+        // still feeds WPF's D3DImage, so the WPF renderer remains a complete fallback.
+        private IDirect3DTexture9 m_sharedOutputTexture;
+        private IDirect3DSurface9 m_sharedOutputSurface;
+        private IntPtr m_sharedOutputHandle;
+        private int m_outputWidth;
+        private int m_outputHeight;
+        private int m_sharedOutputWidth;
+        private int m_sharedOutputHeight;
+        private long m_sharedFrameId;
+        private bool m_enableSharedTextureOutput;
+
+        public bool EnableSharedTextureOutput
+        {
+            get => m_enableSharedTextureOutput;
+            set
+            {
+                if (m_enableSharedTextureOutput == value)
+                    return;
+                m_enableSharedTextureOutput = value;
+                if (!value)
+                    ReleaseSharedOutputTexture();
+            }
+        }
+
+        public event EventHandler<SharedVideoTextureFrameEventArgs> SharedTextureFrameAvailable;
 
         [DllImport("user32.dll", SetLastError = false)]
         private static extern IntPtr GetDesktopWindow();
@@ -238,6 +265,11 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
             VMR9PresentationInfo presInfo = lpPresInfo;
 
             int hr = 0;
+            bool sharedFrameReady = false;
+            IntPtr sharedHandle = IntPtr.Zero;
+            int sharedWidth = 0;
+            int sharedHeight = 0;
+            long sharedFrameId = 0;
 
             try
             {
@@ -254,10 +286,41 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
                                                   0);
                     if (hr < 0)
                         return hr;
+
+                    if (m_enableSharedTextureOutput
+                        && m_outputWidth > 0 && m_outputHeight > 0
+                        && EnsureSharedOutputTexture(m_outputWidth, m_outputHeight))
+                    {
+                        hr = m_device.StretchRect(
+                            presInfo.lpSurf,
+                            presInfo.rcSrc,
+                            m_sharedOutputSurface,
+                            new DsRect(0, 0, m_sharedOutputWidth, m_sharedOutputHeight),
+                            0);
+                        if (hr >= 0 && m_sharedOutputHandle != IntPtr.Zero)
+                        {
+                            sharedFrameReady = true;
+                            sharedHandle = m_sharedOutputHandle;
+                            sharedWidth = m_sharedOutputWidth;
+                            sharedHeight = m_sharedOutputHeight;
+                            sharedFrameId = Interlocked.Increment(ref m_sharedFrameId);
+                        }
+                        else
+                        {
+                            ReleaseSharedOutputTexture();
+                            hr = 0;
+                        }
+                    }
                 }
 
                 /* Notify to our listeners we just got a new frame */
                 InvokeNewAllocatorFrame();
+
+                if (sharedFrameReady)
+                    SharedTextureFrameAvailable?.Invoke(
+                        this,
+                        new SharedVideoTextureFrameEventArgs(
+                            sharedHandle, sharedWidth, sharedHeight, sharedFrameId));
 
                 hr = 0;
             }
@@ -345,6 +408,14 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
 
                 lock (m_staticLock)
                 {
+                    if (m_outputWidth != (int)lpAllocInfo.dwWidth
+                        || m_outputHeight != (int)lpAllocInfo.dwHeight)
+                    {
+                        ReleaseSharedOutputTexture();
+                        m_outputWidth = (int)lpAllocInfo.dwWidth;
+                        m_outputHeight = (int)lpAllocInfo.dwHeight;
+                    }
+
                     /* These two pointers are passed to the the helper
                      * to create our D3D surfaces */
                     var pDevice = GetComPointer(m_device);
@@ -582,6 +653,8 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
         {
             lock (m_instanceLock)
             {
+                ReleaseSharedOutputTexture();
+
                 if(m_privateSurface != null)
                 {
                     Marshal.ReleaseComObject(m_privateSurface);
@@ -610,6 +683,89 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
                  * so the rest of our code knows it is invalid */
                 DxSurfaces = null;
             }
+        }
+
+        private unsafe bool EnsureSharedOutputTexture(int width, int height)
+        {
+            if (!m_enableSharedTextureOutput || m_d3dEx == null
+                || m_device == null || width <= 0 || height <= 0)
+                return false;
+            if (m_sharedOutputTexture != null
+                && m_sharedOutputSurface != null
+                && m_sharedOutputWidth == width
+                && m_sharedOutputHeight == height)
+                return true;
+
+            ReleaseSharedOutputTexture();
+            IntPtr devicePtr = GetComPointer(m_device);
+            if (devicePtr == IntPtr.Zero)
+                return false;
+
+            IntPtr texturePtr = IntPtr.Zero;
+            IntPtr sharedHandle = IntPtr.Zero;
+            try
+            {
+                IntPtr* vtbl = *(IntPtr**)devicePtr;
+                // IDirect3DDevice9Ex::CreateTexture (vtable slot 23).
+                var createTexture =
+                    (delegate* unmanaged[Stdcall]<IntPtr, uint, uint, uint, uint, uint, uint, IntPtr*, IntPtr*, int>)
+                    vtbl[23];
+                // D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT.
+                int hr = createTexture(
+                    devicePtr,
+                    (uint)width,
+                    (uint)height,
+                    1,
+                    0x00000001,
+                    21,
+                    0,
+                    &texturePtr,
+                    &sharedHandle);
+                if (hr < 0 || texturePtr == IntPtr.Zero || sharedHandle == IntPtr.Zero)
+                    return false;
+
+                var texture = (IDirect3DTexture9)Marshal.GetObjectForIUnknown(texturePtr);
+                Marshal.Release(texturePtr);
+                texturePtr = IntPtr.Zero;
+
+                hr = texture.GetSurfaceLevel(0, out IDirect3DSurface9 surface);
+                if (hr < 0 || surface == null)
+                {
+                    Marshal.ReleaseComObject(texture);
+                    return false;
+                }
+
+                m_sharedOutputTexture = texture;
+                m_sharedOutputSurface = surface;
+                m_sharedOutputHandle = sharedHandle;
+                m_sharedOutputWidth = width;
+                m_sharedOutputHeight = height;
+                return true;
+            }
+            catch
+            {
+                if (texturePtr != IntPtr.Zero)
+                    Marshal.Release(texturePtr);
+                ReleaseSharedOutputTexture();
+                return false;
+            }
+        }
+
+        private void ReleaseSharedOutputTexture()
+        {
+            if (m_sharedOutputSurface != null)
+            {
+                Marshal.ReleaseComObject(m_sharedOutputSurface);
+                m_sharedOutputSurface = null;
+            }
+            if (m_sharedOutputTexture != null)
+            {
+                Marshal.ReleaseComObject(m_sharedOutputTexture);
+                m_sharedOutputTexture = null;
+            }
+            m_sharedOutputHandle = IntPtr.Zero;
+            m_sharedOutputWidth = 0;
+            m_sharedOutputHeight = 0;
         }
     }
 }

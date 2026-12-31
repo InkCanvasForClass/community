@@ -24,7 +24,8 @@ namespace Ink_Canvas
         internal bool IsGpuInkActive => _gpuInkHost?.IsActive == true;
 
         internal bool IsDirectCompositionLiveOverlayCandidate =>
-            _gpuInkHost?.CanAcceptDirectCompositionLiveStrokes == true
+            !_isVideoPresenterSpecialMode
+            && _gpuInkHost?.CanAcceptDirectCompositionLiveStrokes == true
             && !HasActiveLiveGpuAreaErasers();
 
         internal bool IsDirectCompositionLivePresentRetryPending =>
@@ -118,6 +119,15 @@ namespace Ink_Canvas
 
         private void SyncDirectCompositionLiveStrokes()
         {
+            // 视频展台湿墨迹固定走 WPF/WinRT；DComp 只负责展台已提交的干墨迹和摄像头画面。
+            if (_isVideoPresenterSpecialMode)
+            {
+                CancelDirectCompositionLiveRetry();
+                _gpuInkHost?.ClearDirectCompositionLiveOverlay();
+                RestoreWpfLiveInkRendering();
+                return;
+            }
+
             if (HasActiveLiveGpuAreaErasers())
                 return;
 

@@ -28,6 +28,7 @@ namespace Ink_Canvas.Windows
 
         internal ClickThroughShadowHost ShadowHost => _shadowHost;
         internal System.Windows.Controls.Canvas LaserOverlayHost => LaserOverlayLayer;
+        internal Grid BoothInkWetOverlayHost => BoothInkWetOverlayLayer;
         internal Grid SelectionChromeHost => SelectionChromeLayer;
         internal Grid BoardToolbarOverlayHost => BoardToolbarOverlayLayer;
         internal Grid BoardToolbarOverlayContentHost => BoardToolbarOverlayContentLayer;

@@ -433,6 +433,31 @@ namespace Ink_Canvas.Ink.Gpu
         public bool UsingD3DImage => _usingD3DImage && _d3dImage != null;
         internal bool UsingDirectComposition =>
             _usingDComp && _dcompPresenter?.IsActive == true;
+        internal bool PresentDirectCompositionVideoFrame(
+            IntPtr sharedHandle,
+            int sourceWidth,
+            int sourceHeight,
+            int outputWidth,
+            int outputHeight)
+        {
+            if (!UsingDirectComposition)
+                return false;
+            bool presented = _dcompPresenter.PresentVideoFrame(
+                sharedHandle, sourceWidth, sourceHeight, outputWidth, outputHeight);
+            if (!presented && !string.IsNullOrWhiteSpace(_dcompPresenter.LastFailure))
+                _lastFailureReason = _dcompPresenter.LastFailure;
+            return presented;
+        }
+        internal bool SetDirectCompositionVideoVisible(bool visible)
+            => UsingDirectComposition && _dcompPresenter.SetVideoVisible(visible);
+        internal bool SetDirectCompositionVideoTransform(Matrix3x2 physicalTransform)
+            => UsingDirectComposition && _dcompPresenter.SetVideoTransform(physicalTransform);
+        internal void ClearDirectCompositionVideo()
+            => _dcompPresenter?.ClearVideo();
+        internal System.Windows.Media.Imaging.BitmapSource CaptureDirectCompositionVideoFrame()
+            => UsingDirectComposition ? _dcompPresenter.CaptureVideoFrame() : null;
+        internal System.Windows.Media.Imaging.BitmapSource CaptureDirectCompositionVideoOutputFrame()
+            => UsingDirectComposition ? _dcompPresenter.CaptureVideoOutputFrame() : null;
         internal bool UsesDirectCompositionLayout => _preferDComp;
         internal IntPtr DirectCompositionTargetHandle =>
             UsingDirectComposition ? _dcompPresenter.TargetHwnd : IntPtr.Zero;

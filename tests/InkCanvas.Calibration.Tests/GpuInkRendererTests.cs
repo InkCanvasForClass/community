@@ -17,6 +17,9 @@ using Ink_Canvas.Controls;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Ink.Gpu;
 using Ink_Canvas.UInk;
+using Vortice.Direct3D;
+using Vortice.Direct3D11;
+using Vortice.DXGI;
 
 namespace InkCanvas.Calibration.Tests
 {
@@ -62,6 +65,7 @@ namespace InkCanvas.Calibration.Tests
                 TestTileBoundaryHasNoSeamAlphaDrop();
                 TestIncrementalDirectCompositionLiveStrokesAndIdleHudStatus();
                 TestDirectCompositionHostPresent();
+                TestDirectCompositionVideoLayerBelowInkAndReadback();
                 TestD3D11MultiMouseCursorOverlay();
                 TestWin32LayeredMultiMouseCursorOverlay();
                 TestRealUInkBenchmark();
@@ -1961,6 +1965,192 @@ namespace InkCanvas.Calibration.Tests
                 "Initialize(preserveD3D9Failure: true) must not recreate D3D9Ex bridge when _d3d9BridgeFailed is true");
 
             Console.WriteLine($"  [PASS] TestRecoveryFlagsAndPreservedD3D9Failure ({(GpuInkD3D11Engine.FeatureLevelsOverride != null ? "SM4.0" : "SM5.0")})");
+        }
+
+        private static void TestDirectCompositionVideoLayerBelowInkAndReadback()
+        {
+            bool savedDComp = GpuInkD3D11Engine.PreferDirectCompositionPresent;
+            bool savedBitmap = GpuInkD3D11Engine.PreferWriteableBitmapPresent;
+            GpuInkD3D11Engine.PreferDirectCompositionPresent = true;
+            GpuInkD3D11Engine.PreferWriteableBitmapPresent = false;
+            Window window = null;
+            GpuInkCanvasHost host = null;
+            ID3D11Device sourceDevice = null;
+            try
+            {
+                var inkCanvas = new System.Windows.Controls.InkCanvas
+                {
+                    Width = 480,
+                    Height = 320,
+                    Background = Brushes.Transparent,
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Top
+                };
+                var root = new Grid();
+                root.Children.Add(inkCanvas);
+                window = new PerformanceTransparentWin
+                {
+                    Width = 520,
+                    Height = 360,
+                    Content = root,
+                    ResizeMode = ResizeMode.NoResize,
+                    ShowInTaskbar = false,
+                    WindowStartupLocation = WindowStartupLocation.Manual,
+                    Topmost = true,
+                    Left = 60,
+                    Top = 60
+                };
+                inkCanvas.Strokes.Add(new Stroke(
+                    new StylusPointCollection
+                    {
+                        new StylusPoint(80, 120, 0.5f),
+                        new StylusPoint(280, 120, 0.5f)
+                    },
+                    new DrawingAttributes
+                    {
+                        Color = Colors.Red,
+                        Width = 12,
+                        Height = 12,
+                        IgnorePressure = true
+                    }));
+                window.Show();
+                PumpDispatcher(TimeSpan.FromMilliseconds(80));
+                host = GpuInkCanvasHost.TryAttach(inkCanvas);
+                Check(host != null && host.IsActive, "Video layer GPU host attach failed");
+                host.FlushNow();
+                PumpDispatcher(TimeSpan.FromMilliseconds(80));
+                Check(host.UsingDirectComposition, "Video layer requires the DirectComposition host");
+                DpiScale dpi = VisualTreeHelper.GetDpi(window);
+                int outputWidth = Math.Max(1, (int)Math.Round(window.ActualWidth * dpi.DpiScaleX));
+                int outputHeight = Math.Max(1, (int)Math.Round(window.ActualHeight * dpi.DpiScaleY));
+
+                DriverType driver = host.IsHardware ? DriverType.Hardware : DriverType.Warp;
+                sourceDevice = D3D11.D3D11CreateDevice(
+                    driver,
+                    DeviceCreationFlags.BgraSupport,
+                    null);
+                Check(sourceDevice != null, "Could not create camera test D3D11 device");
+                using ID3D11Texture2D sharedTexture = sourceDevice.CreateTexture2D(
+                    new Texture2DDescription
+                    {
+                        Width = 64,
+                        Height = 64,
+                        MipLevels = 1,
+                        ArraySize = 1,
+                        Format = Format.B8G8R8A8_UNorm,
+                        SampleDescription = new SampleDescription(1, 0),
+                        Usage = ResourceUsage.Default,
+                        BindFlags = BindFlags.RenderTarget | BindFlags.ShaderResource,
+                        MiscFlags = ResourceOptionFlags.Shared
+                    });
+                using (ID3D11RenderTargetView rtv = sourceDevice.CreateRenderTargetView(sharedTexture))
+                {
+                    ID3D11DeviceContext context = sourceDevice.ImmediateContext;
+                    context.ClearRenderTargetView(
+                        rtv, new Vortice.Mathematics.Color4(0f, 1f, 0f, 1f));
+                    context.Flush();
+                }
+                using var dxgiResource = sharedTexture.QueryInterface<IDXGIResource>();
+                IntPtr sharedHandle = dxgiResource.SharedHandle;
+                Check(sharedHandle != IntPtr.Zero, "Shared video texture did not expose a DXGI handle");
+                Check(host.SetDirectCompositionVideoTransform(
+                        new System.Numerics.Matrix3x2(
+                            (float)(inkCanvas.ActualWidth * dpi.DpiScaleX / outputWidth), 0,
+                            0, (float)(inkCanvas.ActualHeight * dpi.DpiScaleY / outputHeight), 0, 0)),
+                    "D3D11 video layer failed to apply its transform");
+                Check(host.SetDirectCompositionVideoVisible(true),
+                    "D3D11 video layer failed to become visible");
+                Check(host.PresentDirectCompositionVideoFrame(
+                        sharedHandle, 64, 64, outputWidth, outputHeight),
+                    "D3D11 video layer failed to open/present the camera frame: "
+                    + host.Engine.LastFailureReason);
+                PumpDispatcher(TimeSpan.FromMilliseconds(80));
+
+                var readback = host.CaptureDirectCompositionVideoFrame();
+                Check(readback != null && readback.PixelWidth == 64 && readback.PixelHeight == 64,
+                    "D3D11 camera readback did not return the presented frame");
+                var converted = new FormatConvertedBitmap(
+                    readback, PixelFormats.Bgra32, null, 0);
+                byte[] pixels = new byte[64 * 64 * 4];
+                converted.CopyPixels(pixels, 64 * 4, 0);
+                int center = (32 * 64 + 32) * 4;
+                Check(pixels[center + 1] > 200
+                      && pixels[center] < 40
+                      && pixels[center + 2] < 40,
+                    $"D3D11 camera readback pixel mismatch: B={pixels[center]}, G={pixels[center + 1]}, R={pixels[center + 2]}");
+                var outputReadback = host.CaptureDirectCompositionVideoOutputFrame();
+                Check(outputReadback != null
+                      && outputReadback.PixelWidth == outputWidth
+                      && outputReadback.PixelHeight == outputHeight,
+                    "D3D11 camera output readback did not match the full-window staging surface");
+                byte[] outputPixels = new byte[outputWidth * outputHeight * 4];
+                outputReadback.CopyPixels(outputPixels, outputWidth * 4, 0);
+                int outputCenter = ((outputHeight / 2) * outputWidth + outputWidth / 2) * 4;
+                Check(outputPixels[outputCenter + 1] > 200
+                      && outputPixels[outputCenter] < 40
+                      && outputPixels[outputCenter + 2] < 40,
+                    $"D3D11 camera shader did not scale across the output surface: " +
+                    $"B={outputPixels[outputCenter]}, G={outputPixels[outputCenter + 1]}, R={outputPixels[outputCenter + 2]}");
+
+                Point cameraPoint = inkCanvas.PointToScreen(new Point(350, 240));
+                Point inkPoint = inkCanvas.PointToScreen(new Point(180, 120));
+                bool verifyDesktop = ProbeDesktopCapture(window, cameraPoint);
+                if (verifyDesktop)
+                {
+                    var cameraPixel = SampleDesktopPixel(cameraPoint);
+                    var topLeftPixel = SampleDesktopPixel(
+                        inkCanvas.PointToScreen(new Point(12, 12)));
+                    object presenter = typeof(GpuInkD3D11Engine)
+                        .GetField("_dcompPresenter",
+                            BindingFlags.Instance | BindingFlags.NonPublic)
+                        ?.GetValue(host.Engine);
+                    string presenterState = presenter == null
+                        ? "null"
+                        : $"videoVisible={Field<bool>(presenter, "_videoVisible")} " +
+                          $"hasSwapChain={Field<IDXGISwapChain1>(presenter, "_videoSwapChain") != null} " +
+                          $"rootAttached={Field<bool>(presenter, "_rootAttached")} " +
+                          $"transform={Field<System.Numerics.Matrix3x2>(presenter, "_videoAppliedTransform")}";
+                    Check(cameraPixel.G > 180 && cameraPixel.R < 80 && cameraPixel.B < 80,
+                        $"D3D11 camera frame was not visible in the main window: " +
+                        $"RGB=({cameraPixel.R},{cameraPixel.G},{cameraPixel.B}) " +
+                        $"topLeft=({topLeftPixel.R},{topLeftPixel.G},{topLeftPixel.B}) {presenterState}");
+                    var inkPixel = SampleDesktopPixel(inkPoint);
+                    Check(inkPixel.R > 180 && inkPixel.G < 100 && inkPixel.B < 100,
+                        $"Dry ink was not composited above the camera layer: RGB=({inkPixel.R},{inkPixel.G},{inkPixel.B})");
+                }
+
+                // Exercise the actual VMR9 allocator shared-output path used by DirectShow.
+                using (var allocator =
+                       new WPFMediaKit.DirectShow.MediaPlayers.Vmr9Allocator())
+                {
+                    allocator.EnableSharedTextureOutput = true;
+                    var ensure = typeof(WPFMediaKit.DirectShow.MediaPlayers.Vmr9Allocator)
+                        .GetMethod("EnsureSharedOutputTexture",
+                            BindingFlags.Instance | BindingFlags.NonPublic);
+                    Check(ensure != null && (bool)ensure.Invoke(allocator, new object[] { 64, 64 }),
+                        "VMR9 allocator did not create its shared D3D9Ex output texture");
+                    IntPtr vmrSharedHandle = (IntPtr)typeof(
+                            WPFMediaKit.DirectShow.MediaPlayers.Vmr9Allocator)
+                        .GetField("m_sharedOutputHandle",
+                            BindingFlags.Instance | BindingFlags.NonPublic)
+                        .GetValue(allocator);
+                    Check(vmrSharedHandle != IntPtr.Zero
+                          && host.PresentDirectCompositionVideoFrame(
+                              vmrSharedHandle, 64, 64, outputWidth, outputHeight),
+                        "D3D11/DComp could not open the VMR9 shared camera texture");
+                }
+
+                host.ClearDirectCompositionVideo();
+                PumpDispatcher(TimeSpan.FromMilliseconds(40));
+            }
+            finally
+            {
+                sourceDevice?.Dispose();
+                host?.Dispose();
+                try { window?.Close(); } catch { }
+                GpuInkD3D11Engine.PreferDirectCompositionPresent = savedDComp;
+                GpuInkD3D11Engine.PreferWriteableBitmapPresent = savedBitmap;
+            }
         }
 
         private static void TestD3D11MultiMouseCursorOverlay()

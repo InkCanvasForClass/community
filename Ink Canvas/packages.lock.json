@@ -208,6 +208,16 @@
         "resolved": "0.1.1",
         "contentHash": "KDChvkHaMOnpXheIXV+ehMg/NjFT3VBoJG2g+5ab1cn7fJUMlKcqcpj1p2J00NYIHWs4klUsqJKky8Dnfeb41Q=="
       },
+      "Vortice.D3DCompiler": {
+        "type": "Direct",
+        "requested": "[3.8.3, )",
+        "resolved": "3.8.3",
+        "contentHash": "OmGPMhf/xnD8/HZ0ms1x7xSFyz+6e6mveCqhu0EioMFQYKJM35/ZVLLo+FIB5KpsrlqhM/jvYHYPAxu45YONGg==",
+        "dependencies": {
+          "SharpGen.Runtime": "2.4.2-beta",
+          "Vortice.DirectX": "3.8.3"
+        }
+      },
       "Vortice.Direct2D1": {
         "type": "Direct",
         "requested": "[3.8.3, )",

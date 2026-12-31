@@ -318,11 +318,39 @@ namespace WPFMediaKit.DirectShow.Controls
             InvokeNewVideoSample(e);
         }
 
+        private bool _enableSharedTextureOutput;
+
+        public bool EnableSharedTextureOutput
+        {
+            get => _enableSharedTextureOutput;
+            set
+            {
+                if (_enableSharedTextureOutput == value)
+                    return;
+                _enableSharedTextureOutput = value;
+                var player = VideoCapturePlayer;
+                if (player == null)
+                    return;
+                player.Dispatcher.BeginInvoke(
+                    new Action(() => player.EnableSharedTextureOutput = value));
+            }
+        }
+
+        public event EventHandler<SharedVideoTextureFrameEventArgs> SharedTextureFrameAvailable;
+
+        private void PlayerSharedTextureFrameAvailable(
+            object sender,
+            SharedVideoTextureFrameEventArgs e)
+        {
+            SharedTextureFrameAvailable?.Invoke(this, e);
+        }
+
         protected override void InitializeMediaPlayer()
         {
             base.InitializeMediaPlayer();
 
             VideoCapturePlayer.NewVideoSample += PlayerNewVideoSample;
+            VideoCapturePlayer.SharedTextureFrameAvailable += PlayerSharedTextureFrameAvailable;
         }
 
         protected VideoCapturePlayer VideoCapturePlayer
@@ -356,6 +384,7 @@ namespace WPFMediaKit.DirectShow.Controls
             bool enableLavDecoder = EnableLavDecoder;
             bool preferH264 = PreferH264;
             string filename = OutputFileName;
+            bool enableSharedTextureOutput = EnableSharedTextureOutput;
 
             if (VideoCapturePlayer != null)
             {
@@ -374,6 +403,7 @@ namespace WPFMediaKit.DirectShow.Controls
                 VideoCapturePlayer.DesiredWidth = width;
                 VideoCapturePlayer.DesiredHeight = height;
                 VideoCapturePlayer.FileName = filename;
+                VideoCapturePlayer.EnableSharedTextureOutput = enableSharedTextureOutput;
             });
         }
 

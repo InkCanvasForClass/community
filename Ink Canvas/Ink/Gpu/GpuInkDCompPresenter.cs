@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Ink_Canvas.Helpers;
 using SharpGen.Runtime;
 using Vortice;
+using Vortice.D3DCompiler;
 using Vortice.Direct3D11;
 using Vortice.DirectComposition;
 using Vortice.DXGI;
@@ -34,7 +37,10 @@ namespace Ink_Canvas.Ink.Gpu
         private IDCompositionDevice _compositionDevice;
         private IDCompositionTarget _compositionTarget;
         private IDCompositionVisual _rootVisual;
+        private IDCompositionVisual _inkRootVisual;
         private IDCompositionVisual _canvasVisual;
+        private IDCompositionVisual _videoVisual;
+        private IDCompositionVisual _videoContentVisual;
         private readonly List<IDCompositionVisual> _canvasTileVisuals = new();
         private readonly List<RawRect> _canvasTileRects = new();
         private readonly List<RawRect> _exclusionScreenRects = new();
@@ -43,6 +49,23 @@ namespace Ink_Canvas.Ink.Gpu
         private IDXGISwapChain1 _retiredSwapChain;
         private ID3D11Texture2D _retiredBackBuffer;
         private bool _swapChainNeedsVisualBind;
+        private IDXGISwapChain1 _videoSwapChain;
+        private ID3D11Texture2D _videoBackBuffer;
+        private ID3D11Texture2D _videoSharedTexture;
+        private IntPtr _videoSharedHandle;
+        private ID3D11VertexShader _videoBlitVertexShader;
+        private ID3D11PixelShader _videoBlitPixelShader;
+        private ID3D11SamplerState _videoBlitSampler;
+        private ID3D11RasterizerState _videoBlitRasterizer;
+        private ID3D11Texture2D _videoOutputTexture;
+        private ID3D11Texture2D _videoReadbackStaging;
+        private int _videoWidth;
+        private int _videoHeight;
+        private int _lastVideoSourceWidth;
+        private int _lastVideoSourceHeight;
+        private bool _videoVisible;
+        private bool _videoContentBound;
+        private Matrix3x2 _videoAppliedTransform = Matrix3x2.Identity;
 
         private int _surfaceWidth;
         private int _surfaceHeight;
@@ -153,8 +176,14 @@ namespace Ink_Canvas.Ink.Gpu
             _compositionDevice.CreateTargetForHwnd(_ownerHwnd, true, out _compositionTarget)
                 .CheckError();
             _compositionDevice.CreateVisual(out _rootVisual).CheckError();
+            _compositionDevice.CreateVisual(out _inkRootVisual).CheckError();
             _compositionDevice.CreateVisual(out _canvasVisual).CheckError();
-            _rootVisual.AddVisual(_canvasVisual, false, null).CheckError();
+            _compositionDevice.CreateVisual(out _videoVisual).CheckError();
+            _compositionDevice.CreateVisual(out _videoContentVisual).CheckError();
+            _videoVisual.AddVisual(_videoContentVisual, false, null).CheckError();
+            _rootVisual.AddVisual(_videoVisual, false, null).CheckError();
+            _rootVisual.AddVisual(_inkRootVisual, true, _videoVisual).CheckError();
+            _inkRootVisual.AddVisual(_canvasVisual, false, null).CheckError();
             RebuildCanvasTiles();
 
             GpuInkZoomDiagnostics.Trace("dcomp-presenter-init",
@@ -556,7 +585,7 @@ namespace Ink_Canvas.Ink.Gpu
             Matrix3x2 physical = ToPhysicalMatrix(dipTransform, dpiX, dpiY);
             if (MatrixNearlyEqual(_appliedTransform, physical))
                 return false;
-            _rootVisual.SetTransform(physical).CheckError();
+            _inkRootVisual.SetTransform(physical).CheckError();
             _appliedTransform = physical;
             GpuInkZoomDiagnostics.TraceThrottled(
                 "dcomp-transform",
@@ -566,6 +595,360 @@ namespace Ink_Canvas.Ink.Gpu
                 $"tx={physical.M31:F2},ty={physical.M32:F2}] dpi={dpiX:F2}x{dpiY:F2}",
                 120);
             return true;
+        }
+
+        internal bool PresentVideoFrame(
+            IntPtr sharedHandle,
+            int sourceWidth,
+            int sourceHeight,
+            int outputWidth,
+            int outputHeight)
+        {
+            if (!IsActive || _compositionDevice == null
+                || sharedHandle == IntPtr.Zero
+                || sourceWidth <= 0 || sourceHeight <= 0
+                || outputWidth <= 0 || outputHeight <= 0)
+                return false;
+            try
+            {
+                if (_videoSharedTexture == null || _videoSharedHandle != sharedHandle)
+                {
+                    ReleaseVideoSwapChain();
+                    _videoSharedTexture?.Dispose();
+                    _videoSharedTexture = null;
+                    _videoSharedTexture = _device.OpenSharedResource<ID3D11Texture2D>(sharedHandle);
+                    _videoSharedHandle = sharedHandle;
+                }
+                if (_videoSharedTexture == null)
+                    return false;
+                _lastVideoSourceWidth = sourceWidth;
+                _lastVideoSourceHeight = sourceHeight;
+
+                if (_videoSwapChain == null || _videoBackBuffer == null
+                    || _videoWidth != outputWidth || _videoHeight != outputHeight)
+                {
+                    ReleaseVideoSwapChain();
+                    if (!TryCreateSwapChain(outputWidth, outputHeight, "video",
+                            out IDXGISwapChain1 swapChain,
+                            out ID3D11Texture2D backBuffer,
+                            out string failure))
+                    {
+                        LastFailure = failure;
+                        return false;
+                    }
+                    _videoSwapChain = swapChain;
+                    _videoBackBuffer = backBuffer;
+                    _videoWidth = outputWidth;
+                    _videoHeight = outputHeight;
+                }
+                if (_videoOutputTexture == null
+                    || _videoOutputTexture.Description.Width != (uint)outputWidth
+                    || _videoOutputTexture.Description.Height != (uint)outputHeight)
+                {
+                    _videoOutputTexture?.Dispose();
+                    _videoOutputTexture = _device.CreateTexture2D(
+                        new Texture2DDescription
+                        {
+                            Width = (uint)outputWidth,
+                            Height = (uint)outputHeight,
+                            MipLevels = 1,
+                            ArraySize = 1,
+                            Format = Format.B8G8R8A8_UNorm,
+                            SampleDescription = new SampleDescription(1, 0),
+                            Usage = ResourceUsage.Default,
+                            BindFlags = BindFlags.RenderTarget | BindFlags.ShaderResource,
+                            MiscFlags = ResourceOptionFlags.None
+                        });
+                }
+
+                Texture2DDescription sourceDesc = _videoSharedTexture.Description;
+                if (sourceWidth == outputWidth && sourceHeight == outputHeight
+                    && sourceDesc.Format == Format.B8G8R8A8_UNorm)
+                {
+                    _context.CopyResource(_videoOutputTexture, _videoSharedTexture);
+                }
+                else if (!BlitVideoFrameToOutput(
+                             sourceWidth, sourceHeight,
+                             outputWidth, outputHeight))
+                {
+                    return false;
+                }
+                _context.CopyResource(_videoBackBuffer, _videoOutputTexture);
+                if (_visible && !_rootAttached)
+                    AttachRootCore();
+                if (_videoVisible && !_videoContentBound)
+                {
+                    _videoContentVisual.SetContent(_videoSwapChain).CheckError();
+                    _compositionDevice.Commit().CheckError();
+                    _videoContentBound = true;
+                }
+                if (!_videoAppliedTransform.IsIdentity)
+                    _videoVisual.SetTransform(_videoAppliedTransform).CheckError();
+
+                var presentResult = _videoSwapChain.Present1(
+                    0, PresentFlags.None, new PresentParameters());
+                if (presentResult.Failure)
+                {
+                    LastFailure = $"Video Present1 failed: 0x{presentResult.Code:X8}";
+                    return false;
+                }
+                if (!_videoAppliedTransform.IsIdentity)
+                    _videoVisual.SetTransform(_videoAppliedTransform).CheckError();
+                _compositionDevice.Commit().CheckError();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                LastFailure = ex.Message;
+                ReleaseVideoSwapChain();
+                try { _videoContentVisual?.SetContent(null); } catch { }
+                return false;
+            }
+        }
+
+        private bool BlitVideoFrameToOutput(
+            int sourceWidth,
+            int sourceHeight,
+            int outputWidth,
+            int outputHeight)
+        {
+            try
+            {
+                EnsureVideoBlitResources();
+                using ID3D11RenderTargetView outputRtv =
+                    _device.CreateRenderTargetView(_videoOutputTexture);
+                using ID3D11ShaderResourceView sourceSrv =
+                    _device.CreateShaderResourceView(_videoSharedTexture);
+                _context.OMSetRenderTargets(outputRtv);
+                _context.RSSetViewport(0, 0, outputWidth, outputHeight);
+                _context.RSSetState(_videoBlitRasterizer);
+                _context.IASetInputLayout(null);
+                _context.IASetPrimitiveTopology(Vortice.Direct3D.PrimitiveTopology.TriangleList);
+                _context.VSSetShader(_videoBlitVertexShader);
+                _context.PSSetShader(_videoBlitPixelShader);
+                _context.PSSetShaderResource(0, sourceSrv);
+                _context.PSSetSampler(0, _videoBlitSampler);
+                _context.Draw(3, 0);
+                _context.PSSetShaderResource(0, null);
+                _context.PSSetSampler(0, null);
+                _context.OMSetRenderTargets((ID3D11RenderTargetView)null);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                LastFailure = "摄像头画面 D3D11 缩放失败: " + ex.Message;
+                return false;
+            }
+        }
+
+        private void EnsureVideoBlitResources()
+        {
+            if (_videoBlitVertexShader != null && _videoBlitPixelShader != null
+                && _videoBlitSampler != null)
+                return;
+            const string shaderSource = @"
+Texture2D<float4> gTexture : register(t0);
+SamplerState gSampler : register(s0);
+
+struct PSInput
+{
+    float4 Position : SV_Position;
+    float2 TexCoord : TEXCOORD0;
+};
+
+PSInput VSMain(uint vertexId : SV_VertexID)
+{
+    float2 uv = float2((vertexId << 1) & 2, vertexId & 2);
+    PSInput output;
+    output.TexCoord = uv;
+    output.Position = float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
+    return output;
+}
+
+float4 PSMain(PSInput input) : SV_Target
+{
+    float4 color = gTexture.Sample(gSampler, input.TexCoord);
+    return float4(color.rgb, 1.0);
+}
+";
+            byte[] vs = Compiler.Compile(
+                shaderSource, "VSMain", "BoothVideoBlit.hlsl", "vs_4_0").ToArray();
+            byte[] ps = Compiler.Compile(
+                shaderSource, "PSMain", "BoothVideoBlit.hlsl", "ps_4_0").ToArray();
+            _videoBlitVertexShader = _device.CreateVertexShader(vs);
+            _videoBlitPixelShader = _device.CreatePixelShader(ps);
+            _videoBlitSampler = _device.CreateSamplerState(new SamplerDescription
+            {
+                Filter = Filter.MinMagMipLinear,
+                AddressU = TextureAddressMode.Clamp,
+                AddressV = TextureAddressMode.Clamp,
+                AddressW = TextureAddressMode.Clamp,
+                MipLODBias = 0f,
+                MaxAnisotropy = 1,
+                ComparisonFunc = ComparisonFunction.Never,
+                BorderColor = new Color4(0f, 0f, 0f, 0f),
+                MinLOD = 0f,
+                MaxLOD = float.MaxValue
+            });
+            _videoBlitRasterizer = _device.CreateRasterizerState(
+                new RasterizerDescription
+                {
+                    FillMode = FillMode.Solid,
+                    CullMode = CullMode.None,
+                    DepthClipEnable = false,
+                    ScissorEnable = false
+                });
+        }
+
+        private void ReleaseVideoBlitResources()
+        {
+            _videoBlitVertexShader?.Dispose();
+            _videoBlitVertexShader = null;
+            _videoBlitPixelShader?.Dispose();
+            _videoBlitPixelShader = null;
+            _videoBlitSampler?.Dispose();
+            _videoBlitSampler = null;
+            _videoBlitRasterizer?.Dispose();
+            _videoBlitRasterizer = null;
+        }
+
+        internal unsafe BitmapSource CaptureVideoFrame()
+            => CaptureTexture(_videoSharedTexture,
+                _lastVideoSourceWidth, _lastVideoSourceHeight);
+
+        internal unsafe BitmapSource CaptureVideoOutputFrame()
+            => CaptureTexture(_videoOutputTexture, _videoWidth, _videoHeight);
+
+        private unsafe BitmapSource CaptureTexture(
+            ID3D11Texture2D captureSource,
+            int captureWidth,
+            int captureHeight)
+        {
+            if (captureSource == null || captureWidth <= 0 || captureHeight <= 0)
+                return null;
+            try
+            {
+                if (_videoReadbackStaging == null
+                    || _videoReadbackStaging.Description.Width != (uint)captureWidth
+                    || _videoReadbackStaging.Description.Height != (uint)captureHeight)
+                {
+                    _videoReadbackStaging?.Dispose();
+                    _videoReadbackStaging = _device.CreateTexture2D(new Texture2DDescription
+                    {
+                        Width = (uint)captureWidth,
+                        Height = (uint)captureHeight,
+                        MipLevels = 1,
+                        ArraySize = 1,
+                        Format = Format.B8G8R8A8_UNorm,
+                        SampleDescription = new SampleDescription(1, 0),
+                        Usage = ResourceUsage.Staging,
+                        BindFlags = BindFlags.None,
+                        CPUAccessFlags = CpuAccessFlags.Read,
+                        MiscFlags = ResourceOptionFlags.None
+                    });
+                }
+                _context.CopyResource(_videoReadbackStaging, captureSource);
+                var mapped = _context.Map(_videoReadbackStaging, 0, MapMode.Read);
+                try
+                {
+                    int stride = captureWidth * 4;
+                    byte[] pixels = new byte[stride * captureHeight];
+                    for (int y = 0; y < captureHeight; y++)
+                    {
+                        Marshal.Copy(
+                            IntPtr.Add(mapped.DataPointer, checked((int)(y * mapped.RowPitch))),
+                            pixels,
+                            y * stride,
+                            stride);
+                    }
+                    BitmapSource bitmap = BitmapSource.Create(
+                        captureWidth,
+                        captureHeight,
+                        96,
+                        96,
+                        PixelFormats.Bgra32,
+                        null,
+                        pixels,
+                        stride);
+                    if (bitmap.CanFreeze)
+                        bitmap.Freeze();
+                    return bitmap;
+                }
+                finally
+                {
+                    _context.Unmap(_videoReadbackStaging, 0);
+                }
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        internal bool SetVideoVisible(bool visible)
+        {
+            if (_disposed || _compositionDevice == null || _videoVisual == null)
+                return false;
+            if (_videoVisible == visible && _videoSwapChain != null)
+                return true;
+            try
+            {
+                _videoVisible = visible;
+                bool shouldBind = visible && _videoSwapChain != null;
+                _videoContentVisual.SetContent(shouldBind ? _videoSwapChain : null).CheckError();
+                _videoContentBound = shouldBind;
+                if (_videoSwapChain != null && !_videoAppliedTransform.IsIdentity)
+                    _videoVisual.SetTransform(_videoAppliedTransform).CheckError();
+                _compositionDevice.Commit().CheckError();
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        internal bool SetVideoTransform(Matrix3x2 physicalTransform)
+        {
+            if (_disposed || _compositionDevice == null || _videoVisual == null)
+                return false;
+            if (!float.IsFinite(physicalTransform.M11)
+                || !float.IsFinite(physicalTransform.M12)
+                || !float.IsFinite(physicalTransform.M21)
+                || !float.IsFinite(physicalTransform.M22)
+                || !float.IsFinite(physicalTransform.M31)
+                || !float.IsFinite(physicalTransform.M32))
+                return false;
+            if (MatrixNearlyEqual(_videoAppliedTransform, physicalTransform))
+                return true;
+            try
+            {
+                _videoVisual.SetTransform(physicalTransform).CheckError();
+                _videoAppliedTransform = physicalTransform;
+                _compositionDevice.Commit().CheckError();
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        internal void ClearVideo()
+        {
+            if (_disposed) return;
+            try
+            {
+                ReleaseVideoSwapChain();
+                _videoSharedTexture?.Dispose();
+                _videoSharedTexture = null;
+                _videoSharedHandle = IntPtr.Zero;
+                _videoAppliedTransform = Matrix3x2.Identity;
+                _videoVisible = false;
+                _videoContentVisual?.SetContent(null);
+                _compositionDevice?.Commit();
+            }
+            catch { }
         }
 
         internal void SetBounds(int x, int y, int width, int height, int clientOffsetX = 0, int clientOffsetY = 0)
@@ -908,7 +1291,21 @@ namespace Ink_Canvas.Ink.Gpu
             _needsFullPresent = true;
             _presentedAnyFrame = false;
             _appliedTransform = Matrix3x2.Identity;
-            try { _rootVisual?.SetTransform(Matrix3x2.Identity); } catch { }
+            try { _inkRootVisual?.SetTransform(Matrix3x2.Identity); } catch { }
+        }
+
+        private void ReleaseVideoSwapChain()
+        {
+            _videoContentVisual?.SetContent(null);
+            _videoContentBound = false;
+            _videoOutputTexture?.Dispose();
+            _videoOutputTexture = null;
+            _videoBackBuffer?.Dispose();
+            _videoBackBuffer = null;
+            _videoSwapChain?.Dispose();
+            _videoSwapChain = null;
+            _videoWidth = 0;
+            _videoHeight = 0;
         }
 
         public void Dispose()
@@ -918,6 +1315,12 @@ namespace Ink_Canvas.Ink.Gpu
             _disposed = true;
 
             ReleaseSwapChain();
+            ReleaseVideoSwapChain();
+            ReleaseVideoBlitResources();
+            _videoSharedTexture?.Dispose();
+            _videoSharedTexture = null;
+            _videoReadbackStaging?.Dispose();
+            _videoReadbackStaging = null;
             try { DetachRootCore(); } catch { }
             try { _compositionDevice?.Commit(); } catch { }
 
@@ -927,6 +1330,12 @@ namespace Ink_Canvas.Ink.Gpu
             _canvasTileRects.Clear();
             _canvasVisual?.Dispose();
             _canvasVisual = null;
+            _videoContentVisual?.Dispose();
+            _videoContentVisual = null;
+            _videoVisual?.Dispose();
+            _videoVisual = null;
+            _inkRootVisual?.Dispose();
+            _inkRootVisual = null;
             _rootVisual?.Dispose();
             _rootVisual = null;
             _compositionTarget?.Dispose();

@@ -649,6 +649,7 @@ namespace Ink_Canvas
                 restorePhotoIndex = _boothLastViewedPhotoIndex;
             }
             _boothCurrentPhotoIndex = restorePhotoIndex;
+            ConfigureBoothCameraPresentation();
 
             // 墨迹物理隔离：进入展台前，若处于白板模式，先保存白板当前页的墨迹与内容，
             // 并清空画布与撤销重做历史，确保展台启动时画布干净，绝不吸附或串入白板墨迹。
@@ -825,6 +826,7 @@ namespace Ink_Canvas
             // 记录展台自己的工具状态，退出后恢复桌面/白板的独立槽。
             CaptureToolState(CurrentToolStateSlot());
             _isVideoPresenterSpecialMode = false;
+            ReleaseBoothCameraPresentation();
             // 退出展台后恢复双指旋转开关
             SetBoothGestureRotationUiEnabled(true);
             BoardGesturePopupContent?.SetBoothRoamingMode(false);
@@ -1027,6 +1029,7 @@ namespace Ink_Canvas
             if (VideoPresenterFrozenFrameScale != null) VideoPresenterFrozenFrameScale.ScaleY = _boothPreviewScale;
             if (VideoPresenterFrozenFrameTranslate != null) VideoPresenterFrozenFrameTranslate.X = _boothPreviewTranslateX;
             if (VideoPresenterFrozenFrameTranslate != null) VideoPresenterFrozenFrameTranslate.Y = _boothPreviewTranslateY;
+            _boothCameraPresentationController?.UpdateTransform();
 
             // 视口自适应采样控制（EasiCamera 策略）：
             // 缩小时 (_boothPreviewScale <= 1.0) 开启 LowQuality 双线性降采样，节省显卡纹理下采样带宽与计算量；
@@ -3267,6 +3270,8 @@ namespace Ink_Canvas
                     return false;
                 }
 
+                ConfigureBoothCameraPresentation(forceWpf: true);
+
                 var camera = _cameraService.AvailableCameras[cameraIndex];
                 var registry = CameraProviderRegistry.Instance;
                 var registration = registry.Find(camera.ProviderId, camera.ProviderCameraId);
@@ -3473,6 +3478,7 @@ namespace Ink_Canvas
             }
 
             _boothProviderWriteableBitmap = null;
+            UpdateBoothCameraPresentationLiveVisibility();
             try
             {
                 if (VideoPresenterProviderImage != null)
@@ -3609,6 +3615,7 @@ namespace Ink_Canvas
 
             // 若当前是插件摄像头预览，先停掉插件推流并隐藏插件画面，避免两路画面叠加
             StopBoothProviderCamera();
+            ConfigureBoothCameraPresentation();
 
             // 不要在这里隐藏 SearchingText：
             // Play() 后到 MediaOpened 触发前有 500-1500ms 的 D3DImage 分配/FilterGraph 构建延迟，
@@ -4017,7 +4024,7 @@ namespace Ink_Canvas
                     }
                     else
                     {
-                        fallbackBitmapSource = VideoPresenterFullCanvasImage?.CaptureCurrentFrame();
+                        fallbackBitmapSource = CaptureCurrentBoothLiveFrame();
                     }
                     if (fallbackBitmapSource == null)
                     {
@@ -5281,7 +5288,7 @@ namespace Ink_Canvas
 
             // 拿当前帧（D3DImage.CopyBackBuffer）
             BitmapSource frameSrc = null;
-            try { frameSrc = VideoPresenterFullCanvasImage.CaptureCurrentFrame(); }
+            try { frameSrc = CaptureCurrentBoothLiveFrame(); }
             catch (Exception ex)
             {
                 LogBoothCallbackException("纸框实时检测 Tick 中抓取当前帧", ex);
@@ -5751,6 +5758,7 @@ namespace Ink_Canvas
             ResetRotationBaseline();
             _boothCurrentPhotoIndex = photoIndex;
             _boothLastViewedPhotoIndex = photoIndex;
+            UpdateBoothCameraPresentationLiveVisibility();
 
             // 照片预览页直接复用实时画面的变换管线：把 FillImage 的 LayoutTransform/RenderTransform
             // 替换为 VideoCaptureElement 的同名实例（VideoPresenterFullCanvasRotation/Scale/Translate）。
@@ -5875,6 +5883,7 @@ namespace Ink_Canvas
             ResetRotationBaseline();
             _boothCurrentPhotoIndex = -1;
             _boothLastViewedPhotoIndex = -1;
+            UpdateBoothCameraPresentationLiveVisibility();
 
             // 清除冻结照片，并恢复照片 Image 原始的变换实例（解除与 VideoCaptureElement 的共享）
             if (VideoPresenterFrozenFrameImage != null)

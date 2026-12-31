@@ -47,6 +47,36 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
     public delegate void NewAllocatorSurfaceDelegate(object sender, IntPtr pSurface);
 
     /// <summary>
+    /// A decoded video frame copied to a D3D9Ex shared render target. Hosts can open
+    /// <see cref="SharedHandle"/> on a D3D11 device without reading pixels back to CPU.
+    /// </summary>
+    public sealed class SharedVideoTextureFrameEventArgs : EventArgs
+    {
+        public SharedVideoTextureFrameEventArgs(IntPtr sharedHandle, int width, int height, long frameId)
+        {
+            SharedHandle = sharedHandle;
+            Width = width;
+            Height = height;
+            FrameId = frameId;
+        }
+
+        public IntPtr SharedHandle { get; }
+        public int Width { get; }
+        public int Height { get; }
+        public long FrameId { get; }
+    }
+
+    /// <summary>
+    /// Optional capability implemented by custom allocators that can expose GPU-shared
+    /// decoded frames in addition to their normal WPF/D3DImage surface.
+    /// </summary>
+    public interface ISharedVideoTextureAllocator
+    {
+        bool EnableSharedTextureOutput { get; set; }
+        event EventHandler<SharedVideoTextureFrameEventArgs> SharedTextureFrameAvailable;
+    }
+
+    /// <summary>
     /// The arguments that store information about a failed media attempt
     /// </summary>
     public class MediaFailedEventArgs : EventArgs
@@ -752,6 +782,11 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
 
             m_customAllocator.NewAllocatorFrame += CustomAllocatorNewAllocatorFrame;
             m_customAllocator.NewAllocatorSurface += CustomAllocatorNewAllocatorSurface;
+            if (m_customAllocator is ISharedVideoTextureAllocator sharedAllocator)
+            {
+                sharedAllocator.EnableSharedTextureOutput = EnableSharedTextureOutput;
+                sharedAllocator.SharedTextureFrameAvailable += SharedAllocatorTextureFrameAvailable;
+            }
         }
 
         /// <summary>
@@ -770,6 +805,13 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
             InvokeNewAllocatorFrame();
         }
 
+        private void SharedAllocatorTextureFrameAvailable(
+            object sender,
+            SharedVideoTextureFrameEventArgs e)
+        {
+            InvokeSharedTextureFrameAvailable(e);
+        }
+
         /// <summary>
         /// Disposes of the current allocator
         /// </summary>
@@ -780,6 +822,11 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
 
             m_customAllocator.NewAllocatorFrame -= CustomAllocatorNewAllocatorFrame;
             m_customAllocator.NewAllocatorSurface -= CustomAllocatorNewAllocatorSurface;
+            if (m_customAllocator is ISharedVideoTextureAllocator sharedAllocator)
+            {
+                sharedAllocator.EnableSharedTextureOutput = false;
+                sharedAllocator.SharedTextureFrameAvailable -= SharedAllocatorTextureFrameAvailable;
+            }
 
             m_customAllocator.Dispose();
 
@@ -1128,6 +1175,28 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
             var del = NewAllocatorSurface;
             if (del != null)
                 del(this, pSurface);
+        }
+
+        public bool EnableSharedTextureOutput
+        {
+            get => m_enableSharedTextureOutput;
+            set
+            {
+                if (m_enableSharedTextureOutput == value)
+                    return;
+                m_enableSharedTextureOutput = value;
+                if (m_customAllocator is ISharedVideoTextureAllocator sharedAllocator)
+                    sharedAllocator.EnableSharedTextureOutput = value;
+            }
+        }
+
+        private bool m_enableSharedTextureOutput;
+
+        public event EventHandler<SharedVideoTextureFrameEventArgs> SharedTextureFrameAvailable;
+
+        protected void InvokeSharedTextureFrameAvailable(SharedVideoTextureFrameEventArgs e)
+        {
+            SharedTextureFrameAvailable?.Invoke(this, e);
         }
 
         #endregion

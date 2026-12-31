@@ -104,7 +104,7 @@ namespace InkCanvas.Calibration.Tests
                     RawInputHelperModeStartsAndStops,
                     RawInputToolbarDownSuppressedButCanvasDragContinuesOverToolbar,
                     BoothPenMouseUsesRawInputStack,
-                    BoothRawPenWetInkUsesSharedD3D11Overlay,
+                    BoothRawPenWetInkStaysOnWpfLayer,
                     MultiMouseHandBackNotStolenByOtherCanvasMouse,
                     RawInputPenUsesCanvasPipelineAndPressure,
                     RawInputPenTakesPriorityOverTouch,
@@ -146,6 +146,7 @@ namespace InkCanvas.Calibration.Tests
                     WhiteboardUsesMainWindowDCompAndNativeLasso,
                     VideoBoothExitAfterLassoAndEraserRestoresCleanWhiteboardAndDesktopState,
                     EnteringWhiteboardAfterBoothDesktopExitRestoresBoardToolbar,
+                    BoothD3D11CameraRelocatesWpfWetInkIntoExistingChrome,
                     AreaEraserOverlayHitTestAndFeedbackInScreenChrome,
                     HighlighterScalesStretchesAndRotatesWithLassoBox,
                     StylusAndTouchCursorModesAndDotVisual,
@@ -4028,7 +4029,7 @@ namespace InkCanvas.Calibration.Tests
             }
         }
 
-        private static void BoothRawPenWetInkUsesSharedD3D11Overlay()
+        private static void BoothRawPenWetInkStaysOnWpfLayer()
         {
             bool previousSoftware = GpuInkD3D11Engine.AllowSoftwareRasterizer;
             bool savedDComp = GpuInkD3D11Engine.PreferDirectCompositionPresent;
@@ -4066,32 +4067,10 @@ namespace InkCanvas.Calibration.Tests
                     Set(fixture.Window, "_rawMainWindowHandle", hwnd);
                     Set(fixture.Window, "_rawInputInitialized", true);
                     Set(fixture.Window, "_isVideoPresenterSpecialMode", true);
-                    Set(fixture.Window, "_currentToolMode", "roaming");
-
-                    // A booth roaming gesture can leave a GPU preview matrix behind if
-                    // the user taps pen while inertia or a contact is still winding down.
-                    Set(fixture.Window, "_boothPreviewScale", 2.0);
-                    Set(fixture.Window, "_boothPreviewTranslateX", 10.0);
-                    Set(fixture.Window, "_boothPreviewTranslateY", 20.0);
-                    Check((bool)Call(fixture.Window, "EnsureBoothInkPreview"),
-                        "Booth roaming did not enter GPU ink preview mode");
-                    Set(fixture.Window, "_boothPreviewScale", 3.0);
-                    Set(fixture.Window, "_boothPreviewTranslateX", 30.0);
-                    Set(fixture.Window, "_boothPreviewTranslateY", 10.0);
-                    Call(fixture.Window, "UpdateBoothInkPreviewFromState");
-                    host.FlushPendingIfNotBatched();
-                    Check(host.HasPreviewTransform,
-                        "Booth roaming did not leave a GPU preview transform active");
-
-                    Call(fixture.Window, "UpdateCurrentToolMode", "pen");
-                    host.FlushPendingIfNotBatched();
-                    Check(!host.HasPreviewTransform
-                          && !Field<bool>(fixture.Window, "_boothInkPreviewActive"),
-                        "Switching booth roaming -> pen did not commit and clear the GPU preview transform");
-                    Check(host.CanAcceptDirectCompositionLiveStrokes,
-                        "Booth pen mode could not hand wet ink to the shared D3D11/DComp overlay");
+                    Set(fixture.Window, "_currentToolMode", "pen");
 
                     int strokesBefore = fixture.Canvas.Strokes.Count;
+                    int dryStrokesBefore = host.CachedStrokeCount;
                     var downPen = typeof(MainWindow).GetMethod(
                         "HandleRawContactDownWithKind", Members);
                     var move = typeof(MainWindow).GetMethod(
@@ -4112,10 +4091,14 @@ namespace InkCanvas.Calibration.Tests
                     Check(liveVisuals.Count > 0,
                         "Booth RawInput pen did not create a live stroke visual");
                     Check(host.Engine.DirectCompositionTargetHandle == hwnd,
-                        "Booth wet ink must use the same main-window D3D11 target as dry ink");
-                    Check(Field<bool>(host, "_dcompLiveOverlayActive")
-                          && Field<bool>(fixture.Window, "_dcompLiveInkWpfSuppressed"),
-                        "Booth wet ink stayed on the WPF live layer instead of the D3D11/DComp overlay");
+                        "Committed booth dry ink must still use the main-window D3D11 target");
+                    var activeVisual = ((System.Collections.IDictionary)liveVisuals)
+                        .Values.Cast<StrokeVisual>().FirstOrDefault();
+                    Check(activeVisual != null && !activeVisual.SuppressVisualRendering,
+                        "Booth wet ink must stay on the WPF/WinRT live layer");
+                    Check(!Field<bool>(host, "_dcompLiveOverlayActive")
+                          && !Field<bool>(fixture.Window, "_dcompLiveInkWpfSuppressed"),
+                        "Booth wet ink must not enter the D3D11 live overlay");
 
                     up.Invoke(fixture.Window, new[]
                     {
@@ -4125,9 +4108,8 @@ namespace InkCanvas.Calibration.Tests
                     Pump();
                     Check(fixture.Canvas.Strokes.Count == strokesBefore + 1,
                         "Booth RawInput pen did not commit its wet stroke");
-                    Check(!Field<bool>(host, "_dcompLiveOverlayActive")
-                          && !Field<bool>(fixture.Window, "_dcompLiveInkWpfSuppressed"),
-                        "Booth wet ink did not release the DComp live overlay after commit");
+                    Check(host.CachedStrokeCount == dryStrokesBefore + 1,
+                        "Committed booth stroke did not hand off to the D3D11 dry-ink layer");
                 }
                 finally
                 {
@@ -5906,6 +5888,60 @@ namespace InkCanvas.Calibration.Tests
                 BoardToolbarRegistry.RenderInBoothMode = previousRenderInBoothMode;
                 SettingsManager.Settings.BoardToolbarConfigName = previousBoardConfigName;
                 App.RootPath = previousRoot;
+            }
+        }
+
+        private static void BoothD3D11CameraRelocatesWpfWetInkIntoExistingChrome()
+        {
+            using var fixture = new Fixture(new Settings());
+            var mainRoot = (Grid)fixture.Window.Content;
+            var realtime = new Grid
+            {
+                IsHitTestVisible = false,
+                Visibility = Visibility.Visible
+            };
+            var multithreaded = new InkHostElement
+            {
+                IsHitTestVisible = false,
+                Visibility = Visibility.Visible
+            };
+            mainRoot.Children.Add(realtime);
+            mainRoot.Children.Add(multithreaded);
+            Set(fixture.Window, "RealtimeInkLayer", realtime);
+            Set(fixture.Window, "MultithreadedInkLayer", multithreaded);
+
+            var specialContainer = new Grid { Background = Brushes.Black };
+            Set(fixture.Window, "VideoPresenterSpecialModeContainer", specialContainer);
+            var cover = Field<Grid>(fixture.Window, "GridBackgroundCover");
+            cover.Background = Brushes.DimGray;
+            Set(fixture.Window, "_isVideoPresenterSpecialMode", true);
+
+            var chrome = new Ink_Canvas.Windows.ScreenChromeWindow(fixture.Window);
+            Set(fixture.Window, "_screenChromeWindow", chrome);
+            try
+            {
+                int windowCount = Application.Current.Windows.Count;
+                Call(fixture.Window, "ApplyBoothCameraPresentationSurface", true);
+                Check(ReferenceEquals(realtime.Parent, chrome.BoothInkWetOverlayHost)
+                      && ReferenceEquals(multithreaded.Parent, chrome.BoothInkWetOverlayHost),
+                    "D3D11 camera presentation must move WPF/multithreaded wet ink into the existing ScreenChrome overlay");
+                Check(ReferenceEquals(specialContainer.Background, Brushes.Transparent)
+                      && ReferenceEquals(cover.Background, Brushes.Transparent),
+                    "D3D11 camera presentation must expose transparent WPF regions above the D3D11 video layer");
+                Check(Application.Current.Windows.Count == windowCount,
+                    "D3D11 camera presentation must not create another window");
+
+                Call(fixture.Window, "ApplyBoothCameraPresentationSurface", false);
+                Check(ReferenceEquals(realtime.Parent, mainRoot)
+                      && ReferenceEquals(multithreaded.Parent, mainRoot),
+                    "Switching back to WPF camera presentation must restore the original wet-ink layers");
+                Check(ReferenceEquals(specialContainer.Background, Brushes.Black)
+                      && ReferenceEquals(cover.Background, Brushes.DimGray),
+                    "Switching back to WPF camera presentation must restore the original WPF backgrounds");
+            }
+            finally
+            {
+                chrome.Close();
             }
         }
 
@@ -8334,7 +8370,9 @@ namespace InkCanvas.Calibration.Tests
                 Check(chrome.LaserOverlayHost != null && !chrome.LaserOverlayHost.IsHitTestVisible,
                     "ScreenChromeWindow must expose a click-through LaserOverlayHost canvas");
                 var rootGrid = (Grid)chrome.FindName("RootGrid");
-                Check(rootGrid != null && rootGrid.Children.IndexOf(chrome.LaserOverlayHost) == 0,
+                int laserIndex = rootGrid?.Children.IndexOf(chrome.LaserOverlayHost) ?? -1;
+                int selectionIndex = rootGrid?.Children.IndexOf(chrome.SelectionChromeHost) ?? -1;
+                Check(laserIndex >= 0 && selectionIndex > laserIndex,
                     "LaserOverlayHost must sit beneath SelectionChromeLayer and BoardToolbarOverlayLayer inside ScreenChromeWindow");
 
                 var manager = new InkFadeManager(fixture.Window) { IsEnabled = true };

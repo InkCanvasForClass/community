@@ -686,7 +686,7 @@ namespace Ink_Canvas
                 }
 
                 // 直播页：从 VideoCaptureElement 的 D3D 前缓冲取一帧；首帧未就绪时返回 null
-                var liveFrame = VideoPresenterFullCanvasImage?.CaptureCurrentFrame();
+                var liveFrame = CaptureCurrentBoothLiveFrame();
                 if (liveFrame != null)
                 {
                     luminance = GetBitmapAverageLuminance(liveFrame);

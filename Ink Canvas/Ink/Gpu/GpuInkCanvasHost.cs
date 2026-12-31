@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows;
@@ -384,6 +385,27 @@ namespace Ink_Canvas.Ink.Gpu
         public bool IsHardware => _engine?.IsHardware == true;
         public bool UsingD3DImage => _engine?.UsingD3DImage == true;
         public bool UsingDirectComposition => _engine?.UsingDirectComposition == true;
+        internal bool CanRenderDirectCompositionVideoPreview =>
+            !_disposed && UsingDirectComposition;
+        internal bool PresentDirectCompositionVideoFrame(
+            IntPtr sharedHandle,
+            int sourceWidth,
+            int sourceHeight,
+            int outputWidth,
+            int outputHeight)
+            => !_disposed
+               && _engine?.PresentDirectCompositionVideoFrame(
+                   sharedHandle, sourceWidth, sourceHeight, outputWidth, outputHeight) == true;
+        internal bool SetDirectCompositionVideoVisible(bool visible)
+            => !_disposed && _engine?.SetDirectCompositionVideoVisible(visible) == true;
+        internal bool SetDirectCompositionVideoTransform(Matrix3x2 physicalTransform)
+            => !_disposed && _engine?.SetDirectCompositionVideoTransform(physicalTransform) == true;
+        internal void ClearDirectCompositionVideo()
+            => _engine?.ClearDirectCompositionVideo();
+        internal System.Windows.Media.Imaging.BitmapSource CaptureDirectCompositionVideoFrame()
+            => !_disposed ? _engine?.CaptureDirectCompositionVideoFrame() : null;
+        internal System.Windows.Media.Imaging.BitmapSource CaptureDirectCompositionVideoOutputFrame()
+            => !_disposed ? _engine?.CaptureDirectCompositionVideoOutputFrame() : null;
         internal bool UsesDirectCompositionLayout => _engine?.UsesDirectCompositionLayout == true;
         internal bool CanAcceptDirectCompositionLiveStrokes =>
             !_disposed && UsingDirectComposition && _engine.PixelWidth > 0
