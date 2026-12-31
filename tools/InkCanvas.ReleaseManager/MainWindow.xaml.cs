@@ -368,7 +368,7 @@ namespace InkCanvas.ReleaseManager
                 _viewModel.Auth,
                 _viewModel.Settings,
                 _viewModel.SettingsStore,
-                autoStartBrowserLogin: true)
+                autoStartLogin: true)
             {
                 Owner = this
             };

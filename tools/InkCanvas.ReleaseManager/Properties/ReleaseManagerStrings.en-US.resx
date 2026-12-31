@@ -82,12 +82,11 @@
   <data name="Decision_UpdateAvailable" xml:space="preserve"><value>Update available</value></data>
   <data name="Decision_UpdaterTooOld" xml:space="preserve"><value>Updater is too old</value></data>
   <data name="Decision_UpToDate" xml:space="preserve"><value>Up to date</value></data>
-  <data name="Login_ClientIdLabel" xml:space="preserve"><value>OAuth Client ID</value></data>
-  <data name="Login_ClientIdTooltip" xml:space="preserve"><value>Public Client ID used by GitHub Device Flow. This is not a Client Secret.</value></data>
   <data name="Login_CliNotFound" xml:space="preserve"><value>No usable GitHub CLI login was found.</value></data>
   <data name="Login_CopyCode" xml:space="preserve"><value>Copy code</value></data>
   <data name="Login_DeviceTab" xml:space="preserve"><value>GitHub sign-in</value></data>
-  <data name="Login_ErrorClientId" xml:space="preserve"><value>Enter an OAuth Client ID first.</value></data>
+  <data name="Login_CodeCopied" xml:space="preserve"><value>The sign-in code was copied to the clipboard. Enter it in the browser and confirm authorization.</value></data>
+  <data name="Login_DeviceSignInHint" xml:space="preserve"><value>Sign in through the built-in InkCanvasForClass GitHub OAuth App. No Client ID or Client Secret is required. Enter the one-time code in the browser and confirm.</value></data>
   <data name="Login_ErrorOpenBrowser" xml:space="preserve"><value>Could not open the browser: {0}</value></data>
   <data name="Login_ErrorToken" xml:space="preserve"><value>Enter an access token.</value></data>
   <data name="Login_ErrorValidate" xml:space="preserve"><value>Token validation failed: {0}</value></data>
@@ -95,7 +94,7 @@
   <data name="Login_OpenGitHub" xml:space="preserve"><value>Open GitHub verification</value></data>
   <data name="Login_Remember" xml:space="preserve"><value>Remember via Windows Credential Manager</value></data>
   <data name="Login_SlowDown" xml:space="preserve"><value>GitHub requested slower polling. Still waiting for authorization…</value></data>
-  <data name="Login_StartDevice" xml:space="preserve"><value>Generate sign-in code</value></data>
+  <data name="Login_StartDevice" xml:space="preserve"><value>Open browser and sign in to GitHub</value></data>
   <data name="Login_Subtitle" xml:space="preserve"><value>Sign in to edit policies, trigger workflows, and create controlled tags.</value></data>
   <data name="Login_Title" xml:space="preserve"><value>Sign in to GitHub</value></data>
   <data name="Login_TokenAction" xml:space="preserve"><value>Sign in with token</value></data>
@@ -104,7 +103,6 @@
   <data name="Login_TokenTab" xml:space="preserve"><value>Access token</value></data>
   <data name="Login_UserCodeLabel" xml:space="preserve"><value>Enter this code on GitHub</value></data>
   <data name="Login_Validating" xml:space="preserve"><value>Validating GitHub identity…</value></data>
-  <data name="Login_WaitingBrowser" xml:space="preserve"><value>Waiting for authorization on GitHub…</value></data>
   <data name="Nav_Policies" xml:space="preserve"><value>Update policies</value></data>
   <data name="Nav_Releases" xml:space="preserve"><value>Releases</value></data>
   <data name="Nav_Settings" xml:space="preserve"><value>Repository settings</value></data>
@@ -304,19 +302,8 @@
   <data name="Busy_DisconnectDeveloper" xml:space="preserve"><value>Disconnecting developer platform…</value></data>
   <data name="Busy_RefreshAnnouncements" xml:space="preserve"><value>Refreshing announcements…</value></data>
   <data name="Busy_RefreshTelemetry" xml:space="preserve"><value>Refreshing developer platform telemetry…</value></data>
-  <data name="Common_Copy" xml:space="preserve"><value>Copy</value></data>
   <data name="Confirm_DisconnectDeveloperMessage" xml:space="preserve"><value>Disconnecting removes the locally stored developer platform access and refresh tokens.</value></data>
   <data name="Confirm_DisconnectDeveloperTitle" xml:space="preserve"><value>Disconnect developer platform?</value></data>
-  <data name="Login_BrowserAction" xml:space="preserve"><value>Open browser and sign in to GitHub</value></data>
-  <data name="Login_BrowserHint" xml:space="preserve"><value>Enable this callback URL in your GitHub OAuth App. The Client Secret is stored only in Windows Credential Manager and never written to settings.</value></data>
-  <data name="Login_BrowserIdle" xml:space="preserve"><value>The default browser opens directly and the manager waits for GitHub to call back.</value></data>
-  <data name="Login_BrowserOpened" xml:space="preserve"><value>Browser opened. Complete sign-in on GitHub…</value></data>
-  <data name="Login_BrowserTab" xml:space="preserve"><value>Browser sign-in</value></data>
-  <data name="Login_CallbackLabel" xml:space="preserve"><value>OAuth App callback URL</value></data>
-  <data name="Login_ClientSecretLabel" xml:space="preserve"><value>OAuth Client Secret</value></data>
-  <data name="Login_DeviceHint" xml:space="preserve"><value>Device-code login is still available without a Client Secret. The Client ID stays in sync with the previous tab.</value></data>
-  <data name="Login_ErrorBrowser" xml:space="preserve"><value>Browser sign-in failed: {0}</value></data>
-  <data name="Login_ErrorClientSecret" xml:space="preserve"><value>Browser sign-in requires the OAuth Client Secret.</value></data>
   <data name="Nav_Announcements" xml:space="preserve"><value>Announcements</value></data>
   <data name="Nav_Telemetry" xml:space="preserve"><value>Telemetry</value></data>
   <data name="OAuthBrowser_FailedBody" xml:space="preserve"><value>GitHub did not complete authorization. Return to the manager for details.</value></data>

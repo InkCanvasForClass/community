@@ -34,6 +34,7 @@ namespace InkCanvas.ReleaseManager.Tests
             Run("localization resource parity", TestResourceParity);
             Run("credential manager round-trip", TestCredentialStore);
             Run("loopback OAuth callback server", TestLoopbackCallbackServer);
+            Run("built-in GitHub OAuth client id", TestBuiltInGitHubClientId);
             Run("developer platform client parsing and refresh", TestDeveloperPlatformClient);
             Run("demo developer platform data", TestDemoDeveloperData);
 
@@ -529,6 +530,16 @@ namespace InkCanvas.ReleaseManager.Tests
                   !string.IsNullOrWhiteSpace(announcements[0].Title) &&
                   announcements[0].AnnouncementType == "update",
                 "public announcements should parse localized content");
+        }
+
+        private static void TestBuiltInGitHubClientId()
+        {
+            Check(GitHubAuthService.DefaultClientId == "Ov23liAAniIzxPvnVxeu",
+                "built-in GitHub OAuth App client id should match the organization app");
+            var settings = new ReleaseManagerSettings { OAuthClientId = string.Empty };
+            ReleaseManagerSettingsStore.Normalize(settings);
+            Check(settings.OAuthClientId == GitHubAuthService.DefaultClientId,
+                "empty GitHub client id should fall back to the built-in public client id");
         }
 
         private static void TestDemoDeveloperData()

@@ -82,12 +82,11 @@
   <data name="Decision_UpdateAvailable" xml:space="preserve"><value>发现可用更新</value></data>
   <data name="Decision_UpdaterTooOld" xml:space="preserve"><value>更新器版本过旧</value></data>
   <data name="Decision_UpToDate" xml:space="preserve"><value>已是最新版本</value></data>
-  <data name="Login_ClientIdLabel" xml:space="preserve"><value>OAuth Client ID</value></data>
-  <data name="Login_ClientIdTooltip" xml:space="preserve"><value>用于 GitHub Device Flow 登录的公开 Client ID，不是 Client Secret。</value></data>
   <data name="Login_CliNotFound" xml:space="preserve"><value>未检测到可用的 GitHub CLI 登录。</value></data>
   <data name="Login_CopyCode" xml:space="preserve"><value>复制代码</value></data>
   <data name="Login_DeviceTab" xml:space="preserve"><value>GitHub 登录</value></data>
-  <data name="Login_ErrorClientId" xml:space="preserve"><value>请先填写 OAuth Client ID。</value></data>
+  <data name="Login_CodeCopied" xml:space="preserve"><value>登录代码已复制到剪贴板。请在浏览器中输入并确认授权。</value></data>
+  <data name="Login_DeviceSignInHint" xml:space="preserve"><value>使用内置的 InkCanvasForClass GitHub OAuth App 登录，无需填写 Client ID 或 Client Secret。浏览器打开后输入一次性代码并确认授权。</value></data>
   <data name="Login_ErrorOpenBrowser" xml:space="preserve"><value>无法打开浏览器：{0}</value></data>
   <data name="Login_ErrorToken" xml:space="preserve"><value>请输入访问令牌。</value></data>
   <data name="Login_ErrorValidate" xml:space="preserve"><value>令牌验证失败：{0}</value></data>
@@ -95,7 +94,7 @@
   <data name="Login_OpenGitHub" xml:space="preserve"><value>打开 GitHub 验证页</value></data>
   <data name="Login_Remember" xml:space="preserve"><value>使用 Windows Credential Manager 记住登录</value></data>
   <data name="Login_SlowDown" xml:space="preserve"><value>GitHub 要求放慢轮询，仍在等待授权…</value></data>
-  <data name="Login_StartDevice" xml:space="preserve"><value>生成登录代码</value></data>
+  <data name="Login_StartDevice" xml:space="preserve"><value>打开浏览器登录 GitHub</value></data>
   <data name="Login_Subtitle" xml:space="preserve"><value>登录后可编辑策略、触发工作流和创建受控标签。</value></data>
   <data name="Login_Title" xml:space="preserve"><value>登录 GitHub</value></data>
   <data name="Login_TokenAction" xml:space="preserve"><value>使用令牌登录</value></data>
@@ -104,7 +103,6 @@
   <data name="Login_TokenTab" xml:space="preserve"><value>访问令牌</value></data>
   <data name="Login_UserCodeLabel" xml:space="preserve"><value>在 GitHub 输入以下代码</value></data>
   <data name="Login_Validating" xml:space="preserve"><value>正在验证 GitHub 身份…</value></data>
-  <data name="Login_WaitingBrowser" xml:space="preserve"><value>等待在 GitHub 完成授权…</value></data>
   <data name="Nav_Policies" xml:space="preserve"><value>更新策略</value></data>
   <data name="Nav_Releases" xml:space="preserve"><value>发版管理</value></data>
   <data name="Nav_Settings" xml:space="preserve"><value>仓库设置</value></data>
@@ -304,19 +302,8 @@
   <data name="Busy_DisconnectDeveloper" xml:space="preserve"><value>正在断开开发者平台登录…</value></data>
   <data name="Busy_RefreshAnnouncements" xml:space="preserve"><value>正在刷新公告…</value></data>
   <data name="Busy_RefreshTelemetry" xml:space="preserve"><value>正在刷新开发者平台遥测…</value></data>
-  <data name="Common_Copy" xml:space="preserve"><value>复制</value></data>
   <data name="Confirm_DisconnectDeveloperMessage" xml:space="preserve"><value>断开后会清除本机保存的开发者平台访问令牌与刷新令牌。</value></data>
   <data name="Confirm_DisconnectDeveloperTitle" xml:space="preserve"><value>断开开发者平台连接？</value></data>
-  <data name="Login_BrowserAction" xml:space="preserve"><value>打开浏览器登录 GitHub</value></data>
-  <data name="Login_BrowserHint" xml:space="preserve"><value>在 GitHub OAuth App 中启用此回调地址。Client Secret 只保存在 Windows Credential Manager，不会写入设置文件。</value></data>
-  <data name="Login_BrowserIdle" xml:space="preserve"><value>点击按钮后将打开系统默认浏览器，并自动等待 GitHub 回调。</value></data>
-  <data name="Login_BrowserOpened" xml:space="preserve"><value>浏览器已打开，请在 GitHub 完成登录…</value></data>
-  <data name="Login_BrowserTab" xml:space="preserve"><value>浏览器登录</value></data>
-  <data name="Login_CallbackLabel" xml:space="preserve"><value>OAuth App 回调地址</value></data>
-  <data name="Login_ClientSecretLabel" xml:space="preserve"><value>OAuth Client Secret</value></data>
-  <data name="Login_DeviceHint" xml:space="preserve"><value>没有 Client Secret 时仍可使用设备代码登录；Client ID 与上一页同步。</value></data>
-  <data name="Login_ErrorBrowser" xml:space="preserve"><value>浏览器登录失败：{0}</value></data>
-  <data name="Login_ErrorClientSecret" xml:space="preserve"><value>浏览器登录需要填写 OAuth Client Secret。</value></data>
   <data name="Nav_Announcements" xml:space="preserve"><value>公告</value></data>
   <data name="Nav_Telemetry" xml:space="preserve"><value>平台遥测</value></data>
   <data name="OAuthBrowser_FailedBody" xml:space="preserve"><value>GitHub 未完成授权，请返回管理器查看错误信息。</value></data>

@@ -22,6 +22,7 @@ namespace InkCanvas.ReleaseManager.Services
 
     internal sealed class GitHubAuthService
     {
+        internal const string DefaultClientId = "Ov23liAAniIzxPvnVxeu";
         internal const int BrowserFlowCallbackPort = 53682;
         internal const string BrowserFlowRedirectUri = "http://127.0.0.1:53682/callback";
 

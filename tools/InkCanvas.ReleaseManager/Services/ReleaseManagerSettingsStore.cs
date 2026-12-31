@@ -42,8 +42,7 @@ namespace InkCanvas.ReleaseManager.Services
 
             string environmentClientId =
                 Environment.GetEnvironmentVariable("INKCANVAS_GITHUB_CLIENT_ID");
-            if (string.IsNullOrWhiteSpace(settings.OAuthClientId) &&
-                !string.IsNullOrWhiteSpace(environmentClientId))
+            if (!string.IsNullOrWhiteSpace(environmentClientId))
             {
                 settings.OAuthClientId = environmentClientId.Trim();
             }
@@ -83,7 +82,9 @@ namespace InkCanvas.ReleaseManager.Services
             settings.LastPolicyPath = string.IsNullOrWhiteSpace(settings.LastPolicyPath)
                 ? "preview/net10.json"
                 : settings.LastPolicyPath.Trim();
-            settings.OAuthClientId = (settings.OAuthClientId ?? string.Empty).Trim();
+            settings.OAuthClientId = string.IsNullOrWhiteSpace(settings.OAuthClientId)
+                ? GitHubAuthService.DefaultClientId
+                : settings.OAuthClientId.Trim();
             settings.DeveloperPlatformBaseUrl = string.IsNullOrWhiteSpace(settings.DeveloperPlatformBaseUrl)
                 ? "https://dev-api.dy.ci/api"
                 : settings.DeveloperPlatformBaseUrl.Trim().TrimEnd('/');

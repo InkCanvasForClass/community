@@ -20,26 +20,20 @@ dotnet run --project "tools/InkCanvas.ReleaseManager/InkCanvas.ReleaseManager.cs
 
 `--demo` 使用内置演示数据，不调用远端写接口。管理器也已加入 `Ink Canvas.sln` 的 `x64` 配置。
 
-## GitHub 浏览器登录
+## GitHub 登录
 
-浏览器登录需要 GitHub OAuth App 的 Client ID 与 Client Secret，Secret 不写入设置文件，只保存到 Windows Credential Manager。
+管理器内置 `InkCanvasForClass` 组织 OAuth App 的公开 Client ID，并走无后端的 Device Flow。开发者不需要填写 Client ID 或 Client Secret：
 
-1. 在 GitHub 创建一个 OAuth App。
-2. 将 Authorization callback URL 设为：
+1. 点击“登录 GitHub”。
+2. 管理器打开系统默认浏览器，并把一次性设备代码复制到剪贴板。
+3. 在 GitHub 页面输入代码并确认授权。
+4. 管理器自动取得令牌并保存到 Windows Credential Manager。
 
-   `http://127.0.0.1:53682/callback`
+请求的权限范围：`repo workflow read:user`。Client ID 是公开标识，可以安全内置；Client Secret 不会写入仓库或客户端。
 
-3. 在 OAuth App 设置中启用 Device Flow（便于无 Secret 的备用登录）。
-4. 在管理器登录窗口填写 Client ID 和 Client Secret。配置保存后，点击“登录 GitHub”会直接打开系统默认浏览器并自动等待本地回调。
+Device Flow 是无后端时的官方桌面登录方式，会比完整网页回调多一次代码粘贴。以后如果增加持有 Client Secret 的换令牌后端，可以在保持同一登录按钮的前提下切换为纯浏览器一键回调。
 
-请求的权限范围：`repo workflow read:user`。首次成功后，管理器会在 Credential Manager 记住令牌与 Client Secret，后续可一键登录。
-
-也可以通过环境变量提供：
-
-- `INKCANVAS_GITHUB_CLIENT_ID`
-- `INKCANVAS_GITHUB_CLIENT_SECRET`
-
-如果暂时没有 OAuth App，可在登录窗口使用 Device Flow，或粘贴具有 `Contents`、`Actions` 读写权限的 Personal Access Token。
+也支持“访问令牌”页签或导入 `gh auth token`。环境变量 `INKCANVAS_GITHUB_CLIENT_ID` 可用于 Fork 覆盖内置 Client ID。
 
 ## 开发者平台公告与遥测
 

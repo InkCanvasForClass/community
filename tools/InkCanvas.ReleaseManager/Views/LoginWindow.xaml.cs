@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
-using System.Windows.Controls;
 using InkCanvas.ReleaseManager.Localization;
 using InkCanvas.ReleaseManager.Models;
 using InkCanvas.ReleaseManager.Services;
@@ -12,27 +11,21 @@ namespace InkCanvas.ReleaseManager.Views
 {
     public partial class LoginWindow : Window
     {
-        private const string OAuthSecretCredentialTarget =
-            "InkCanvas.ReleaseManager/GitHubOAuthClientSecret";
-
         private readonly GitHubApiClient _api;
         private readonly GitHubAuthService _auth;
         private readonly ReleaseManagerSettings _settings;
         private readonly ReleaseManagerSettingsStore _settingsStore;
-        private readonly CredentialStore _secretStore = new CredentialStore(OAuthSecretCredentialTarget);
-        private readonly bool _autoStartBrowserLogin;
+        private readonly bool _autoStartLogin;
         private GitHubDeviceCode _deviceCode;
         private CancellationTokenSource _pollCancellation;
-        private CancellationTokenSource _browserLoginCancellation;
         private bool _completingLogin;
-        private bool _syncingClientId;
 
         internal LoginWindow(
             GitHubApiClient api,
             GitHubAuthService auth,
             ReleaseManagerSettings settings,
             ReleaseManagerSettingsStore settingsStore,
-            bool autoStartBrowserLogin = false)
+            bool autoStartLogin = false)
         {
             InitializeComponent();
             ModeTabs.SelectedIndex = 0;
@@ -40,18 +33,10 @@ namespace InkCanvas.ReleaseManager.Views
             _auth = auth;
             _settings = settings;
             _settingsStore = settingsStore;
-            _autoStartBrowserLogin = autoStartBrowserLogin;
-            _syncingClientId = true;
-            ClientIdBox.Text = settings.OAuthClientId ?? string.Empty;
-            DeviceClientIdBox.Text = ClientIdBox.Text;
-            _syncingClientId = false;
+            _autoStartLogin = autoStartLogin;
             RememberCheck.IsChecked = settings.RememberToken;
             Loaded += LoginWindow_Loaded;
-            Closed += (_, _) =>
-            {
-                CancelPolling();
-                CancelBrowserLogin();
-            };
+            Closed += (_, _) => CancelPolling();
         }
 
         internal GitHubUser AuthenticatedUser { get; private set; }
@@ -60,137 +45,40 @@ namespace InkCanvas.ReleaseManager.Views
 
         private void LoginWindow_Loaded(object sender, RoutedEventArgs e)
         {
-            string secret = Environment.GetEnvironmentVariable("INKCANVAS_GITHUB_CLIENT_SECRET");
-            if (string.IsNullOrWhiteSpace(secret) && _secretStore.TryReadToken(out string storedSecret))
-                secret = storedSecret;
-            if (!string.IsNullOrWhiteSpace(secret))
-                SecretBox.Password = secret.Trim();
-
-            if (_autoStartBrowserLogin &&
-                !string.IsNullOrWhiteSpace(ClientIdBox.Text) &&
-                !string.IsNullOrWhiteSpace(SecretBox.Password))
-            {
-                _ = StartBrowserLoginAsync();
-            }
-        }
-
-        private void ClientIdBox_TextChanged(object sender, TextChangedEventArgs e)
-        {
-            if (_syncingClientId || DeviceClientIdBox == null)
-                return;
-            _syncingClientId = true;
-            DeviceClientIdBox.Text = ClientIdBox.Text;
-            _syncingClientId = false;
-        }
-
-        private void DeviceClientIdBox_TextChanged(object sender, TextChangedEventArgs e)
-        {
-            if (_syncingClientId || ClientIdBox == null)
-                return;
-            _syncingClientId = true;
-            ClientIdBox.Text = DeviceClientIdBox.Text;
-            _syncingClientId = false;
-        }
-
-        private async void BrowserLoginButton_Click(object sender, RoutedEventArgs e)
-        {
-            await StartBrowserLoginAsync();
-        }
-
-        private async Task StartBrowserLoginAsync()
-        {
-            string clientId = (ClientIdBox.Text ?? string.Empty).Trim();
-            string clientSecret = SecretBox.Password.Trim();
-            if (string.IsNullOrWhiteSpace(clientId))
-            {
-                ShowMessage(Loc.Get("Login_ErrorClientId"));
-                ModeTabs.SelectedIndex = 0;
-                return;
-            }
-            if (string.IsNullOrWhiteSpace(clientSecret))
-            {
-                ShowMessage(Loc.Get("Login_ErrorClientSecret"));
-                ModeTabs.SelectedIndex = 0;
-                return;
-            }
-
-            CancelPolling();
-            CancelBrowserLogin();
-            _browserLoginCancellation = new CancellationTokenSource();
-            HideMessage();
-            SetLoginButtonsEnabled(false);
-            BrowserStatusText.Text = Loc.Get("Login_WaitingBrowser");
-            try
-            {
-                string token = await _auth.SignInWithBrowserAsync(
-                    clientId,
-                    clientSecret,
-                    () => Dispatcher.Invoke(() =>
-                    {
-                        BrowserStatusText.Text = Loc.Get("Login_BrowserOpened");
-                    }),
-                    _browserLoginCancellation.Token);
-                await CompleteTokenLoginAsync(token);
-            }
-            catch (OperationCanceledException)
-            {
-                BrowserStatusText.Text = Loc.Get("Login_BrowserIdle");
-            }
-            catch (Exception ex)
-            {
-                BrowserStatusText.Text = Loc.Get("Login_BrowserIdle");
-                ShowMessage(Loc.Format("Login_ErrorBrowser", ex.Message));
-            }
-            finally
-            {
-                if (IsVisible)
-                    SetLoginButtonsEnabled(true);
-            }
-        }
-
-        private void CopyCallbackButton_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                Clipboard.SetText(GitHubAuthService.BrowserFlowRedirectUri);
-            }
-            catch
-            {
-                // Clipboard failures do not block login.
-            }
+            if (_autoStartLogin)
+                _ = StartDeviceLoginAsync();
         }
 
         private async void StartDeviceButton_Click(object sender, RoutedEventArgs e)
         {
-            string clientId = (DeviceClientIdBox.Text ?? string.Empty).Trim();
-            if (string.IsNullOrWhiteSpace(clientId))
-            {
-                ShowMessage(Loc.Get("Login_ErrorClientId"));
-                return;
-            }
+            await StartDeviceLoginAsync();
+        }
 
+        private async Task StartDeviceLoginAsync()
+        {
             CancelPolling();
             _pollCancellation = new CancellationTokenSource();
             HideMessage();
-            StartDeviceButton.IsEnabled = false;
+            SetLoginButtonsEnabled(false);
             try
             {
+                string clientId = ResolveClientId();
                 _deviceCode = await _auth.StartDeviceFlowAsync(
                     clientId,
                     cancellationToken: _pollCancellation.Token);
                 UserCodeText.Text = _deviceCode.UserCode;
                 DevicePanel.Visibility = Visibility.Visible;
-                DeviceStatusText.Text = Loc.Get("Login_WaitingBrowser");
+                DeviceStatusText.Text = Loc.Get("Login_CodeCopied");
                 OpenDeviceVerificationPage();
                 _ = WaitForDeviceAuthorizationAsync(clientId, _deviceCode, _pollCancellation.Token);
             }
             catch (OperationCanceledException)
             {
-                StartDeviceButton.IsEnabled = true;
+                SetLoginButtonsEnabled(true);
             }
             catch (Exception ex)
             {
-                StartDeviceButton.IsEnabled = true;
+                SetLoginButtonsEnabled(true);
                 ShowMessage(ex.Message);
             }
         }
@@ -221,7 +109,7 @@ namespace InkCanvas.ReleaseManager.Views
             {
                 Dispatcher.Invoke(() =>
                 {
-                    StartDeviceButton.IsEnabled = true;
+                    SetLoginButtonsEnabled(true);
                     ShowMessage(ex.Message);
                 });
             }
@@ -262,23 +150,17 @@ namespace InkCanvas.ReleaseManager.Views
             {
                 GitHubUser user = await _api.ValidateTokenAsync(token);
                 RememberLogin = RememberCheck.IsChecked == true;
-                string clientId = !string.IsNullOrWhiteSpace(ClientIdBox.Text)
-                    ? ClientIdBox.Text
-                    : DeviceClientIdBox.Text;
-                _settings.OAuthClientId = (clientId ?? string.Empty).Trim();
+                _settings.OAuthClientId = ResolveClientId();
                 _settings.RememberToken = RememberLogin;
                 try
                 {
                     _settingsStore.Save(_settings);
-                    string secret = SecretBox.Password.Trim();
-                    if (RememberLogin && !string.IsNullOrWhiteSpace(secret))
-                        _secretStore.WriteToken(secret);
-                    else
-                        _secretStore.DeleteToken();
+                    new CredentialStore("InkCanvas.ReleaseManager/GitHubOAuthClientSecret")
+                        .DeleteToken();
                 }
                 catch
                 {
-                    // A settings or credential write failure does not invalidate the login.
+                    // A settings or credential cleanup failure does not invalidate the login.
                 }
                 AuthenticatedUser = user;
                 AccessToken = token;
@@ -312,7 +194,6 @@ namespace InkCanvas.ReleaseManager.Views
         private void CancelButton_Click(object sender, RoutedEventArgs e)
         {
             CancelPolling();
-            CancelBrowserLogin();
             DialogResult = false;
         }
 
@@ -325,11 +206,8 @@ namespace InkCanvas.ReleaseManager.Views
                 return;
             try
             {
-                if (string.IsNullOrWhiteSpace(_deviceCode.VerificationUriComplete) &&
-                    !string.IsNullOrWhiteSpace(_deviceCode.UserCode))
-                {
+                if (!string.IsNullOrWhiteSpace(_deviceCode.UserCode))
                     Clipboard.SetText(_deviceCode.UserCode);
-                }
                 Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
             }
             catch (Exception ex)
@@ -338,9 +216,15 @@ namespace InkCanvas.ReleaseManager.Views
             }
         }
 
+        private string ResolveClientId()
+        {
+            return string.IsNullOrWhiteSpace(_settings.OAuthClientId)
+                ? GitHubAuthService.DefaultClientId
+                : _settings.OAuthClientId.Trim();
+        }
+
         private void SetLoginButtonsEnabled(bool enabled)
         {
-            BrowserLoginButton.IsEnabled = enabled;
             StartDeviceButton.IsEnabled = enabled;
         }
 
@@ -356,20 +240,6 @@ namespace InkCanvas.ReleaseManager.Views
                 // Ignore cancellation teardown failures.
             }
             _pollCancellation = null;
-        }
-
-        private void CancelBrowserLogin()
-        {
-            try
-            {
-                _browserLoginCancellation?.Cancel();
-                _browserLoginCancellation?.Dispose();
-            }
-            catch
-            {
-                // Ignore cancellation teardown failures.
-            }
-            _browserLoginCancellation = null;
         }
 
         private void ShowMessage(string message)
