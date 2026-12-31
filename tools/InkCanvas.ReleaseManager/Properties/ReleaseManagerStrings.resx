@@ -49,6 +49,7 @@
   <data name="Commit_Title" xml:space="preserve"><value>提交策略变更</value></data>
   <data name="Common_Any" xml:space="preserve"><value>任意</value></data>
   <data name="Common_Cancel" xml:space="preserve"><value>取消</value></data>
+  <data name="Common_Close" xml:space="preserve"><value>关闭</value></data>
   <data name="Common_Confirm" xml:space="preserve"><value>确认</value></data>
   <data name="Common_Delete" xml:space="preserve"><value>删除</value></data>
   <data name="Common_No" xml:space="preserve"><value>否</value></data>
@@ -71,6 +72,11 @@
   <data name="Decision_InvalidPolicy" xml:space="preserve"><value>策略无效</value></data>
   <data name="Decision_InvalidTime" xml:space="preserve"><value>时间格式无效</value></data>
   <data name="Decision_InvalidVersion" xml:space="preserve"><value>当前版本无效</value></data>
+  <data name="Decision_LegacyBeforePolicy" xml:space="preserve"><value>尚未进入 update-policy</value></data>
+  <data name="Decision_LegacyBridgeMismatchReason" xml:space="preserve"><value>{0} 属于 {1} 旧客户端，按迁移文档先升级到桥接版 {2}；之后仍使用 {1} 策略，当前文件是 {3}。</value></data>
+  <data name="Decision_LegacyBridgePackage" xml:space="preserve"><value>桥接包由 community 发布，不写入 update-policy。</value></data>
+  <data name="Decision_LegacyBridgeReason" xml:space="preserve"><value>{0} 属于 {1} 旧客户端，不认识 update-policy；按迁移文档先升级到桥接版 {2}。</value></data>
+  <data name="Decision_LegacyBridgeRequired" xml:space="preserve"><value>需要先升级桥接版</value></data>
   <data name="Decision_NoActionNeeded" xml:space="preserve"><value>当前版本无需更新。</value></data>
   <data name="Decision_NoMatchingStep" xml:space="preserve"><value>没有命中的路由区间</value></data>
   <data name="Decision_NoPackage" xml:space="preserve"><value>没有可用的包元数据。</value></data>
@@ -79,6 +85,9 @@
   <data name="Decision_PackageSummary" xml:space="preserve"><value>包：{0} · {1}</value></data>
   <data name="Decision_Revision" xml:space="preserve"><value>revision {0}</value></data>
   <data name="Decision_Revoked" xml:space="preserve"><value>版本已撤销且无可用路由</value></data>
+  <data name="Decision_RuntimeMismatch" xml:space="preserve"><value>运行时不匹配</value></data>
+  <data name="Decision_RuntimeMismatchReason" xml:space="preserve"><value>{0} 是 {1} 构建，不会读取当前 {2} 策略；请打开对应运行时的策略文件模拟后续更新。</value></data>
+  <data name="Decision_TrackMismatchSummary" xml:space="preserve"><value>{0} 不读取 {1} 策略</value></data>
   <data name="Decision_UpdateAvailable" xml:space="preserve"><value>发现可用更新</value></data>
   <data name="Decision_UpdaterTooOld" xml:space="preserve"><value>更新器版本过旧</value></data>
   <data name="Decision_UpToDate" xml:space="preserve"><value>已是最新版本</value></data>
@@ -170,10 +179,14 @@
   <data name="Policy_ReadOnlyShort" xml:space="preserve"><value>只读</value></data>
   <data name="Policy_RevokedTitle" xml:space="preserve"><value>撤销版本</value></data>
   <data name="Policy_RoutePreviewTitle" xml:space="preserve"><value>路由步骤</value></data>
+  <data name="Policy_SimLegacyBridge" xml:space="preserve"><value>迁移桥接</value></data>
+  <data name="Policy_SimLegacyBridgeDetail" xml:space="preserve"><value>按 update-control-plan，{0} 旧客户端先升级到桥接版 {1}。</value></data>
   <data name="Policy_SimSeverity" xml:space="preserve"><value>生效等级</value></data>
   <data name="Policy_SimTarget" xml:space="preserve"><value>目标版本</value></data>
+  <data name="Policy_SimulationRouteTitle" xml:space="preserve"><value>完整升级链</value></data>
   <data name="Policy_SimulatorCurrentVersion" xml:space="preserve"><value>模拟当前版本</value></data>
   <data name="Policy_SimulatorDeviceId" xml:space="preserve"><value>模拟设备 ID（可选）</value></data>
+  <data name="Policy_SimulatorHint" xml:space="preserve"><value>支持从 1.8.1.0 起的已发布版本；旧客户端会按迁移文档先走 1.8.1.8（net6）或 1.8.1.9（net10）桥接版，再继续模拟当前策略。</value></data>
   <data name="Policy_SimulatorNow" xml:space="preserve"><value>评估时间（UTC）</value></data>
   <data name="Policy_SimulatorTitle" xml:space="preserve"><value>客户端决策模拟器</value></data>
   <data name="Policy_Range_Any" xml:space="preserve"><value>适用版本：未限定</value></data>
@@ -342,10 +355,15 @@
   <data name="PlatformLogin_Title" xml:space="preserve"><value>连接开发者平台</value></data>
   <data name="PlatformLogin_WaitingBrowser" xml:space="preserve"><value>等待浏览器完成开发者平台登录…</value></data>
   <data name="Telemetry_AffectedUsers" xml:space="preserve"><value>影响 {0} 用户</value></data>
+  <data name="Telemetry_ChannelDistribution" xml:space="preserve"><value>版本通道人数</value></data>
   <data name="Telemetry_Connect" xml:space="preserve"><value>连接开发者平台</value></data>
   <data name="Telemetry_ConnectedAccount" xml:space="preserve"><value>开发者平台账号</value></data>
   <data name="Telemetry_ConnectHint" xml:space="preserve"><value>登录后读取软件遥测与异常聚类</value></data>
   <data name="Telemetry_DemoStatus" xml:space="preserve"><value>当前显示演示遥测数据。</value></data>
+  <data name="Telemetry_DetailContent" xml:space="preserve"><value>完整内容</value></data>
+  <data name="Telemetry_Details" xml:space="preserve"><value>详情</value></data>
+  <data name="Telemetry_DetailTitle" xml:space="preserve"><value>上报详情</value></data>
+  <data name="Telemetry_DeviceDedupNote" xml:space="preserve"><value>按 trace 上报中的设备 ID 去重；同一设备切换通道、版本或 Windows 版本后会分别计入。</value></data>
   <data name="Telemetry_Disconnect" xml:space="preserve"><value>断开连接</value></data>
   <data name="Telemetry_DisconnectedMessage" xml:space="preserve"><value>公告无需登录即可读取；遥测统计、异常聚类和最近上报需要开发者平台账号的访问令牌。</value></data>
   <data name="Telemetry_DisconnectedStatus" xml:space="preserve"><value>尚未连接开发者平台。</value></data>
@@ -368,9 +386,14 @@
   <data name="Telemetry_PartialStatus" xml:space="preserve"><value>遥测已更新，但软件列表读取失败：{0}</value></data>
   <data name="Telemetry_RecentTitle" xml:space="preserve"><value>最近上报</value></data>
   <data name="Telemetry_ReconnectRequired" xml:space="preserve"><value>开发者平台会话已失效，请重新连接。</value></data>
+  <data name="Telemetry_ReportCountShort" xml:space="preserve"><value>{0} 次上报</value></data>
   <data name="Telemetry_SoftwareStatus" xml:space="preserve"><value>{0} · {1}</value></data>
   <data name="Telemetry_Summary" xml:space="preserve"><value>累计 {0} 条上报 · {1} 台独立设备 · {2} 个异常聚类</value></data>
   <data name="Telemetry_SyncedStatus" xml:space="preserve"><value>已从 dev-api.dy.ci 同步遥测数据。</value></data>
   <data name="Telemetry_Title" xml:space="preserve"><value>平台遥测</value></data>
+  <data name="Telemetry_TracePartialStatus" xml:space="preserve"><value>部分版本明细读取失败（{0} 个），人数可能偏低：{1}</value></data>
+  <data name="Telemetry_UniqueDevicesShort" xml:space="preserve"><value>{0} 台设备</value></data>
+  <data name="Telemetry_UnknownChannel" xml:space="preserve"><value>其他通道</value></data>
+  <data name="Telemetry_UnknownOperatingSystem" xml:space="preserve"><value>未知系统</value></data>
   <data name="Telemetry_VersionDistribution" xml:space="preserve"><value>版本分布</value></data>
 </root>

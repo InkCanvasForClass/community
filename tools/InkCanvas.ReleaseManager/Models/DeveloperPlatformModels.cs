@@ -44,21 +44,37 @@ namespace InkCanvas.ReleaseManager.Models
     {
         public string Label { get; set; } = string.Empty;
         public string ValueText { get; set; } = string.Empty;
+        public string SecondaryText { get; set; } = string.Empty;
         public double NumericValue { get; set; }
+        public long UniqueDeviceCount { get; set; }
+        public bool HasUniqueDeviceData { get; set; }
         public double SharePercent { get; set; }
         public string SortVersion { get; set; } = string.Empty;
+        public string Channel { get; set; } = "stable";
     }
 
     internal sealed class DeveloperTelemetryStats
     {
         public long TotalCount { get; set; }
         public long UniqueDevices { get; set; }
+        public DateTimeOffset? ActivityWindowStart { get; set; }
         public List<TelemetryDistributionItem> VersionDistribution { get; set; } =
+            new List<TelemetryDistributionItem>();
+        public List<TelemetryDistributionItem> ChannelDistribution { get; set; } =
             new List<TelemetryDistributionItem>();
         public List<TelemetryDistributionItem> EnvironmentDistribution { get; set; } =
             new List<TelemetryDistributionItem>();
         public List<TelemetryDistributionItem> OsDistribution { get; set; } =
             new List<TelemetryDistributionItem>();
+    }
+
+    internal sealed class DeveloperTelemetryTraceRecord
+    {
+        public string Version { get; set; } = string.Empty;
+        public string Channel { get; set; } = string.Empty;
+        public string DeviceId { get; set; } = string.Empty;
+        public string OperatingSystem { get; set; } = string.Empty;
+        public DateTimeOffset? Timestamp { get; set; }
     }
 
     internal sealed class DeveloperTelemetryIssue
@@ -81,6 +97,7 @@ namespace InkCanvas.ReleaseManager.Models
         public string Environment { get; set; } = string.Empty;
         public string DeviceId { get; set; } = string.Empty;
         public DateTimeOffset? Timestamp { get; set; }
+        public string Content { get; set; } = string.Empty;
         public string ContentPreview { get; set; } = string.Empty;
     }
 

@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using InkCanvas.ReleaseManager.Localization;
 using InkCanvas.ReleaseManager.Models;
@@ -43,6 +44,8 @@ namespace InkCanvas.ReleaseManager.ViewModels
         public ObservableCollection<AnnouncementRowViewModel> Announcements { get; } =
             new ObservableCollection<AnnouncementRowViewModel>();
         public ObservableCollection<TelemetryDistributionItem> VersionDistribution { get; } =
+            new ObservableCollection<TelemetryDistributionItem>();
+        public ObservableCollection<TelemetryDistributionItem> ChannelDistribution { get; } =
             new ObservableCollection<TelemetryDistributionItem>();
         public ObservableCollection<TelemetryDistributionItem> EnvironmentDistribution { get; } =
             new ObservableCollection<TelemetryDistributionItem>();
@@ -343,17 +346,98 @@ namespace InkCanvas.ReleaseManager.ViewModels
                     softwareErrors.Add(ex.Message);
                 }
 
-                Task<DeveloperTelemetryStats> statsTask =
+                Task<DeveloperTelemetryStats> totalStatsTask =
                     _developerClient.GetTelemetryStatsAsync(softwareId);
+                Task<DeveloperTelemetryStats> traceStatsTask =
+                    _developerClient.GetTelemetryStatsAsync(
+                        softwareId,
+                        dataType: "trace");
                 Task<List<DeveloperTelemetryIssue>> issuesTask =
                     _developerClient.GetTelemetryIssuesAsync(softwareId);
                 Task<List<DeveloperTelemetryDataRow>> recentTask =
                     _developerClient.GetRecentTelemetryAsync(softwareId, 20);
-                await Task.WhenAll(statsTask, issuesTask, recentTask);
+                await Task.WhenAll(
+                    totalStatsTask,
+                    traceStatsTask,
+                    issuesTask,
+                    recentTask);
 
-                DeveloperTelemetryStats stats = await statsTask;
+                DeveloperTelemetryStats totalStats = await totalStatsTask;
+                DeveloperTelemetryStats traceStats = await traceStatsTask;
                 List<DeveloperTelemetryIssue> issues = await issuesTask;
                 List<DeveloperTelemetryDataRow> recent = await recentTask;
+                DateTimeOffset activityCutoff =
+                    traceStats.ActivityWindowStart ?? DateTimeOffset.UtcNow.Date.AddDays(-30);
+                string[] rawVersions = (traceStats.VersionDistribution ??
+                                        new List<TelemetryDistributionItem>())
+                    .Select(item => (item.Label ?? string.Empty).Trim())
+                    .Where(label => !string.IsNullOrWhiteSpace(label))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+
+                async Task<(List<DeveloperTelemetryTraceRecord> Records, string Error)>
+                    LoadVersionTraceAsync(string version)
+                {
+                    for (int attempt = 1; attempt <= 2; attempt++)
+                    {
+                        try
+                        {
+                            List<DeveloperTelemetryTraceRecord> records =
+                                await _developerClient.GetTelemetryTraceRecordsAsync(
+                                    softwareId,
+                                    version,
+                                    cutoffUtc: activityCutoff);
+                            return (records, null);
+                        }
+                        catch (DeveloperPlatformException ex) when (ex.IsAuthenticationFailure)
+                        {
+                            throw;
+                        }
+                        catch (Exception) when (attempt < 2)
+                        {
+                            // Retry once because the platform occasionally drops a page request.
+                        }
+                        catch (Exception ex)
+                        {
+                            return (
+                                new List<DeveloperTelemetryTraceRecord>(),
+                                ex.Message);
+                        }
+                    }
+                    return (
+                        new List<DeveloperTelemetryTraceRecord>(),
+                        "Trace request failed.");
+                }
+
+                using var traceGate = new SemaphoreSlim(6);
+                Task<(List<DeveloperTelemetryTraceRecord> Records, string Error)>[] traceTasks =
+                    rawVersions
+                    .Select(async version =>
+                    {
+                        await traceGate.WaitAsync();
+                        try
+                        {
+                            return await LoadVersionTraceAsync(version);
+                        }
+                        finally
+                        {
+                            traceGate.Release();
+                        }
+                    })
+                    .ToArray();
+                (List<DeveloperTelemetryTraceRecord> Records, string Error)[] traceResults =
+                    await Task.WhenAll(traceTasks);
+                var traceRecords = new List<DeveloperTelemetryTraceRecord>();
+                var traceErrors = new List<string>();
+                foreach ((List<DeveloperTelemetryTraceRecord> records, string error)
+                         in traceResults)
+                {
+                    traceRecords.AddRange(records ?? new List<DeveloperTelemetryTraceRecord>());
+                    if (!string.IsNullOrWhiteSpace(error))
+                        traceErrors.Add(error);
+                }
+                TelemetryTraceAggregate traceAggregate =
+                    TelemetryTraceAggregator.Aggregate(traceRecords);
                 _developerSoftware = softwareList?.FirstOrDefault(item =>
                     string.Equals(item.Id, softwareId, StringComparison.OrdinalIgnoreCase)) ??
                     new DeveloperPlatformSoftware
@@ -362,15 +446,29 @@ namespace InkCanvas.ReleaseManager.ViewModels
                         Name = Settings.DeveloperServiceName
                     };
 
-                string versionNormalizationNote = ApplyTelemetry(stats, issues, recent);
+                string versionNormalizationNote = ApplyTelemetry(
+                    traceStats,
+                    issues,
+                    recent,
+                    traceAggregate,
+                    totalStats.TotalCount);
                 ApplyDeveloperAccount();
                 IsDeveloperPlatformConnected = true;
                 string telemetryStatus = softwareErrors.Count == 0
                     ? Loc.Get("Telemetry_SyncedStatus")
                     : Loc.Format("Telemetry_PartialStatus", string.Join(" · ", softwareErrors));
-                TelemetryStatusText = string.IsNullOrWhiteSpace(versionNormalizationNote)
-                    ? telemetryStatus
-                    : telemetryStatus + " " + versionNormalizationNote;
+                var statusParts = new List<string> { telemetryStatus };
+                if (traceErrors.Count > 0)
+                {
+                    statusParts.Add(
+                        Loc.Format(
+                            "Telemetry_TracePartialStatus",
+                            traceErrors.Count,
+                            traceErrors[0]));
+                }
+                if (!string.IsNullOrWhiteSpace(versionNormalizationNote))
+                    statusParts.Add(versionNormalizationNote);
+                TelemetryStatusText = string.Join(" ", statusParts);
                 SaveDeveloperPlatformSession();
                 return null;
             }
@@ -415,7 +513,9 @@ namespace InkCanvas.ReleaseManager.ViewModels
         private string ApplyTelemetry(
             DeveloperTelemetryStats stats,
             IReadOnlyList<DeveloperTelemetryIssue> issues,
-            IReadOnlyList<DeveloperTelemetryDataRow> recent)
+            IReadOnlyList<DeveloperTelemetryDataRow> recent,
+            TelemetryTraceAggregate traceAggregate = null,
+            long? totalReportCount = null)
         {
             string[] releaseTags = Releases
                 .Where(release => !release.Draft && !release.IsAlias)
@@ -424,13 +524,17 @@ namespace InkCanvas.ReleaseManager.ViewModels
             var normalizationNotes = new List<string>();
 
             VersionDistribution.Clear();
+            ChannelDistribution.Clear();
             EnvironmentDistribution.Clear();
             OsDistribution.Clear();
             var normalizedVersions =
                 new Dictionary<string, TelemetryDistributionItem>(StringComparer.OrdinalIgnoreCase);
+            var normalizedVersionDevices =
+                new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
             foreach (TelemetryDistributionItem item in stats?.VersionDistribution ??
                      new List<TelemetryDistributionItem>())
             {
+                string rawVersion = (item.Label ?? string.Empty).Trim();
                 var mapping = TelemetryVersionNormalizer.Normalize(item.Label, releaseTags);
                 string displayVersion = ResolveTelemetryDisplayVersion(
                     mapping,
@@ -441,26 +545,77 @@ namespace InkCanvas.ReleaseManager.ViewModels
                     {
                         Label = displayVersion,
                         SortVersion = mapping.SortVersion,
-                        ValueText = item.ValueText,
-                        NumericValue = item.NumericValue,
-                        SharePercent = item.SharePercent
+                        NumericValue = 0,
+                        Channel = mapping.Channel
                     };
                     normalizedVersions[displayVersion] = combined;
+                }
+
+                if (traceAggregate != null &&
+                    traceAggregate.Versions.TryGetValue(
+                        TelemetryTraceAggregator.NormalizeVersion(rawVersion),
+                        out TelemetryDeviceGroup versionGroup))
+                {
+                    combined.NumericValue += versionGroup.ReportCount;
+                    combined.HasUniqueDeviceData = true;
+                    if (!normalizedVersionDevices.TryGetValue(
+                            displayVersion,
+                            out HashSet<string> deviceIds))
+                    {
+                        deviceIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        normalizedVersionDevices[displayVersion] = deviceIds;
+                    }
+                    foreach (string deviceId in versionGroup.DeviceIds)
+                        deviceIds.Add(deviceId);
                 }
                 else
                 {
                     combined.NumericValue += item.NumericValue;
-                    combined.SharePercent += item.SharePercent;
+                    if (item.HasUniqueDeviceData)
+                    {
+                        combined.HasUniqueDeviceData = true;
+                        combined.UniqueDeviceCount += item.UniqueDeviceCount;
+                    }
+                }
+            }
+
+            foreach (KeyValuePair<string, HashSet<string>> pair in normalizedVersionDevices)
+            {
+                if (normalizedVersions.TryGetValue(
+                        pair.Key,
+                        out TelemetryDistributionItem item))
+                {
+                    item.UniqueDeviceCount = pair.Value.Count;
                 }
             }
 
             double numericTotal = normalizedVersions.Values.Sum(item => item.NumericValue);
+            double versionDeviceTotal = normalizedVersions.Values
+                .Where(item => item.HasUniqueDeviceData)
+                .Sum(item => Math.Max(0d, item.UniqueDeviceCount));
             foreach (TelemetryDistributionItem item in normalizedVersions.Values)
             {
-                if (numericTotal > 0)
+                if (item.HasUniqueDeviceData)
                 {
-                    item.ValueText = FormatTelemetryValue(item.NumericValue);
-                    item.SharePercent = item.NumericValue / numericTotal * 100d;
+                    item.ValueText = Loc.Format(
+                        "Telemetry_UniqueDevicesShort",
+                        FormatTelemetryValue(item.UniqueDeviceCount));
+                    item.SecondaryText = Loc.Format(
+                        "Telemetry_ReportCountShort",
+                        FormatTelemetryValue(item.NumericValue));
+                    item.SharePercent = versionDeviceTotal > 0
+                        ? Math.Clamp(item.UniqueDeviceCount / versionDeviceTotal * 100d, 0, 100)
+                        : 0;
+                }
+                else
+                {
+                    item.ValueText = Loc.Format(
+                        "Telemetry_ReportCountShort",
+                        FormatTelemetryValue(item.NumericValue));
+                    item.SecondaryText = string.Empty;
+                    item.SharePercent = numericTotal > 0
+                        ? Math.Clamp(item.NumericValue / numericTotal * 100d, 0, 100)
+                        : 0;
                 }
             }
 
@@ -475,15 +630,189 @@ namespace InkCanvas.ReleaseManager.ViewModels
             {
                 VersionDistribution.Add(item);
             }
-            foreach (TelemetryDistributionItem item in stats?.EnvironmentDistribution ??
-                     new List<TelemetryDistributionItem>())
+
+            var channelItems =
+                new Dictionary<string, TelemetryDistributionItem>(StringComparer.OrdinalIgnoreCase);
+            if (traceAggregate != null)
             {
-                EnvironmentDistribution.Add(item);
+                foreach (string channel in new[] { "stable", "beta", "preview" })
+                {
+                    traceAggregate.Channels.TryGetValue(
+                        channel,
+                        out TelemetryDeviceGroup group);
+                    channelItems[channel] = new TelemetryDistributionItem
+                    {
+                        Label = FormatTelemetryChannelLabel(channel),
+                        Channel = channel,
+                        NumericValue = group?.ReportCount ?? 0,
+                        UniqueDeviceCount = group?.UniqueDeviceCount ?? 0,
+                        HasUniqueDeviceData = true
+                    };
+                }
+                if (traceAggregate.Channels.TryGetValue(
+                        "unknown",
+                        out TelemetryDeviceGroup unknownChannel) &&
+                    (unknownChannel.ReportCount > 0 || unknownChannel.UniqueDeviceCount > 0))
+                {
+                    channelItems["unknown"] = new TelemetryDistributionItem
+                    {
+                        Label = FormatTelemetryChannelLabel("unknown"),
+                        Channel = "unknown",
+                        NumericValue = unknownChannel.ReportCount,
+                        UniqueDeviceCount = unknownChannel.UniqueDeviceCount,
+                        HasUniqueDeviceData = true
+                    };
+                }
             }
+            else
+            {
+                foreach (TelemetryDistributionItem item in stats?.ChannelDistribution ??
+                         new List<TelemetryDistributionItem>())
+                {
+                    string channel = TelemetryTraceAggregator.NormalizeChannel(item.Channel);
+                    if (channel == "unknown")
+                        channel = TelemetryTraceAggregator.NormalizeChannel(item.Label);
+                    if (!channelItems.TryGetValue(
+                            channel,
+                            out TelemetryDistributionItem combined))
+                    {
+                        combined = new TelemetryDistributionItem
+                        {
+                            Label = FormatTelemetryChannelLabel(channel),
+                            Channel = channel,
+                            NumericValue = 0,
+                            HasUniqueDeviceData = item.HasUniqueDeviceData
+                        };
+                        channelItems[channel] = combined;
+                    }
+                    combined.NumericValue += item.NumericValue;
+                    combined.UniqueDeviceCount += item.UniqueDeviceCount;
+                    combined.HasUniqueDeviceData |=
+                        item.HasUniqueDeviceData || item.UniqueDeviceCount > 0;
+                }
+                foreach (string channel in new[] { "stable", "beta", "preview" })
+                {
+                    if (!channelItems.ContainsKey(channel))
+                    {
+                        channelItems[channel] = new TelemetryDistributionItem
+                        {
+                            Label = FormatTelemetryChannelLabel(channel),
+                            Channel = channel,
+                            HasUniqueDeviceData = true
+                        };
+                    }
+                }
+            }
+
+            double channelDeviceTotal = channelItems.Values
+                .Where(item => item.HasUniqueDeviceData)
+                .Sum(item => Math.Max(0d, item.UniqueDeviceCount));
+            foreach (string channel in new[] { "stable", "beta", "preview", "unknown" })
+            {
+                if (!channelItems.TryGetValue(channel, out TelemetryDistributionItem item))
+                    continue;
+                item.ValueText = FormatTelemetryValue(item.UniqueDeviceCount);
+                item.SecondaryText = Loc.Format(
+                    "Telemetry_ReportCountShort",
+                    FormatTelemetryValue(item.NumericValue));
+                item.SharePercent = channelDeviceTotal > 0
+                    ? Math.Clamp(item.UniqueDeviceCount / channelDeviceTotal * 100d, 0, 100)
+                    : 0;
+                ChannelDistribution.Add(item);
+            }
+
+            var osItems =
+                new Dictionary<string, TelemetryDistributionItem>(StringComparer.OrdinalIgnoreCase);
             foreach (TelemetryDistributionItem item in stats?.OsDistribution ??
                      new List<TelemetryDistributionItem>())
             {
+                string osName = TelemetryTraceAggregator.NormalizeOperatingSystem(item.Label);
+                if (!osItems.TryGetValue(osName, out TelemetryDistributionItem combined))
+                {
+                    combined = new TelemetryDistributionItem
+                    {
+                        Label = osName == "unknown"
+                            ? Loc.Get("Telemetry_UnknownOperatingSystem")
+                            : osName,
+                        NumericValue = 0,
+                        HasUniqueDeviceData = item.HasUniqueDeviceData
+                    };
+                    osItems[osName] = combined;
+                }
+                combined.NumericValue += item.NumericValue;
+                combined.UniqueDeviceCount += item.UniqueDeviceCount;
+                combined.HasUniqueDeviceData |=
+                    item.HasUniqueDeviceData || item.UniqueDeviceCount > 0;
+            }
+            if (traceAggregate != null)
+            {
+                foreach (KeyValuePair<string, TelemetryDeviceGroup> pair in
+                         traceAggregate.OperatingSystems)
+                {
+                    if (!osItems.TryGetValue(pair.Key, out TelemetryDistributionItem item))
+                    {
+                        item = new TelemetryDistributionItem
+                        {
+                            Label = pair.Key == "unknown"
+                                ? Loc.Get("Telemetry_UnknownOperatingSystem")
+                                : pair.Key
+                        };
+                        osItems[pair.Key] = item;
+                    }
+                    item.UniqueDeviceCount = pair.Value.UniqueDeviceCount;
+                    item.HasUniqueDeviceData = true;
+                }
+            }
+
+            double osDeviceTotal = osItems.Values
+                .Where(item => item.HasUniqueDeviceData)
+                .Sum(item => Math.Max(0d, item.UniqueDeviceCount));
+            double osReportTotal = osItems.Values.Sum(item => item.NumericValue);
+            foreach (TelemetryDistributionItem item in osItems.Values
+                         .OrderByDescending(entry =>
+                             entry.HasUniqueDeviceData ? entry.UniqueDeviceCount : 0)
+                         .ThenByDescending(entry => entry.NumericValue)
+                         .ThenBy(entry => entry.Label, StringComparer.OrdinalIgnoreCase))
+            {
+                if (item.HasUniqueDeviceData)
+                {
+                    item.ValueText = Loc.Format(
+                        "Telemetry_UniqueDevicesShort",
+                        FormatTelemetryValue(item.UniqueDeviceCount));
+                    item.SecondaryText = Loc.Format(
+                        "Telemetry_ReportCountShort",
+                        FormatTelemetryValue(item.NumericValue));
+                    item.SharePercent = osDeviceTotal > 0
+                        ? Math.Clamp(item.UniqueDeviceCount / osDeviceTotal * 100d, 0, 100)
+                        : 0;
+                }
+                else
+                {
+                    item.ValueText = Loc.Format(
+                        "Telemetry_ReportCountShort",
+                        FormatTelemetryValue(item.NumericValue));
+                    item.SecondaryText = string.Empty;
+                    item.SharePercent = osReportTotal > 0
+                        ? Math.Clamp(item.NumericValue / osReportTotal * 100d, 0, 100)
+                        : 0;
+                }
                 OsDistribution.Add(item);
+            }
+
+            double environmentTotal = (stats?.EnvironmentDistribution ??
+                                       new List<TelemetryDistributionItem>())
+                .Sum(item => Math.Max(0d, item.NumericValue));
+            foreach (TelemetryDistributionItem item in stats?.EnvironmentDistribution ??
+                     new List<TelemetryDistributionItem>())
+            {
+                item.ValueText = Loc.Format(
+                    "Telemetry_ReportCountShort",
+                    FormatTelemetryValue(item.NumericValue));
+                item.SecondaryText = string.Empty;
+                item.SharePercent = environmentTotal > 0
+                    ? Math.Clamp(item.NumericValue / environmentTotal * 100d, 0, 100)
+                    : 0;
+                EnvironmentDistribution.Add(item);
             }
 
             TelemetryIssues.Clear();
@@ -504,9 +833,13 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 RecentTelemetry.Add(new TelemetryDataRowViewModel(row, displayVersion));
             }
 
-            TelemetryTotalText = (stats?.TotalCount ?? 0).ToString("N0", CultureInfo.InvariantCulture);
+            long reportCount =
+                totalReportCount ?? stats?.TotalCount ?? traceAggregate?.ReportCount ?? 0;
+            long uniqueDeviceCount =
+                traceAggregate?.UniqueDeviceCount ?? stats?.UniqueDevices ?? 0;
+            TelemetryTotalText = reportCount.ToString("N0", CultureInfo.InvariantCulture);
             TelemetryUniqueDevicesText =
-                (stats?.UniqueDevices ?? 0).ToString("N0", CultureInfo.InvariantCulture);
+                uniqueDeviceCount.ToString("N0", CultureInfo.InvariantCulture);
             TelemetryIssueCountText =
                 TelemetryIssues.Count.ToString("N0", CultureInfo.InvariantCulture);
             TelemetrySummaryText = Loc.Format(
@@ -523,6 +856,17 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 : Loc.Format(
                     "Telemetry_HistoricalVersionNormalized",
                     string.Join("；", distinctNotes));
+        }
+
+        private static string FormatTelemetryChannelLabel(string channel)
+        {
+            return channel switch
+            {
+                "stable" => Loc.Get("Channel_Stable"),
+                "beta" => Loc.Get("Channel_Beta"),
+                "preview" => Loc.Get("Channel_Preview"),
+                _ => Loc.Get("Telemetry_UnknownChannel")
+            };
         }
 
         private static string ResolveTelemetryDisplayVersion(
@@ -589,6 +933,7 @@ namespace InkCanvas.ReleaseManager.ViewModels
         private void ClearTelemetryCollections()
         {
             VersionDistribution.Clear();
+            ChannelDistribution.Clear();
             EnvironmentDistribution.Clear();
             OsDistribution.Clear();
             TelemetryIssues.Clear();

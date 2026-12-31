@@ -368,6 +368,7 @@ namespace InkCanvas.ReleaseManager.ViewModels
         private string _simulationPolicyText = string.Empty;
         private bool _simulationIsMandatory;
         private bool _simulationIsBlocking;
+        private string _simulationRouteSummaryText = string.Empty;
 
         internal PolicyEditorViewModel(
             PolicyFileDescriptor descriptor,
@@ -379,6 +380,7 @@ namespace InkCanvas.ReleaseManager.ViewModels
             Packages = new ObservableCollection<PolicyPackageEditor>();
             RevokedVersions = new ObservableCollection<RevokedVersionEditor>();
             DeviceOverrides = new ObservableCollection<DeviceOverrideEditor>();
+            SimulationRoute = new ObservableCollection<PolicySimulationHopViewModel>();
             _testCurrentVersion = descriptor.Track == "net6" ? "1.8.1.8" : "1.8.1.9";
             _testNowText = FormatUtc(DateTimeOffset.UtcNow);
             InitializeFromSnapshot();
@@ -443,6 +445,7 @@ namespace InkCanvas.ReleaseManager.ViewModels
         public ObservableCollection<PolicyPackageEditor> Packages { get; }
         public ObservableCollection<RevokedVersionEditor> RevokedVersions { get; }
         public ObservableCollection<DeviceOverrideEditor> DeviceOverrides { get; }
+        public ObservableCollection<PolicySimulationHopViewModel> SimulationRoute { get; }
 
         public bool IsDirty
         {
@@ -589,6 +592,12 @@ namespace InkCanvas.ReleaseManager.ViewModels
         {
             get => _simulationIsBlocking;
             private set => SetProperty(ref _simulationIsBlocking, value);
+        }
+
+        public string SimulationRouteSummaryText
+        {
+            get => _simulationRouteSummaryText;
+            private set => SetProperty(ref _simulationRouteSummaryText, value ?? string.Empty);
         }
 
         internal UpdatePolicyDocument BuiltDocument => _lastDocument;
@@ -878,15 +887,6 @@ namespace InkCanvas.ReleaseManager.ViewModels
                     DeviceOverrides.Add(editor);
                 }
 
-                string firstMin = Steps
-                    .Select(step => step.MinInclusive)
-                    .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
-                if (!string.IsNullOrWhiteSpace(firstMin))
-                    _testCurrentVersion = firstMin;
-                else if (!string.IsNullOrWhiteSpace(MinimumUpdaterVersionText))
-                    _testCurrentVersion = MinimumUpdaterVersionText;
-                OnPropertyChanged(nameof(TestCurrentVersion));
-
                 _originalNormalizedJson = PolicyJson.Serialize(document);
                 JsonPreview = _originalNormalizedJson;
                 _lastDocument = document;
@@ -930,12 +930,14 @@ namespace InkCanvas.ReleaseManager.ViewModels
             _latest = Track == "net6" ? "1.8.1.8" : "1.8.1.9";
             _rolloutPercentText = "100";
             _minimumUpdaterVersionText = "1.8.1.8";
+            _testCurrentVersion = Track == "net6" ? "1.8.1.8" : "1.8.1.9";
             OnPropertyChanged(nameof(RevisionText));
             OnPropertyChanged(nameof(IssuedAtText));
             OnPropertyChanged(nameof(ExpiresAtText));
             OnPropertyChanged(nameof(Latest));
             OnPropertyChanged(nameof(RolloutPercentText));
             OnPropertyChanged(nameof(MinimumUpdaterVersionText));
+            OnPropertyChanged(nameof(TestCurrentVersion));
         }
 
         private void Attach(PolicyChildEditor editor)
@@ -1161,6 +1163,7 @@ namespace InkCanvas.ReleaseManager.ViewModels
         {
             if (!IsValid || _lastDocument == null)
             {
+                ResetSimulationRoute(string.Empty);
                 SetSimulation(
                     Loc.Get("Decision_InvalidPolicy"),
                     "danger",
@@ -1176,6 +1179,7 @@ namespace InkCanvas.ReleaseManager.ViewModels
 
             if (!ReleaseVersionHelper.TryParseVersion(TestCurrentVersion, out _))
             {
+                ResetSimulationRoute(string.Empty);
                 SetSimulation(
                     Loc.Get("Decision_InvalidVersion"),
                     "danger",
@@ -1194,6 +1198,7 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 now = DateTimeOffset.UtcNow;
             else if (!TryParseUtc(TestNowText, out now))
             {
+                ResetSimulationRoute(string.Empty);
                 SetSimulation(
                     Loc.Get("Decision_InvalidTime"),
                     "danger",
@@ -1212,7 +1217,7 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 : Channel == "beta"
                     ? UpdateChannel.Beta
                     : UpdateChannel.Release;
-            UpdatePolicyDecision decision = UpdatePolicyEngine.Evaluate(
+            UpdateSimulationPlan plan = UpdateMigrationSimulator.Simulate(
                 _lastDocument,
                 TestCurrentVersion.Trim(),
                 channel,
@@ -1220,31 +1225,148 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 TestDeviceId,
                 now,
                 Channel);
+            ApplySimulationPlan(plan);
+        }
 
-            string status = decision.Status switch
+        private void ApplySimulationPlan(UpdateSimulationPlan plan)
+        {
+            ResetSimulationRoute(string.Empty);
+            var routeVersions = new List<string> { plan.StartVersion };
+            foreach (UpdateSimulationHop hop in plan.Hops)
             {
-                UpdatePolicyDecisionStatus.UpToDate => Loc.Get("Decision_UpToDate"),
-                UpdatePolicyDecisionStatus.UpdateAvailable => Loc.Get("Decision_UpdateAvailable"),
-                UpdatePolicyDecisionStatus.NotInRollout => Loc.Get("Decision_NotInRollout"),
-                UpdatePolicyDecisionStatus.NoMatchingStep => Loc.Get("Decision_NoMatchingStep"),
-                UpdatePolicyDecisionStatus.RevokedWithoutRoute => Loc.Get("Decision_Revoked"),
-                UpdatePolicyDecisionStatus.UpdaterTooOld => Loc.Get("Decision_UpdaterTooOld"),
-                UpdatePolicyDecisionStatus.Expired => Loc.Get("Decision_Expired"),
-                _ => Loc.Get("Decision_InvalidPolicy")
-            };
+                routeVersions.Add(hop.ToVersion);
+                string badge;
+                string tone;
+                string detail;
+                if (hop.IsLegacyBridge)
+                {
+                    badge = Loc.Get("Policy_SimLegacyBridge");
+                    tone = "warning";
+                    detail = Loc.Format(
+                        "Policy_SimLegacyBridgeDetail",
+                        plan.RuntimeTrack,
+                        hop.ToVersion);
+                }
+                else
+                {
+                    badge = SeverityDisplay(hop.Severity);
+                    tone = SeverityTone(hop.Severity);
+                    detail = hop.Reason ?? string.Empty;
+                }
+                SimulationRoute.Add(new PolicySimulationHopViewModel(
+                    hop.FromVersion,
+                    hop.ToVersion,
+                    badge,
+                    tone,
+                    detail));
+            }
+
+            string summary = string.Join(" \u2192 ", routeVersions);
+            if (plan.TrackMismatch)
+            {
+                summary += " \u00b7 " + Loc.Format(
+                    "Decision_TrackMismatchSummary",
+                    plan.RuntimeTrack,
+                    Track);
+            }
+            else if (plan.TerminalDecision != null)
+            {
+                summary += " \u00b7 " + DecisionStatusText(plan.TerminalDecision.Status);
+            }
+            else if (plan.RequiresLegacyBridge)
+            {
+                summary += " \u00b7 " + Loc.Get("Policy_SimLegacyBridge");
+            }
+            SimulationRouteSummaryText = summary;
+
+            if (plan.TrackMismatch)
+            {
+                if (plan.RequiresLegacyBridge)
+                {
+                    SetSimulation(
+                        Loc.Get("Decision_LegacyBridgeRequired"),
+                        "warning",
+                        plan.BridgeVersion,
+                        Loc.Get("Policy_SimLegacyBridge"),
+                        Loc.Format(
+                            "Decision_LegacyBridgeMismatchReason",
+                            plan.StartVersion,
+                            plan.RuntimeTrack,
+                            plan.BridgeVersion,
+                            Track),
+                        Loc.Get("Decision_LegacyBridgePackage"),
+                        Loc.Get("Decision_LegacyBeforePolicy"),
+                        true,
+                        false);
+                }
+                else
+                {
+                    SetSimulation(
+                        Loc.Get("Decision_RuntimeMismatch"),
+                        "warning",
+                        "—",
+                        "—",
+                        Loc.Format(
+                            "Decision_RuntimeMismatchReason",
+                            plan.StartVersion,
+                            plan.RuntimeTrack,
+                            Track),
+                        string.Empty,
+                        Loc.Format("Decision_Revision", _lastDocument?.Revision ?? 0),
+                        false,
+                        false);
+                }
+                return;
+            }
+
+            if (plan.RequiresLegacyBridge)
+            {
+                SetSimulation(
+                    Loc.Get("Decision_LegacyBridgeRequired"),
+                    "warning",
+                    plan.BridgeVersion,
+                    Loc.Get("Policy_SimLegacyBridge"),
+                    Loc.Format(
+                        "Decision_LegacyBridgeReason",
+                        plan.StartVersion,
+                        plan.RuntimeTrack,
+                        plan.BridgeVersion),
+                    Loc.Get("Decision_LegacyBridgePackage"),
+                    Loc.Get("Decision_LegacyBeforePolicy"),
+                    true,
+                    false);
+                return;
+            }
+
+            UpdatePolicyDecision decision =
+                plan.FirstPolicyDecision ?? plan.TerminalDecision;
+            if (decision == null)
+            {
+                SetSimulation(
+                    Loc.Get("Decision_InvalidPolicy"),
+                    "danger",
+                    "—",
+                    "—",
+                    Loc.Get("Decision_NoPolicy"),
+                    string.Empty,
+                    string.Empty,
+                    false,
+                    false);
+                return;
+            }
+            ApplyDecisionSimulation(decision);
+        }
+
+        private void ApplyDecisionSimulation(UpdatePolicyDecision decision)
+        {
+            string status = DecisionStatusText(decision.Status);
 
             string tone;
             if (decision.Status == UpdatePolicyDecisionStatus.UpToDate)
                 tone = "success";
             else if (decision.Status == UpdatePolicyDecisionStatus.UpdateAvailable)
             {
-                tone = decision.Severity switch
-                {
-                    UpdatePolicySeverity.Critical => "danger",
-                    UpdatePolicySeverity.Required => "warning",
-                    UpdatePolicySeverity.Recommended => "accent",
-                    _ => "info"
-                };
+                tone = SeverityTone(decision.Severity);
             }
             else if (decision.Status == UpdatePolicyDecisionStatus.NotInRollout ||
                      decision.Status == UpdatePolicyDecisionStatus.NoMatchingStep)
@@ -1277,6 +1399,27 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 revision,
                 decision.IsMandatory,
                 decision.IsBlocking);
+        }
+
+        private static string DecisionStatusText(UpdatePolicyDecisionStatus status)
+        {
+            return status switch
+            {
+                UpdatePolicyDecisionStatus.UpToDate => Loc.Get("Decision_UpToDate"),
+                UpdatePolicyDecisionStatus.UpdateAvailable => Loc.Get("Decision_UpdateAvailable"),
+                UpdatePolicyDecisionStatus.NotInRollout => Loc.Get("Decision_NotInRollout"),
+                UpdatePolicyDecisionStatus.NoMatchingStep => Loc.Get("Decision_NoMatchingStep"),
+                UpdatePolicyDecisionStatus.RevokedWithoutRoute => Loc.Get("Decision_Revoked"),
+                UpdatePolicyDecisionStatus.UpdaterTooOld => Loc.Get("Decision_UpdaterTooOld"),
+                UpdatePolicyDecisionStatus.Expired => Loc.Get("Decision_Expired"),
+                _ => Loc.Get("Decision_InvalidPolicy")
+            };
+        }
+
+        private void ResetSimulationRoute(string summary)
+        {
+            SimulationRoute.Clear();
+            SimulationRouteSummaryText = summary ?? string.Empty;
         }
 
         private void SetSimulation(
@@ -1324,6 +1467,17 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 _ => "Severity_Optional"
             };
             return Loc.Get(key);
+        }
+
+        private static string SeverityTone(UpdatePolicySeverity severity)
+        {
+            return severity switch
+            {
+                UpdatePolicySeverity.Critical => "danger",
+                UpdatePolicySeverity.Required => "warning",
+                UpdatePolicySeverity.Recommended => "accent",
+                _ => "info"
+            };
         }
 
         private static bool TryParseUtc(string text, out DateTimeOffset value)

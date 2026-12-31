@@ -11,6 +11,7 @@ namespace InkCanvas.ReleaseManager.Services
         public string OriginalVersion { get; set; } = string.Empty;
         public string DisplayVersion { get; set; } = string.Empty;
         public string SortVersion { get; set; } = string.Empty;
+        public string Channel { get; set; } = "stable";
         public bool IsAmbiguous { get; set; }
         public bool WasNormalized { get; set; }
     }
@@ -26,10 +27,15 @@ namespace InkCanvas.ReleaseManager.Services
             IEnumerable<string> releaseTags)
         {
             string original = (rawVersion ?? string.Empty).Trim().TrimStart('v', 'V');
-            if (!ReleaseVersionHelper.TryParseVersion(original, out ReleaseVersionInfo parsed) ||
-                !string.IsNullOrWhiteSpace(parsed.Channel))
+            bool parsedOk = ReleaseVersionHelper.TryParseVersion(
+                original,
+                out ReleaseVersionInfo parsed);
+            if (!parsedOk || !string.IsNullOrWhiteSpace(parsed?.Channel))
             {
-                return CreateMapping(original, original, false);
+                string channel = string.IsNullOrWhiteSpace(parsed?.Channel)
+                    ? "stable"
+                    : parsed.Channel;
+                return CreateMapping(original, original, channel);
             }
 
             string[] candidates = (releaseTags ?? Enumerable.Empty<string>())
@@ -44,14 +50,33 @@ namespace InkCanvas.ReleaseManager.Services
             if (candidates.Length == 1)
             {
                 string resolved = candidates[0];
+                ReleaseVersionHelper.TryParseVersion(resolved, out ReleaseVersionInfo resolvedInfo);
+                string channel = string.IsNullOrWhiteSpace(resolvedInfo?.Channel)
+                    ? "stable"
+                    : resolvedInfo.Channel;
                 return CreateMapping(
                     original,
                     resolved,
+                    channel,
                     wasNormalized: !string.Equals(original, resolved, StringComparison.OrdinalIgnoreCase));
             }
             if (candidates.Length > 1)
-                return CreateMapping(original, original, isAmbiguous: true);
-            return CreateMapping(original, original, false);
+            {
+                string[] channels = candidates
+                    .Select(candidate =>
+                    {
+                        ReleaseVersionHelper.TryParseVersion(candidate, out ReleaseVersionInfo info);
+                        return string.IsNullOrWhiteSpace(info?.Channel) ? "stable" : info.Channel;
+                    })
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+                return CreateMapping(
+                    original,
+                    original,
+                    channels.Length == 1 ? channels[0] : "unknown",
+                    isAmbiguous: true);
+            }
+            return CreateMapping(original, original, "stable");
         }
 
         internal static int CompareVersions(string left, string right)
@@ -64,6 +89,7 @@ namespace InkCanvas.ReleaseManager.Services
         private static TelemetryVersionMapping CreateMapping(
             string original,
             string display,
+            string channel,
             bool wasNormalized = false,
             bool isAmbiguous = false)
         {
@@ -72,6 +98,7 @@ namespace InkCanvas.ReleaseManager.Services
                 OriginalVersion = original,
                 DisplayVersion = display,
                 SortVersion = display,
+                Channel = channel ?? "stable",
                 WasNormalized = wasNormalized,
                 IsAmbiguous = isAmbiguous
             };

@@ -49,6 +49,7 @@
   <data name="Commit_Title" xml:space="preserve"><value>Commit policy changes</value></data>
   <data name="Common_Any" xml:space="preserve"><value>Any</value></data>
   <data name="Common_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Common_Close" xml:space="preserve"><value>Close</value></data>
   <data name="Common_Confirm" xml:space="preserve"><value>Confirm</value></data>
   <data name="Common_Delete" xml:space="preserve"><value>Delete</value></data>
   <data name="Common_No" xml:space="preserve"><value>No</value></data>
@@ -71,6 +72,11 @@
   <data name="Decision_InvalidPolicy" xml:space="preserve"><value>Invalid policy</value></data>
   <data name="Decision_InvalidTime" xml:space="preserve"><value>Invalid time format</value></data>
   <data name="Decision_InvalidVersion" xml:space="preserve"><value>Invalid current version</value></data>
+  <data name="Decision_LegacyBeforePolicy" xml:space="preserve"><value>Has not entered update-policy</value></data>
+  <data name="Decision_LegacyBridgeMismatchReason" xml:space="preserve"><value>{0} is a {1} legacy client. The migration plan upgrades it to bridge {2} first, after which it still uses {1} policy; the current file is {3}.</value></data>
+  <data name="Decision_LegacyBridgePackage" xml:space="preserve"><value>Bridge packages are published from community and are not stored in update-policy.</value></data>
+  <data name="Decision_LegacyBridgeReason" xml:space="preserve"><value>{0} is a {1} legacy client that does not understand update-policy. The migration plan upgrades it to bridge {2} first.</value></data>
+  <data name="Decision_LegacyBridgeRequired" xml:space="preserve"><value>Bridge release required first</value></data>
   <data name="Decision_NoActionNeeded" xml:space="preserve"><value>No update is needed for this version.</value></data>
   <data name="Decision_NoMatchingStep" xml:space="preserve"><value>No route range matched</value></data>
   <data name="Decision_NoPackage" xml:space="preserve"><value>No package metadata is available.</value></data>
@@ -79,6 +85,9 @@
   <data name="Decision_PackageSummary" xml:space="preserve"><value>Package: {0} · {1}</value></data>
   <data name="Decision_Revision" xml:space="preserve"><value>revision {0}</value></data>
   <data name="Decision_Revoked" xml:space="preserve"><value>Version is revoked without an allowed route</value></data>
+  <data name="Decision_RuntimeMismatch" xml:space="preserve"><value>Runtime does not match policy</value></data>
+  <data name="Decision_RuntimeMismatchReason" xml:space="preserve"><value>{0} is a {1} build and does not consume the current {2} policy. Open the policy file for its runtime to simulate later updates.</value></data>
+  <data name="Decision_TrackMismatchSummary" xml:space="preserve"><value>{0} does not consume {1} policy</value></data>
   <data name="Decision_UpdateAvailable" xml:space="preserve"><value>Update available</value></data>
   <data name="Decision_UpdaterTooOld" xml:space="preserve"><value>Updater is too old</value></data>
   <data name="Decision_UpToDate" xml:space="preserve"><value>Up to date</value></data>
@@ -170,10 +179,14 @@
   <data name="Policy_ReadOnlyShort" xml:space="preserve"><value>Read-only</value></data>
   <data name="Policy_RevokedTitle" xml:space="preserve"><value>Revoked versions</value></data>
   <data name="Policy_RoutePreviewTitle" xml:space="preserve"><value>Route steps</value></data>
+  <data name="Policy_SimLegacyBridge" xml:space="preserve"><value>Migration bridge</value></data>
+  <data name="Policy_SimLegacyBridgeDetail" xml:space="preserve"><value>Per update-control-plan, the {0} legacy client upgrades to bridge {1} first.</value></data>
   <data name="Policy_SimSeverity" xml:space="preserve"><value>Effective severity</value></data>
   <data name="Policy_SimTarget" xml:space="preserve"><value>Target version</value></data>
+  <data name="Policy_SimulationRouteTitle" xml:space="preserve"><value>Complete update route</value></data>
   <data name="Policy_SimulatorCurrentVersion" xml:space="preserve"><value>Simulated current version</value></data>
   <data name="Policy_SimulatorDeviceId" xml:space="preserve"><value>Simulated device ID (optional)</value></data>
+  <data name="Policy_SimulatorHint" xml:space="preserve"><value>Supports published versions from 1.8.1.0 onward. Legacy clients first move to bridge 1.8.1.8 (net6) or 1.8.1.9 (net10) per the migration plan, then continue through the current policy.</value></data>
   <data name="Policy_SimulatorNow" xml:space="preserve"><value>Evaluation time (UTC)</value></data>
   <data name="Policy_SimulatorTitle" xml:space="preserve"><value>Client decision simulator</value></data>
   <data name="Policy_Range_Any" xml:space="preserve"><value>Applies to: any version</value></data>
@@ -342,10 +355,15 @@
   <data name="PlatformLogin_Title" xml:space="preserve"><value>Connect developer platform</value></data>
   <data name="PlatformLogin_WaitingBrowser" xml:space="preserve"><value>Waiting for browser sign-in to the developer platform…</value></data>
   <data name="Telemetry_AffectedUsers" xml:space="preserve"><value>{0} users affected</value></data>
+  <data name="Telemetry_ChannelDistribution" xml:space="preserve"><value>Users by channel</value></data>
   <data name="Telemetry_Connect" xml:space="preserve"><value>Connect developer platform</value></data>
   <data name="Telemetry_ConnectedAccount" xml:space="preserve"><value>Developer platform account</value></data>
   <data name="Telemetry_ConnectHint" xml:space="preserve"><value>Sign in to read software telemetry and issue clusters</value></data>
   <data name="Telemetry_DemoStatus" xml:space="preserve"><value>Showing demo telemetry data.</value></data>
+  <data name="Telemetry_DetailContent" xml:space="preserve"><value>Full content</value></data>
+  <data name="Telemetry_Details" xml:space="preserve"><value>Details</value></data>
+  <data name="Telemetry_DetailTitle" xml:space="preserve"><value>Report details</value></data>
+  <data name="Telemetry_DeviceDedupNote" xml:space="preserve"><value>Deduplicated by device ID in trace reports. A device that switches channels, versions, or Windows releases is counted in each group.</value></data>
   <data name="Telemetry_Disconnect" xml:space="preserve"><value>Disconnect</value></data>
   <data name="Telemetry_DisconnectedMessage" xml:space="preserve"><value>Announcements are public. Telemetry statistics, issue clusters, and recent reports require a developer platform access token.</value></data>
   <data name="Telemetry_DisconnectedStatus" xml:space="preserve"><value>Developer platform is not connected.</value></data>
@@ -368,9 +386,14 @@
   <data name="Telemetry_PartialStatus" xml:space="preserve"><value>Telemetry updated, but the software list could not be read: {0}</value></data>
   <data name="Telemetry_RecentTitle" xml:space="preserve"><value>Recent reports</value></data>
   <data name="Telemetry_ReconnectRequired" xml:space="preserve"><value>The developer platform session expired. Connect again.</value></data>
+  <data name="Telemetry_ReportCountShort" xml:space="preserve"><value>{0} reports</value></data>
   <data name="Telemetry_SoftwareStatus" xml:space="preserve"><value>{0} · {1}</value></data>
   <data name="Telemetry_Summary" xml:space="preserve"><value>{0} total reports · {1} unique devices · {2} issue clusters</value></data>
   <data name="Telemetry_SyncedStatus" xml:space="preserve"><value>Telemetry synchronized from dev-api.dy.ci.</value></data>
   <data name="Telemetry_Title" xml:space="preserve"><value>Platform telemetry</value></data>
+  <data name="Telemetry_TracePartialStatus" xml:space="preserve"><value>Trace details failed for {0} version(s); user counts may be incomplete: {1}</value></data>
+  <data name="Telemetry_UniqueDevicesShort" xml:space="preserve"><value>{0} devices</value></data>
+  <data name="Telemetry_UnknownChannel" xml:space="preserve"><value>Other channel</value></data>
+  <data name="Telemetry_UnknownOperatingSystem" xml:space="preserve"><value>Unknown OS</value></data>
   <data name="Telemetry_VersionDistribution" xml:space="preserve"><value>Version distribution</value></data>
 </root>

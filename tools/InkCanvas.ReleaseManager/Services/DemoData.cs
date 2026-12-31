@@ -249,10 +249,16 @@ namespace InkCanvas.ReleaseManager.Services
                 UniqueDevices = 3_271,
                 VersionDistribution = new List<TelemetryDistributionItem>
                 {
-                    new TelemetryDistributionItem { Label = "1.8.1.13-preview1", ValueText = "4,280", NumericValue = 4280, SharePercent = 42 },
-                    new TelemetryDistributionItem { Label = "1.8.1.12", ValueText = "3,104", NumericValue = 3104, SharePercent = 30 },
-                    new TelemetryDistributionItem { Label = "1.8.1.11", ValueText = "1,892", NumericValue = 1892, SharePercent = 18 },
-                    new TelemetryDistributionItem { Label = "1.8.1.9", ValueText = "1,021", NumericValue = 1021, SharePercent = 10 }
+                    new TelemetryDistributionItem { Label = "1.8.1.13-preview1", ValueText = "4,280", NumericValue = 4280, UniqueDeviceCount = 1180, HasUniqueDeviceData = true, SharePercent = 42 },
+                    new TelemetryDistributionItem { Label = "1.8.1.12", ValueText = "3,104", NumericValue = 3104, UniqueDeviceCount = 960, HasUniqueDeviceData = true, SharePercent = 30 },
+                    new TelemetryDistributionItem { Label = "1.8.1.11", ValueText = "1,892", NumericValue = 1892, UniqueDeviceCount = 640, HasUniqueDeviceData = true, SharePercent = 18 },
+                    new TelemetryDistributionItem { Label = "1.8.1.9", ValueText = "1,021", NumericValue = 1021, UniqueDeviceCount = 420, HasUniqueDeviceData = true, SharePercent = 10 }
+                },
+                ChannelDistribution = new List<TelemetryDistributionItem>
+                {
+                    new TelemetryDistributionItem { Label = "Release", Channel = "stable", ValueText = "833", NumericValue = 833, UniqueDeviceCount = 1520, HasUniqueDeviceData = true, SharePercent = 40 },
+                    new TelemetryDistributionItem { Label = "Beta", Channel = "beta", ValueText = "478", NumericValue = 478, UniqueDeviceCount = 1080, HasUniqueDeviceData = true, SharePercent = 29 },
+                    new TelemetryDistributionItem { Label = "Preview", Channel = "preview", ValueText = "136", NumericValue = 136, UniqueDeviceCount = 1180, HasUniqueDeviceData = true, SharePercent = 31 }
                 },
                 EnvironmentDistribution = new List<TelemetryDistributionItem>
                 {
@@ -261,8 +267,8 @@ namespace InkCanvas.ReleaseManager.Services
                 },
                 OsDistribution = new List<TelemetryDistributionItem>
                 {
-                    new TelemetryDistributionItem { Label = "Windows 11", ValueText = "7,842", NumericValue = 7842, SharePercent = 68 },
-                    new TelemetryDistributionItem { Label = "Windows 10", ValueText = "3,671", NumericValue = 3671, SharePercent = 32 }
+                    new TelemetryDistributionItem { Label = "Windows 11", ValueText = "7,842", NumericValue = 7842, UniqueDeviceCount = 2180, HasUniqueDeviceData = true, SharePercent = 68 },
+                    new TelemetryDistributionItem { Label = "Windows 10", ValueText = "3,671", NumericValue = 3671, UniqueDeviceCount = 1420, HasUniqueDeviceData = true, SharePercent = 32 }
                 }
             };
             state.TelemetryIssues.Add(new DeveloperTelemetryIssue
@@ -293,6 +299,7 @@ namespace InkCanvas.ReleaseManager.Services
                 Environment = "prod",
                 DeviceId = "device-7fd2…",
                 Timestamp = new DateTimeOffset(2026, 12, 31, 7, 55, 12, TimeSpan.FromHours(8)),
+                Content = "{\"telemetry_level\":\"Basic\",\"update_channel\":\"Preview\",\"os\":\"Windows 11\",\"working_set_mb\":386,\"processor_count\":6,\"usage_stats\":{\"launch_count\":732,\"weekly_launch_count\":13,\"total_usage_seconds\":5568194,\"average_session_seconds\":7606.8},\"update_priority\":\"High\",\"usage_frequency\":\"High\"}",
                 ContentPreview = "{\"telemetry_level\":\"Basic\",\"update_channel\":\"Preview\",\"usage_stats\":{…}}"
             });
             state.RecentTelemetry.Add(new DeveloperTelemetryDataRow
@@ -303,6 +310,7 @@ namespace InkCanvas.ReleaseManager.Services
                 Environment = "prod",
                 DeviceId = "device-22ab…",
                 Timestamp = new DateTimeOffset(2026, 12, 31, 7, 41, 3, TimeSpan.FromHours(8)),
+                Content = "{\"has_crash_log\":true,\"crash_file\":{\"file_name\":\"Crash_2026-12-31.txt\"}}",
                 ContentPreview = "{\"has_crash_log\":true,\"crash_file\":{\"file_name\":\"Crash_2026-12-31.txt\"}}"
             });
             return state;

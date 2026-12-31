@@ -1288,6 +1288,10 @@
                                                        Style="{StaticResource FieldLabelText}" />
                                             <TextBox Text="{Binding CurrentPolicy.TestCurrentVersion, UpdateSourceTrigger=PropertyChanged}"
                                                      FontFamily="Cascadia Mono, Consolas, monospace" />
+                                            <TextBlock Text="{loc:Loc Policy_SimulatorHint}"
+                                                       Margin="0,6,0,0"
+                                                       TextWrapping="Wrap"
+                                                       Style="{StaticResource MutedText}" />
 
                                             <TextBlock Text="{loc:Loc Policy_SimulatorDeviceId}"
                                                        Margin="0,10,0,5"
@@ -1310,6 +1314,56 @@
                                                        Style="{StaticResource FieldLabelText}" />
                                             <TextBox Text="{Binding CurrentPolicy.TestNowText, UpdateSourceTrigger=PropertyChanged}"
                                                      FontFamily="Cascadia Mono, Consolas, monospace" />
+
+                                            <TextBlock Text="{loc:Loc Policy_SimulationRouteTitle}"
+                                                       Margin="0,16,0,8"
+                                                       Style="{StaticResource SectionTitleText}" />
+                                            <Border Background="{StaticResource SurfaceAltBrush}"
+                                                    CornerRadius="6"
+                                                    Padding="10">
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding CurrentPolicy.SimulationRouteSummaryText}"
+                                                               FontFamily="Cascadia Mono, Consolas, monospace"
+                                                               FontSize="12"
+                                                               FontWeight="SemiBold"
+                                                               TextWrapping="Wrap" />
+                                                    <ItemsControl ItemsSource="{Binding CurrentPolicy.SimulationRoute}"
+                                                                  Margin="0,9,0,0">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <Grid Margin="0,0,0,8">
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="*" />
+                                                                        <ColumnDefinition Width="Auto" />
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <StackPanel Grid.Column="0">
+                                                                        <TextBlock Text="{Binding TransitionText}"
+                                                                                   FontFamily="Cascadia Mono, Consolas, monospace"
+                                                                                   FontSize="11.5"
+                                                                                   FontWeight="SemiBold" />
+                                                                        <TextBlock Text="{Binding DetailText}"
+                                                                                   Margin="0,2,0,0"
+                                                                                   TextWrapping="Wrap"
+                                                                                   Style="{StaticResource MutedText}"
+                                                                                   FontSize="11" />
+                                                                    </StackPanel>
+                                                                    <Border Grid.Column="1"
+                                                                            Margin="8,0,0,0"
+                                                                            VerticalAlignment="Top"
+                                                                            CornerRadius="4"
+                                                                            Padding="6,2"
+                                                                            Background="{Binding Tone, Converter={StaticResource ToneBrush}, ConverterParameter=Background}">
+                                                                        <TextBlock Text="{Binding BadgeText}"
+                                                                                   FontSize="10.5"
+                                                                                   FontWeight="SemiBold"
+                                                                                   Foreground="{Binding Tone, Converter={StaticResource ToneBrush}, ConverterParameter=Foreground}" />
+                                                                    </Border>
+                                                                </Grid>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </StackPanel>
+                                            </Border>
 
                                             <TextBlock Text="{loc:Loc Policy_RoutePreviewTitle}"
                                                        Margin="0,18,0,8"
@@ -1896,17 +1950,17 @@
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0">
-                                            <TextBlock Text="{Binding TelemetryTotalText}"
-                                                       FontSize="24"
-                                                       FontWeight="SemiBold" />
-                                            <TextBlock Text="{loc:Loc Telemetry_MetricTotal}"
-                                                       Style="{StaticResource MutedText}" />
-                                        </StackPanel>
-                                        <StackPanel Grid.Column="1">
                                             <TextBlock Text="{Binding TelemetryUniqueDevicesText}"
                                                        FontSize="24"
                                                        FontWeight="SemiBold" />
                                             <TextBlock Text="{loc:Loc Telemetry_MetricDevices}"
+                                                       Style="{StaticResource MutedText}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock Text="{Binding TelemetryTotalText}"
+                                                       FontSize="24"
+                                                       FontWeight="SemiBold" />
+                                            <TextBlock Text="{loc:Loc Telemetry_MetricTotal}"
                                                        Style="{StaticResource MutedText}" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="2">
@@ -1922,6 +1976,62 @@
                                                Margin="0,12,0,0"
                                                TextWrapping="Wrap"
                                                Style="{StaticResource MutedText}" />
+
+                                    <Grid Margin="0,16,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{loc:Loc Telemetry_ChannelDistribution}"
+                                                   Style="{StaticResource SectionTitleText}" />
+                                        <TextBlock Grid.Column="1"
+                                                   Text="{loc:Loc Telemetry_DeviceDedupNote}"
+                                                   Margin="16,0,0,0"
+                                                   HorizontalAlignment="Right"
+                                                   TextAlignment="Right"
+                                                   TextWrapping="Wrap"
+                                                   Style="{StaticResource MutedText}" />
+                                    </Grid>
+                                    <ItemsControl ItemsSource="{Binding ChannelDistribution}"
+                                                  Margin="0,10,0,0">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <UniformGrid Columns="3" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Margin="0,0,22,0">
+                                                    <Border HorizontalAlignment="Left"
+                                                            CornerRadius="4"
+                                                            Padding="7,2"
+                                                            Background="{Binding Channel, Converter={StaticResource ToneBrush}, ConverterParameter=Background}">
+                                                        <TextBlock Text="{Binding Label}"
+                                                                   FontSize="10.5"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{Binding Channel, Converter={StaticResource ToneBrush}, ConverterParameter=Foreground}" />
+                                                    </Border>
+                                                    <TextBlock Text="{Binding ValueText}"
+                                                               Margin="0,8,0,0"
+                                                               FontSize="24"
+                                                               FontWeight="SemiBold" />
+                                                    <TextBlock Text="{loc:Loc Telemetry_MetricDevices}"
+                                                               Style="{StaticResource MutedText}"
+                                                               FontSize="11.5" />
+                                                    <ProgressBar Height="4"
+                                                                 Margin="0,8,0,0"
+                                                                 Maximum="100"
+                                                                 Value="{Binding SharePercent}"
+                                                                 Foreground="{Binding Channel, Converter={StaticResource ToneBrush}}"
+                                                                 Background="#E8ECE7" />
+                                                    <TextBlock Text="{Binding SecondaryText}"
+                                                               Margin="0,6,0,0"
+                                                               Style="{StaticResource MutedText}"
+                                                               FontSize="11.5" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
 
                                     <Border Height="1"
                                             Margin="0,16,0,16"
@@ -1953,9 +2063,18 @@
                                                             <TextBlock Text="{Binding Label}"
                                                                        FontFamily="Cascadia Mono, Consolas, monospace"
                                                                        FontSize="12" />
-                                                            <TextBlock Grid.Column="1"
-                                                                       Text="{Binding ValueText}"
-                                                                       Style="{StaticResource MutedText}" />
+                                                            <StackPanel Grid.Column="1"
+                                                                        HorizontalAlignment="Right">
+                                                                <TextBlock Text="{Binding ValueText}"
+                                                                           HorizontalAlignment="Right"
+                                                                           FontSize="12"
+                                                                           FontWeight="SemiBold" />
+                                                                <TextBlock Text="{Binding SecondaryText}"
+                                                                           Margin="0,2,0,0"
+                                                                           HorizontalAlignment="Right"
+                                                                           Style="{StaticResource MutedText}"
+                                                                           FontSize="11" />
+                                                            </StackPanel>
                                                             <ProgressBar Grid.Row="1"
                                                                          Grid.ColumnSpan="2"
                                                                          Height="4"
@@ -1979,7 +2098,7 @@
                                                             <Grid.ColumnDefinitions>
                                                                 <ColumnDefinition Width="110" />
                                                                 <ColumnDefinition Width="*" />
-                                                                <ColumnDefinition Width="60" />
+                                                                <ColumnDefinition Width="120" />
                                                             </Grid.ColumnDefinitions>
                                                             <TextBlock Text="{Binding Label}" />
                                                             <ProgressBar Grid.Column="1"
@@ -2008,9 +2127,9 @@
                                                     <DataTemplate>
                                                         <Grid Margin="0,0,0,8">
                                                             <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="110" />
+                                                                <ColumnDefinition Width="120" />
                                                                 <ColumnDefinition Width="*" />
-                                                                <ColumnDefinition Width="60" />
+                                                                <ColumnDefinition Width="130" />
                                                             </Grid.ColumnDefinitions>
                                                             <TextBlock Text="{Binding Label}" />
                                                             <ProgressBar Grid.Column="1"
@@ -2021,10 +2140,18 @@
                                                                          Value="{Binding SharePercent}"
                                                                          Foreground="{StaticResource SuccessBrush}"
                                                                          Background="#E8ECE7" />
-                                                            <TextBlock Grid.Column="2"
-                                                                       Text="{Binding ValueText}"
-                                                                       HorizontalAlignment="Right"
-                                                                       Style="{StaticResource MutedText}" />
+                                                            <StackPanel Grid.Column="2"
+                                                                        HorizontalAlignment="Right">
+                                                                <TextBlock Text="{Binding ValueText}"
+                                                                           HorizontalAlignment="Right"
+                                                                           FontSize="12"
+                                                                           FontWeight="SemiBold" />
+                                                                <TextBlock Text="{Binding SecondaryText}"
+                                                                           Margin="0,2,0,0"
+                                                                           HorizontalAlignment="Right"
+                                                                           Style="{StaticResource MutedText}"
+                                                                           FontSize="11" />
+                                                            </StackPanel>
                                                         </Grid>
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
@@ -2120,12 +2247,39 @@
                                                                                VerticalAlignment="Center"
                                                                                Style="{StaticResource MutedText}" />
                                                                 </Grid>
-                                                                <TextBlock Text="{Binding ContentPreview}"
-                                                                           Margin="0,7,0,0"
-                                                                           FontFamily="Cascadia Mono, Consolas, monospace"
-                                                                           FontSize="11"
-                                                                           Foreground="{StaticResource TextSecondaryBrush}"
-                                                                           TextWrapping="Wrap" />
+                                                                <Grid Margin="0,7,0,0">
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="*" />
+                                                                        <ColumnDefinition Width="Auto" />
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <TextBlock Grid.Column="0"
+                                                                               Text="{Binding ContentPreview}"
+                                                                               VerticalAlignment="Center"
+                                                                               FontFamily="Cascadia Mono, Consolas, monospace"
+                                                                               FontSize="11"
+                                                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                                                               TextWrapping="NoWrap"
+                                                                               TextTrimming="CharacterEllipsis" />
+                                                                    <Button Grid.Column="1"
+                                                                            Margin="8,0,0,0"
+                                                                            Padding="7,3"
+                                                                            MinHeight="27"
+                                                                            FontSize="11.5"
+                                                                            Style="{StaticResource GhostButton}"
+                                                                            Visibility="{Binding HasDetails, Converter={StaticResource BoolToVisibility}}"
+                                                                            Click="TelemetryDetailButton_Click">
+                                                                        <StackPanel Orientation="Horizontal">
+                                                                            <TextBlock Text="&#xE946;"
+                                                                                       FontFamily="Segoe MDL2 Assets"
+                                                                                       FontSize="12"
+                                                                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                                                                       VerticalAlignment="Center" />
+                                                                            <TextBlock Text="{loc:Loc Telemetry_Details}"
+                                                                                       Margin="5,0,0,0"
+                                                                                       Foreground="{StaticResource TextSecondaryBrush}" />
+                                                                        </StackPanel>
+                                                                    </Button>
+                                                                </Grid>
                                                             </StackPanel>
                                                         </Border>
                                                     </DataTemplate>

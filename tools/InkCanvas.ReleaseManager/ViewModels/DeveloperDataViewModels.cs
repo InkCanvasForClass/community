@@ -1,6 +1,9 @@
 using System;
 using System.Globalization;
 using System.Linq;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using InkCanvas.ReleaseManager.Localization;
 using InkCanvas.ReleaseManager.Models;
 
@@ -99,6 +102,14 @@ namespace InkCanvas.ReleaseManager.ViewModels
 
     internal sealed class TelemetryDataRowViewModel
     {
+        private const int PreviewLength = 180;
+        private static readonly JsonSerializerOptions PrettyJsonOptions =
+            new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+            };
+
         internal TelemetryDataRowViewModel(
             DeveloperTelemetryDataRow row,
             string versionOverride = null)
@@ -109,7 +120,15 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 : versionOverride;
             Environment = row.Environment ?? string.Empty;
             DeviceId = row.DeviceId ?? string.Empty;
-            ContentPreview = row.ContentPreview ?? string.Empty;
+            string content = !string.IsNullOrWhiteSpace(row.Content)
+                ? row.Content
+                : row.ContentPreview ?? string.Empty;
+            FullContent = FormatDetailContent(content);
+            string compact = CollapseWhitespace(content);
+            ContentPreview = compact.Length > PreviewLength
+                ? compact.Substring(0, PreviewLength - 1) + "…"
+                : compact;
+            HasDetails = compact.Length > PreviewLength;
             TimestampText = row.Timestamp.HasValue
                 ? row.Timestamp.Value.ToLocalTime().ToString(
                     "MM-dd HH:mm:ss",
@@ -127,7 +146,9 @@ namespace InkCanvas.ReleaseManager.ViewModels
         public string Version { get; }
         public string Environment { get; }
         public string DeviceId { get; }
+        public string FullContent { get; }
         public string ContentPreview { get; }
+        public bool HasDetails { get; }
         public string TimestampText { get; }
         public string DataTypeTone { get; }
         public string MetaText =>
@@ -135,5 +156,45 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 " · ",
                 new[] { Version, Environment, DeviceId }
                     .Where(value => !string.IsNullOrWhiteSpace(value)));
+
+        private static string FormatDetailContent(string content)
+        {
+            string value = (content ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(value))
+                return "—";
+            try
+            {
+                using JsonDocument document = JsonDocument.Parse(value);
+                return JsonSerializer.Serialize(document.RootElement, PrettyJsonOptions);
+            }
+            catch (JsonException)
+            {
+                return value;
+            }
+        }
+
+        private static string CollapseWhitespace(string content)
+        {
+            string value = (content ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(value))
+                return string.Empty;
+            var builder = new StringBuilder(value.Length);
+            bool pendingSpace = false;
+            foreach (char character in value)
+            {
+                if (char.IsWhiteSpace(character))
+                {
+                    pendingSpace = builder.Length > 0;
+                    continue;
+                }
+                if (pendingSpace)
+                {
+                    builder.Append(' ');
+                    pendingSpace = false;
+                }
+                builder.Append(character);
+            }
+            return builder.ToString();
+        }
     }
 }

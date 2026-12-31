@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using System.Windows.Documents;
 using System.Xml.Linq;
 using Ink_Canvas.Helpers;
+using InkCanvas.ReleaseManager.Localization;
 using InkCanvas.ReleaseManager.Models;
 using InkCanvas.ReleaseManager.Services;
 using InkCanvas.ReleaseManager.ViewModels;
@@ -36,8 +37,12 @@ namespace InkCanvas.ReleaseManager.Tests
             Run("loopback OAuth callback server", TestLoopbackCallbackServer);
             Run("built-in GitHub OAuth client id", TestBuiltInGitHubClientId);
             Run("developer platform client parsing and refresh", TestDeveloperPlatformClient);
+            Run("telemetry trace pagination and device extraction", TestTelemetryTracePagination);
+            Run("telemetry unique-device aggregation", TestTelemetryTraceAggregation);
+            Run("telemetry detail preview and formatting", TestTelemetryDetailFormatting);
             Run("telemetry version normalization and sorting", TestTelemetryVersionNormalization);
             Run("demo developer platform data", TestDemoDeveloperData);
+            Run("update migration simulation from 1.8.1.0+", TestUpdateMigrationSimulation);
 
             Console.WriteLine("RESULT=" + (_failed == 0 ? "PASS" : "FAIL") +
                               " passed=" + _passed + " failed=" + _failed);
@@ -174,13 +179,47 @@ namespace InkCanvas.ReleaseManager.Tests
             var editor = new PolicyEditorViewModel(preview.Descriptor, preview)
             {
                 TestNowText = "2026-12-29T00:00:00Z",
-                TestCurrentVersion = "1.8.1.8"
+                TestCurrentVersion = "1.8.1.9"
             };
             Check(editor.IsValid, "preview policy should validate");
             Check(editor.SimulationTargetText == "1.8.1.10-preview4",
-                "1.8.1.8 should route to the first migration step");
+                "the net10 bridge 1.8.1.9 should route to the first policy step");
             Check(editor.SimulationTone == "info",
                 "optional update should use informational tone");
+            Check(editor.SimulationRoute.Count == 2 &&
+                  editor.SimulationRoute[0].TransitionText ==
+                  "1.8.1.9 \u2192 1.8.1.10-preview4" &&
+                  editor.SimulationRoute[1].ToVersion == "1.8.1.13-preview1",
+                "simulator should show every policy hop through the latest preview");
+
+            editor.TestCurrentVersion = "1.8.1.1";
+            Check(editor.SimulationTargetText == "1.8.1.9" &&
+                  editor.SimulationStatusLabel == Loc.Get("Decision_LegacyBridgeRequired") &&
+                  editor.SimulationRoute.Count == 3 &&
+                  editor.SimulationRoute[0].FromVersion == "1.8.1.1" &&
+                  editor.SimulationRoute[0].ToVersion == "1.8.1.9" &&
+                  editor.SimulationRoute[2].ToVersion == "1.8.1.13-preview1" &&
+                  editor.SimulationRouteSummaryText.Contains(
+                      "1.8.1.13-preview1",
+                      StringComparison.Ordinal),
+                "1.8.1.1 net10 clients should bridge to 1.8.1.9 and continue through preview policy");
+
+            editor.TestCurrentVersion = "1.8.1.6";
+            Check(editor.SimulationTargetText == "1.8.1.8" &&
+                  editor.SimulationRoute.Count == 1 &&
+                  editor.SimulationRouteSummaryText.Contains(
+                      "net6",
+                      StringComparison.Ordinal) &&
+                  editor.SimulationRouteSummaryText.Contains(
+                      "net10",
+                      StringComparison.Ordinal),
+                "net6 legacy clients should stop at the net6 bridge when simulating a net10 policy");
+
+            editor.TestCurrentVersion = "1.8.1.8";
+            Check(editor.SimulationTargetText == "—" &&
+                  editor.SimulationRoute.Count == 0 &&
+                  editor.SimulationStatusLabel == Loc.Get("Decision_RuntimeMismatch"),
+                "the net6 bridge must not consume a net10 policy");
 
             editor.TestCurrentVersion = "1.8.1.10-preview4";
             Check(editor.SimulationTargetText == "1.8.1.13-preview1",
@@ -190,7 +229,7 @@ namespace InkCanvas.ReleaseManager.Tests
             Check(editor.SimulationTargetText == "—" && editor.SimulationTone == "success",
                 "latest version should report up to date");
 
-            editor.TestCurrentVersion = "1.8.1.8";
+            editor.TestCurrentVersion = "1.8.1.9";
             editor.TestNowText = "2026-12-29T12:00:00Z";
             editor.Steps[0].DeadlineText = "2026-12-29T00:00:00Z";
             Check(editor.IsValid, "deadline should still be structurally valid");
@@ -214,6 +253,120 @@ namespace InkCanvas.ReleaseManager.Tests
             editor.Reload();
             Check(editor.IsValid && !editor.IsDirty,
                 "reload must restore the original snapshot and clear dirty state");
+        }
+
+        private static void TestUpdateMigrationSimulation()
+        {
+            DemoDataState state = DemoData.Create();
+            PolicyFileSnapshot stableNet6Snapshot = state.PolicySnapshots.Single(snapshot =>
+                snapshot.Descriptor.Path == "stable/net6.json");
+            PolicyFileSnapshot previewNet10Snapshot = state.PolicySnapshots.Single(snapshot =>
+                snapshot.Descriptor.Path == "preview/net10.json");
+            UpdatePolicyDocument stableNet6 =
+                PolicyJson.Deserialize(stableNet6Snapshot.Json);
+            UpdatePolicyDocument previewNet10 =
+                PolicyJson.Deserialize(previewNet10Snapshot.Json);
+            DateTimeOffset now = new DateTimeOffset(
+                2026,
+                12,
+                29,
+                0,
+                0,
+                0,
+                TimeSpan.Zero);
+
+            UpdateSimulationPlan stableNet6Route = UpdateMigrationSimulator.Simulate(
+                stableNet6,
+                "1.8.1.0",
+                UpdateChannel.Release,
+                "net6",
+                null,
+                now,
+                "stable");
+            Check(stableNet6Route.RequiresLegacyBridge &&
+                  stableNet6Route.RuntimeTrack == "net6" &&
+                  stableNet6Route.Hops.Count == 2 &&
+                  stableNet6Route.Hops[0].ToVersion == "1.8.1.8" &&
+                  stableNet6Route.Hops[1].ToVersion == "1.8.1.12" &&
+                  stableNet6Route.FinalVersion == "1.8.1.12" &&
+                  stableNet6Route.TerminalDecision.Status == UpdatePolicyDecisionStatus.UpToDate,
+                "1.8.1.0 net6 should bridge to 1.8.1.8 and continue through stable net6 policy");
+
+            UpdateSimulationPlan mismatchedStable = UpdateMigrationSimulator.Simulate(
+                stableNet6,
+                "1.8.1.1",
+                UpdateChannel.Release,
+                "net6",
+                null,
+                now,
+                "stable");
+            Check(mismatchedStable.RequiresLegacyBridge &&
+                  mismatchedStable.TrackMismatch &&
+                  mismatchedStable.RuntimeTrack == "net10" &&
+                  mismatchedStable.Hops.Count == 1 &&
+                  mismatchedStable.Hops[0].ToVersion == "1.8.1.9" &&
+                  mismatchedStable.TerminalDecision == null,
+                "1.8.1.1 net10 should bridge to 1.8.1.9 and stop before net6 policy");
+
+            UpdateSimulationPlan previewRoute = UpdateMigrationSimulator.Simulate(
+                previewNet10,
+                "1.8.1.1",
+                UpdateChannel.Preview,
+                "net10",
+                null,
+                now,
+                "preview");
+            Check(previewRoute.RequiresLegacyBridge &&
+                  !previewRoute.TrackMismatch &&
+                  previewRoute.Hops.Count == 3 &&
+                  previewRoute.Hops[0].ToVersion == "1.8.1.9" &&
+                  previewRoute.Hops[1].ToVersion == "1.8.1.10-preview4" &&
+                  previewRoute.Hops[2].ToVersion == "1.8.1.13-preview1" &&
+                  previewRoute.FinalVersion == "1.8.1.13-preview1" &&
+                  previewRoute.TerminalDecision.Status == UpdatePolicyDecisionStatus.UpToDate,
+                "1.8.1.1 net10 preview should simulate bridge plus every policy hop");
+
+            UpdateSimulationPlan net6OnNet10 = UpdateMigrationSimulator.Simulate(
+                previewNet10,
+                "1.8.1.6",
+                UpdateChannel.Preview,
+                "net10",
+                null,
+                now,
+                "preview");
+            Check(net6OnNet10.RequiresLegacyBridge &&
+                  net6OnNet10.TrackMismatch &&
+                  net6OnNet10.Hops.Count == 1 &&
+                  net6OnNet10.Hops[0].ToVersion == "1.8.1.8",
+                "1.8.1.6 net6 should not enter preview net10 policy");
+
+            UpdateSimulationPlan bridgeMismatch = UpdateMigrationSimulator.Simulate(
+                previewNet10,
+                "1.8.1.8",
+                UpdateChannel.Preview,
+                "net10",
+                null,
+                now,
+                "preview");
+            Check(!bridgeMismatch.RequiresLegacyBridge &&
+                  bridgeMismatch.TrackMismatch &&
+                  bridgeMismatch.Hops.Count == 0 &&
+                  bridgeMismatch.RuntimeTrack == "net6",
+                "the 1.8.1.8 bridge must be treated as net6 rather than net10");
+
+            UpdateSimulationPlan bridgePreview = UpdateMigrationSimulator.Simulate(
+                previewNet10,
+                "1.8.1.9",
+                UpdateChannel.Preview,
+                "net10",
+                null,
+                now,
+                "preview");
+            Check(!bridgePreview.RequiresLegacyBridge &&
+                  !bridgePreview.TrackMismatch &&
+                  bridgePreview.Hops.Count == 2 &&
+                  bridgePreview.FinalVersion == "1.8.1.13-preview1",
+                "1.8.1.9 should enter preview net10 policy directly");
         }
 
         private static void TestReleaseLaunchPlans()
@@ -443,6 +596,7 @@ namespace InkCanvas.ReleaseManager.Tests
             string baseUrl = "http://127.0.0.1:" + port + "/api";
             int statsAttempts = 0;
             string refreshBody = null;
+            string statsTarget = null;
             using var server = new LoopbackHttpServer(
                 port,
                 request =>
@@ -457,6 +611,7 @@ namespace InkCanvas.ReleaseManager.Tests
                     if (target.StartsWith("/api/telemetry/data/stats/", StringComparison.Ordinal))
                     {
                         statsAttempts++;
+                        statsTarget = target;
                         if (!request.Headers.TryGetValue("Authorization", out string auth) ||
                             auth != "Bearer fresh-token")
                         {
@@ -472,7 +627,11 @@ namespace InkCanvas.ReleaseManager.Tests
                             "{\"total_count\":1234,\"unique_devices\":56," +
                             "\"version_distribution\":[{\"version\":\"1.8.1.12\",\"count\":30},{\"version\":\"1.8.1.13-preview1\",\"count\":26}]," +
                             "\"environment_distribution\":[{\"environment\":\"prod\",\"count\":50},{\"environment\":\"dev\",\"count\":6}]," +
-                            "\"os_distribution\":[{\"os\":\"Windows 11\",\"count\":40},{\"os\":\"Windows 10\",\"count\":16}]}");
+                            "\"os_distribution\":[]," +
+                            "\"daily_activity\":[{\"day\":\"2026-12-28\",\"count\":0},{\"day\":\"2026-12-29\",\"count\":5}]," +
+                            "\"custom_metrics\":[" +
+                            "{\"id\":11,\"label\":\"os\",\"value\":[{\"value\":\"Windows 11\",\"count\":40},{\"value\":\"Windows 10\",\"count\":16}]}," +
+                            "{\"id\":12,\"label\":\"channel\",\"value\":[{\"value\":\"Release\",\"count\":33},{\"value\":\"Beta\",\"count\":15},{\"value\":\"Preview\",\"count\":8}]}]}");
                     }
                     if (target.StartsWith("/api/telemetry/issues/", StringComparison.Ordinal))
                     {
@@ -482,7 +641,7 @@ namespace InkCanvas.ReleaseManager.Tests
                     if (target.StartsWith("/api/telemetry/data/", StringComparison.Ordinal))
                     {
                         return JsonResponse(
-                            "{\"results\":[{\"id\":\"row-1\",\"data_type\":\"trace\",\"version\":\"1.8.1.12\",\"environment\":\"prod\",\"device_id\":\"dev-a\",\"timestamp\":\"2026-12-31T00:10:00Z\",\"content\":{\"ok\":true}}]}");
+                            "{\"results\":[{\"id\":\"row-1\",\"data_type\":\"trace\",\"version\":\"1.8.1.12\",\"environment\":\"prod\",\"device_id\":\"\",\"timestamp\":\"2026-12-31T00:10:00Z\",\"content\":{\"id\":\"dev-trace\",\"ok\":true}}]}");
                     }
                     if (target.StartsWith("/api/announcement/client/announcements/", StringComparison.Ordinal))
                     {
@@ -495,20 +654,39 @@ namespace InkCanvas.ReleaseManager.Tests
 
             var client = new DeveloperPlatformClient(baseUrl);
             client.SetCredentials("expired-token", "refresh-token-1");
-            DeveloperTelemetryStats stats = client.GetTelemetryStatsAsync("7ee6a502")
+            DeveloperTelemetryStats stats = client.GetTelemetryStatsAsync(
+                    "7ee6a502",
+                    version: "1.8.1.12",
+                    dataType: "trace")
                 .GetAwaiter()
                 .GetResult();
             Check(statsAttempts == 2, "401 should trigger one refresh and one retry");
+            Check(statsTarget != null &&
+                  statsTarget.Contains("version=1.8.1.12", StringComparison.Ordinal) &&
+                  statsTarget.Contains("data_type=trace", StringComparison.Ordinal),
+                "telemetry stats should send version and data type filters");
             Check(refreshBody != null && refreshBody.Contains("refresh-token-1", StringComparison.Ordinal),
                 "refresh request should carry the stored refresh token");
             Check(client.AccessToken == "fresh-token" && client.RefreshToken == "rotated-token",
                 "rotated tokens should be retained");
             Check(stats.TotalCount == 1234 && stats.UniqueDevices == 56,
                 "telemetry totals should parse");
+            Check(stats.ActivityWindowStart.HasValue &&
+                  stats.ActivityWindowStart.Value.UtcDateTime ==
+                  new DateTime(2026, 12, 29, 0, 0, 0, DateTimeKind.Utc),
+                "activity window start should use the earliest non-zero day");
             Check(stats.VersionDistribution.Count == 2 &&
                   stats.VersionDistribution[0].Label == "1.8.1.12" &&
                   Math.Abs(stats.VersionDistribution[0].SharePercent - 53.571) < 0.05,
                 "version distribution should compute shares");
+            Check(stats.ChannelDistribution.Count == 3 &&
+                  stats.ChannelDistribution[0].Label == "Release" &&
+                  stats.ChannelDistribution[0].NumericValue == 33,
+                "update channel custom metric should parse");
+            Check(stats.OsDistribution.Count == 2 &&
+                  stats.OsDistribution[0].Label == "Windows 11" &&
+                  stats.OsDistribution[0].NumericValue == 40,
+                "OS custom metric should populate the OS distribution fallback");
 
             List<DeveloperTelemetryIssue> issues = client.GetTelemetryIssuesAsync("7ee6a502")
                 .GetAwaiter()
@@ -520,8 +698,9 @@ namespace InkCanvas.ReleaseManager.Tests
                 .GetAwaiter()
                 .GetResult();
             Check(rows.Count == 1 && rows[0].DataType == "trace" &&
+                  rows[0].DeviceId == "dev-trace" &&
                   rows[0].ContentPreview.Contains("\"ok\":true", StringComparison.Ordinal),
-                "recent telemetry rows should parse");
+                "recent telemetry rows should parse and fall back to content device id");
 
             List<DeveloperAnnouncement> announcements =
                 client.GetPublishedAnnouncementsAsync("announcement-token")
@@ -531,6 +710,179 @@ namespace InkCanvas.ReleaseManager.Tests
                   !string.IsNullOrWhiteSpace(announcements[0].Title) &&
                   announcements[0].AnnouncementType == "update",
                 "public announcements should parse localized content");
+        }
+
+        private static void TestTelemetryTracePagination()
+        {
+            int port = GetFreePort();
+            string baseUrl = "http://127.0.0.1:" + port + "/api";
+            var requestedTargets = new List<string>();
+            using var server = new LoopbackHttpServer(
+                port,
+                request =>
+                {
+                    string target = request.Target ?? string.Empty;
+                    requestedTargets.Add(target);
+                    if (!target.StartsWith("/api/telemetry/data/", StringComparison.Ordinal))
+                        return LoopbackHttpResponse.Text("Not found", 404);
+                    if (target.Contains("page=1", StringComparison.Ordinal))
+                    {
+                        return JsonResponse(
+                            "{\"count\":3,\"results\":[" +
+                            "{\"id\":1,\"version\":\"1.8.1.12\",\"timestamp\":\"2026-12-31T23:00:00Z\",\"device_id\":\"\",\"content\":{\"id\":\"dev-a\",\"update_channel\":\"Release\",\"os\":\"Windows 11\"}}," +
+                            "{\"id\":2,\"version\":\"1.8.1.12\",\"timestamp\":\"2026-12-30T23:00:00Z\",\"device_id\":\"dev-b\",\"content\":{\"id\":\"dev-b\",\"update_channel\":\"Beta\",\"os\":\"Windows10\"}}]}");
+                    }
+                    return JsonResponse(
+                        "{\"count\":3,\"results\":[" +
+                        "{\"id\":3,\"version\":\"1.8.1.12\",\"timestamp\":\"2026-12-29T23:00:00Z\",\"device_id\":\"\",\"content\":{\"id\":\"dev-a\",\"update_channel\":\"Release\",\"os\":\"Windows 11\"}}]}");
+                },
+                CancellationToken.None);
+
+            var client = new DeveloperPlatformClient(baseUrl);
+            client.SetCredentials("fresh-token", string.Empty);
+            List<DeveloperTelemetryTraceRecord> records =
+                client.GetTelemetryTraceRecordsAsync("7ee6a502", "1.8.1.12", pageSize: 2)
+                    .GetAwaiter()
+                    .GetResult();
+            Check(records.Count == 3,
+                "trace reader should follow the API count across pages");
+            Check(requestedTargets.Count == 2 &&
+                  requestedTargets[0].Contains("page=1", StringComparison.Ordinal) &&
+                  requestedTargets[1].Contains("page=2", StringComparison.Ordinal),
+                "trace reader should request each page sequentially");
+            Check(records[0].DeviceId == "dev-a" &&
+                  records[0].Channel == "Release" &&
+                  records[0].OperatingSystem == "Windows 11" &&
+                  records[0].Timestamp.HasValue &&
+                  records[1].DeviceId == "dev-b" &&
+                  records[1].OperatingSystem == "Windows10",
+                "trace reader should extract device id, channel, and OS from content");
+
+            List<DeveloperTelemetryTraceRecord> recentRecords =
+                client.GetTelemetryTraceRecordsAsync(
+                        "7ee6a502",
+                        "1.8.1.12",
+                        pageSize: 2,
+                        cutoffUtc: new DateTimeOffset(
+                            2026,
+                            12,
+                            31,
+                            0,
+                            0,
+                            0,
+                            TimeSpan.Zero))
+                    .GetAwaiter()
+                    .GetResult();
+            Check(recentRecords.Count == 1 &&
+                  requestedTargets.Count == 3 &&
+                  requestedTargets[2].Contains("page=1", StringComparison.Ordinal),
+                "trace reader should stop at the activity window cutoff without fetching older pages");
+        }
+
+        private static void TestTelemetryTraceAggregation()
+        {
+            TelemetryTraceAggregate aggregate = TelemetryTraceAggregator.Aggregate(new[]
+            {
+                new DeveloperTelemetryTraceRecord
+                {
+                    Version = "1.8.1.12",
+                    Channel = "Release",
+                    DeviceId = "dev-a",
+                    OperatingSystem = "Windows11"
+                },
+                new DeveloperTelemetryTraceRecord
+                {
+                    Version = "1.8.1.12",
+                    Channel = "Release",
+                    DeviceId = "dev-a",
+                    OperatingSystem = "Windows 11"
+                },
+                new DeveloperTelemetryTraceRecord
+                {
+                    Version = "1.8.1.12",
+                    Channel = "Release",
+                    DeviceId = "dev-b",
+                    OperatingSystem = "Windows 11"
+                },
+                new DeveloperTelemetryTraceRecord
+                {
+                    Version = "1.8.1.14-beta1",
+                    Channel = "Beta",
+                    DeviceId = "dev-a",
+                    OperatingSystem = "Windows 11"
+                },
+                new DeveloperTelemetryTraceRecord
+                {
+                    Version = "1.8.1.13-preview1",
+                    Channel = "Preview",
+                    DeviceId = "dev-a",
+                    OperatingSystem = "Windows10"
+                },
+                new DeveloperTelemetryTraceRecord
+                {
+                    Version = "1.8.1.13-preview1",
+                    Channel = "Preview",
+                    DeviceId = string.Empty,
+                    OperatingSystem = "Windows 10"
+                }
+            });
+
+            Check(aggregate.ReportCount == 6 && aggregate.UniqueDeviceCount == 2,
+                "aggregate reports must stay separate from deduplicated device counts");
+            Check(aggregate.Channels["stable"].UniqueDeviceCount == 2 &&
+                  aggregate.Channels["stable"].ReportCount == 3 &&
+                  aggregate.Channels["beta"].UniqueDeviceCount == 1 &&
+                  aggregate.Channels["preview"].UniqueDeviceCount == 1 &&
+                  aggregate.Channels["preview"].ReportCount == 2,
+                "channel groups should deduplicate devices independently");
+            Check(aggregate.OperatingSystems["Windows 11"].UniqueDeviceCount == 2 &&
+                  aggregate.OperatingSystems["Windows 11"].ReportCount == 4 &&
+                  aggregate.OperatingSystems["Windows 10"].UniqueDeviceCount == 1 &&
+                  aggregate.OperatingSystems["Windows 10"].ReportCount == 2,
+                "Windows groups should normalize spacing and deduplicate devices");
+            Check(aggregate.Versions["1.8.1.12"].UniqueDeviceCount == 2 &&
+                  aggregate.Versions["1.8.1.12"].ReportCount == 3 &&
+                  aggregate.Versions["1.8.1.13-preview1"].UniqueDeviceCount == 1 &&
+                  aggregate.Versions["1.8.1.13-preview1"].ReportCount == 2,
+                "version groups should deduplicate repeated reports from one device");
+        }
+
+        private static void TestTelemetryDetailFormatting()
+        {
+            string longJson =
+                "{\"id\":\"dev-trace\",\"telemetry_level\":\"Basic\"," +
+                "\"update_channel\":\"Preview\",\"description\":\"测试 " +
+                new string('x', 240) +
+                "\",\"nested\":{\"ok\":true}}";
+            var row = new DeveloperTelemetryDataRow
+            {
+                DataType = "trace",
+                Version = "1.8.1.13-preview1",
+                Environment = "prod",
+                DeviceId = "dev-trace",
+                Timestamp = new DateTimeOffset(2026, 12, 31, 0, 0, 0, TimeSpan.Zero),
+                Content = longJson,
+                ContentPreview = longJson
+            };
+            var viewModel = new TelemetryDataRowViewModel(row);
+            Check(viewModel.HasDetails &&
+                  viewModel.ContentPreview.Length <= 180 &&
+                  viewModel.ContentPreview.EndsWith("…", StringComparison.Ordinal),
+                "long telemetry content should be truncated to a compact preview");
+            Check(viewModel.FullContent.Contains("\n", StringComparison.Ordinal) &&
+                  viewModel.FullContent.Contains("\"description\"", StringComparison.Ordinal) &&
+                  viewModel.FullContent.Contains("测试", StringComparison.Ordinal) &&
+                  viewModel.FullContent.Contains(new string('x', 240), StringComparison.Ordinal),
+                "detail content should preserve and pretty-print the complete payload");
+
+            var shortViewModel = new TelemetryDataRowViewModel(new DeveloperTelemetryDataRow
+            {
+                DataType = "log",
+                Content = "{\"ok\":true}"
+            });
+            Check(!shortViewModel.HasDetails &&
+                  shortViewModel.FullContent.Contains("\"ok\": true", StringComparison.Ordinal),
+                "short telemetry content should stay compact without a details button");
         }
 
         private static void TestBuiltInGitHubClientId()
@@ -548,7 +900,12 @@ namespace InkCanvas.ReleaseManager.Tests
             DemoDataState state = DemoData.Create();
             Check(state.Announcements.Count >= 2, "demo should include announcements");
             Check(state.TelemetryStats.TotalCount > 0 &&
-                  state.TelemetryStats.VersionDistribution.Count > 0,
+                  state.TelemetryStats.VersionDistribution.Count > 0 &&
+                  state.TelemetryStats.VersionDistribution.All(item =>
+                      item.HasUniqueDeviceData && item.UniqueDeviceCount > 0) &&
+                  state.TelemetryStats.ChannelDistribution.Count == 3 &&
+                  state.TelemetryStats.OsDistribution.All(item =>
+                      item.HasUniqueDeviceData && item.UniqueDeviceCount > 0),
                 "demo should include telemetry stats");
             Check(state.TelemetryIssues.Count > 0 && state.RecentTelemetry.Count > 0,
                 "demo should include issue clusters and recent telemetry");
@@ -565,34 +922,57 @@ namespace InkCanvas.ReleaseManager.Tests
                 "1.8.1.10-preview2",
                 "1.8.1.10-preview3",
                 "1.8.1.10-preview4",
-                "1.8.1.10-preview4-net10"
+                "1.8.1.10-preview4-net10",
+                "1.8.1.14-beta1",
+                "1.8.1.15",
+                "1.8.1.15-preview1"
             };
 
             TelemetryVersionMapping preview = TelemetryVersionNormalizer.Normalize(
                 "1.8.1.13",
                 releaseTags);
-            Check(preview.DisplayVersion == "1.8.1.13-preview1" && preview.WasNormalized,
+            Check(preview.DisplayVersion == "1.8.1.13-preview1" &&
+                  preview.WasNormalized &&
+                  preview.Channel == "preview",
                 "unambiguous numeric telemetry version should map to the preview release tag");
+
+            TelemetryVersionMapping beta = TelemetryVersionNormalizer.Normalize(
+                "1.8.1.14",
+                releaseTags);
+            Check(beta.DisplayVersion == "1.8.1.14-beta1" &&
+                  beta.WasNormalized &&
+                  beta.Channel == "beta",
+                "numeric telemetry version should inherit the beta release channel");
 
             TelemetryVersionMapping unchanged = TelemetryVersionNormalizer.Normalize(
                 "1.8.1.9",
                 releaseTags);
             Check(unchanged.DisplayVersion == "1.8.1.9" &&
                   !unchanged.WasNormalized &&
-                  !unchanged.IsAmbiguous,
+                  !unchanged.IsAmbiguous &&
+                  unchanged.Channel == "stable",
                 "version without release metadata should stay unchanged");
 
             TelemetryVersionMapping ambiguous = TelemetryVersionNormalizer.Normalize(
                 "1.8.1.10",
                 releaseTags);
-            Check(ambiguous.IsAmbiguous && !ambiguous.WasNormalized,
+            Check(ambiguous.IsAmbiguous &&
+                  !ambiguous.WasNormalized &&
+                  ambiguous.Channel == "preview",
                 "multiple prerelease tags for one numeric base must be marked ambiguous");
+
+            TelemetryVersionMapping mixedAmbiguous = TelemetryVersionNormalizer.Normalize(
+                "1.8.1.15",
+                releaseTags);
+            Check(mixedAmbiguous.IsAmbiguous && mixedAmbiguous.Channel == "unknown",
+                "ambiguous versions spanning stable and prerelease channels must stay unknown");
 
             TelemetryVersionMapping alreadySuffixed = TelemetryVersionNormalizer.Normalize(
                 "1.8.1.13-preview1",
                 releaseTags);
             Check(alreadySuffixed.DisplayVersion == "1.8.1.13-preview1" &&
-                  !alreadySuffixed.WasNormalized,
+                  !alreadySuffixed.WasNormalized &&
+                  alreadySuffixed.Channel == "preview",
                 "telemetry version with prerelease suffix should not be rewritten");
 
             var comparer = Comparer<string>.Create(TelemetryVersionNormalizer.CompareVersions);

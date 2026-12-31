@@ -142,6 +142,17 @@ namespace InkCanvas.ReleaseManager
             await _viewModel.RefreshDeveloperTelemetryAsync(true);
         }
 
+        private void TelemetryDetailButton_Click(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.DataContext is TelemetryDataRowViewModel row)
+            {
+                new TelemetryDetailWindow(row)
+                {
+                    Owner = this
+                }.ShowDialog();
+            }
+        }
+
         private void OpenDeveloperAnnouncementsButton_Click(object sender, RoutedEventArgs e)
         {
             OpenUrl(_viewModel.DeveloperAnnouncementsUrl);

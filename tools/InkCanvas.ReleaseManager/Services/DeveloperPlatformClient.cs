@@ -112,24 +112,61 @@ namespace InkCanvas.ReleaseManager.Services
 
         internal async Task<DeveloperTelemetryStats> GetTelemetryStatsAsync(
             string softwareId,
+            string version = null,
+            string dataType = null,
             CancellationToken cancellationToken = default)
         {
+            var query = new List<string>
+            {
+                "software=" + Uri.EscapeDataString(softwareId ?? string.Empty)
+            };
+            if (!string.IsNullOrWhiteSpace(version))
+                query.Add("version=" + Uri.EscapeDataString(version.Trim()));
+            if (!string.IsNullOrWhiteSpace(dataType))
+                query.Add("data_type=" + Uri.EscapeDataString(dataType.Trim()));
             using JsonDocument document = await GetAuthenticatedDocumentAsync(
-                    "telemetry/data/stats/?software=" + Uri.EscapeDataString(softwareId ?? string.Empty),
+                    "telemetry/data/stats/?" + string.Join("&", query),
                     cancellationToken)
                 .ConfigureAwait(false);
             JsonElement root = document.RootElement;
+            List<TelemetryDistributionItem> osDistribution =
+                ParseDistribution(root, "os_distribution", "os");
+            if (osDistribution.Count == 0)
+                osDistribution = ParseCustomMetricDistribution(root, 11);
             return new DeveloperTelemetryStats
             {
                 TotalCount = ReadLong(root, "total_count", "count"),
                 UniqueDevices = ReadLong(root, "unique_devices", "device_count"),
+                ActivityWindowStart = ParseActivityWindowStart(root),
                 VersionDistribution = ParseDistribution(root, "version_distribution", "version"),
+                ChannelDistribution = ParseCustomMetricDistribution(root, 12),
                 EnvironmentDistribution = ParseDistribution(
                     root,
                     "environment_distribution",
                     "environment"),
-                OsDistribution = ParseDistribution(root, "os_distribution", "os")
+                OsDistribution = osDistribution
             };
+        }
+
+        private static DateTimeOffset? ParseActivityWindowStart(JsonElement root)
+        {
+            if (!root.TryGetProperty("daily_activity", out JsonElement activity) ||
+                activity.ValueKind != JsonValueKind.Array)
+            {
+                return null;
+            }
+            DateTimeOffset? earliest = null;
+            foreach (JsonElement item in activity.EnumerateArray())
+            {
+                if (ReadLong(item, "count", "value") <= 0)
+                    continue;
+                DateTimeOffset? day = ReadDate(item, "day", "date");
+                if (!day.HasValue)
+                    continue;
+                if (!earliest.HasValue || day.Value < earliest.Value)
+                    earliest = day.Value;
+            }
+            return earliest;
         }
 
         internal async Task<List<DeveloperTelemetryIssue>> GetTelemetryIssuesAsync(
@@ -174,20 +211,101 @@ namespace InkCanvas.ReleaseManager.Services
             foreach (JsonElement item in EnumerateItems(document.RootElement))
             {
                 string content = item.TryGetProperty("content", out JsonElement contentElement)
-                    ? contentElement.GetRawText()
+                    ? contentElement.ValueKind == JsonValueKind.String
+                        ? contentElement.GetString() ?? string.Empty
+                        : contentElement.GetRawText()
                     : string.Empty;
-                if (content.Length > 140)
-                    content = content.Substring(0, 140) + "…";
+                string deviceId = ReadString(item, "device_id");
+                if (string.IsNullOrWhiteSpace(deviceId))
+                    deviceId = ReadTelemetryContentString(item, "id", "device_id");
                 result.Add(new DeveloperTelemetryDataRow
                 {
                     Id = ReadString(item, "id"),
                     DataType = ReadString(item, "data_type") ?? string.Empty,
                     Version = ReadString(item, "version") ?? string.Empty,
                     Environment = ReadString(item, "environment") ?? string.Empty,
-                    DeviceId = ReadString(item, "device_id") ?? string.Empty,
+                    DeviceId = deviceId ?? string.Empty,
                     Timestamp = ReadDate(item, "timestamp", "created_at"),
+                    Content = content,
                     ContentPreview = content
                 });
+            }
+            return result;
+        }
+
+        internal async Task<List<DeveloperTelemetryTraceRecord>> GetTelemetryTraceRecordsAsync(
+            string softwareId,
+            string version,
+            int pageSize = 100,
+            DateTimeOffset? cutoffUtc = null,
+            CancellationToken cancellationToken = default)
+        {
+            string normalizedVersion = (version ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(normalizedVersion))
+                return new List<DeveloperTelemetryTraceRecord>();
+
+            int normalizedPageSize = Math.Clamp(pageSize, 1, 100);
+            DateTimeOffset? normalizedCutoff = cutoffUtc?.ToUniversalTime();
+            var result = new List<DeveloperTelemetryTraceRecord>();
+            long reportedCount = 0;
+            const int maxPages = 100;
+            for (int page = 1; page <= maxPages; page++)
+            {
+                string path =
+                    "telemetry/data/?software=" + Uri.EscapeDataString(softwareId ?? string.Empty) +
+                    "&data_type=trace&version=" + Uri.EscapeDataString(normalizedVersion) +
+                    "&page=" + page.ToString(CultureInfo.InvariantCulture) +
+                    "&page_size=" + normalizedPageSize.ToString(CultureInfo.InvariantCulture);
+                using JsonDocument document = await GetAuthenticatedDocumentAsync(
+                        path,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                JsonElement root = document.RootElement;
+                if (page == 1)
+                    reportedCount = ReadLong(root, "count", "total_count");
+
+                int pageItems = 0;
+                bool reachedCutoff = false;
+                foreach (JsonElement item in EnumerateItems(root))
+                {
+                    pageItems++;
+                    DateTimeOffset? timestamp = ReadDate(item, "timestamp", "created_at");
+                    if (normalizedCutoff.HasValue &&
+                        timestamp.HasValue &&
+                        timestamp.Value.ToUniversalTime() < normalizedCutoff.Value)
+                    {
+                        reachedCutoff = true;
+                        break;
+                    }
+                    string deviceId = ReadString(item, "device_id");
+                    if (string.IsNullOrWhiteSpace(deviceId))
+                        deviceId = ReadTelemetryContentString(item, "id", "device_id");
+                    string operatingSystem =
+                        ReadTelemetryContentString(item, "os", "os_name");
+                    if (string.IsNullOrWhiteSpace(operatingSystem))
+                        operatingSystem = ReadString(item, "os_name", "os");
+                    result.Add(new DeveloperTelemetryTraceRecord
+                    {
+                        Version = ReadString(item, "version") ?? normalizedVersion,
+                        Channel = ReadTelemetryContentString(
+                            item,
+                            "update_channel",
+                            "channel") ?? string.Empty,
+                        DeviceId = deviceId ?? string.Empty,
+                        OperatingSystem = operatingSystem ?? string.Empty,
+                        Timestamp = timestamp
+                    });
+                }
+
+                if (reachedCutoff)
+                    break;
+                if (pageItems == 0 || pageItems < normalizedPageSize)
+                    break;
+                if (reportedCount > 0 &&
+                    (long)page * normalizedPageSize >= reportedCount)
+                {
+                    break;
+                }
             }
             return result;
         }
@@ -358,7 +476,34 @@ namespace InkCanvas.ReleaseManager.Services
         {
             if (!root.TryGetProperty(propertyName, out JsonElement distribution))
                 return new List<TelemetryDistributionItem>();
+            return ParseDistributionValue(distribution, preferredLabelName);
+        }
 
+        private static List<TelemetryDistributionItem> ParseCustomMetricDistribution(
+            JsonElement root,
+            long metricId)
+        {
+            if (!root.TryGetProperty("custom_metrics", out JsonElement metrics) ||
+                metrics.ValueKind != JsonValueKind.Array)
+            {
+                return new List<TelemetryDistributionItem>();
+            }
+            foreach (JsonElement metric in metrics.EnumerateArray())
+            {
+                if (ReadLong(metric, "id") != metricId ||
+                    !metric.TryGetProperty("value", out JsonElement values))
+                {
+                    continue;
+                }
+                return ParseDistributionValue(values, "value");
+            }
+            return new List<TelemetryDistributionItem>();
+        }
+
+        private static List<TelemetryDistributionItem> ParseDistributionValue(
+            JsonElement distribution,
+            params string[] preferredLabelNames)
+        {
             var raw = new List<(string label, double value, string display)>();
             if (distribution.ValueKind == JsonValueKind.Array)
             {
@@ -366,15 +511,17 @@ namespace InkCanvas.ReleaseManager.Services
                 {
                     if (item.ValueKind == JsonValueKind.Object)
                     {
-                        string label = ReadString(
-                            item,
-                            preferredLabelName,
-                            "label",
-                            "name",
-                            "version",
-                            "environment",
-                            "os",
-                            "os_name") ?? "—";
+                        string label = ReadString(item, preferredLabelNames) ??
+                                       ReadString(
+                                           item,
+                                           "label",
+                                           "name",
+                                           "version",
+                                           "environment",
+                                           "os",
+                                           "os_name",
+                                           "value") ??
+                                       "—";
                         double value = ReadDouble(
                             item,
                             "count",
@@ -414,6 +561,33 @@ namespace InkCanvas.ReleaseManager.Services
                     SharePercent = total > 0 ? Math.Clamp(item.value / total * 100d, 0, 100) : 0
                 })
                 .ToList();
+        }
+
+        private static string ReadTelemetryContentString(
+            JsonElement item,
+            params string[] names)
+        {
+            if (!item.TryGetProperty("content", out JsonElement content))
+                return null;
+            if (content.ValueKind == JsonValueKind.Object)
+                return ReadString(content, names);
+            if (content.ValueKind != JsonValueKind.String)
+                return null;
+
+            string json = content.GetString();
+            if (string.IsNullOrWhiteSpace(json))
+                return null;
+            try
+            {
+                using JsonDocument document = JsonDocument.Parse(json);
+                return document.RootElement.ValueKind == JsonValueKind.Object
+                    ? ReadString(document.RootElement, names)
+                    : null;
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
         }
 
         private static IEnumerable<JsonElement> EnumerateItems(JsonElement root)
