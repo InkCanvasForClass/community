@@ -1,0 +1,374 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Account_Login" xml:space="preserve"><value>Sign in to GitHub</value></data>
+  <data name="Account_LoginHint" xml:space="preserve"><value>Sign in to edit files and run workflows</value></data>
+  <data name="Account_Logout" xml:space="preserve"><value>Sign out</value></data>
+  <data name="Account_NotLoggedIn" xml:space="preserve"><value>Not signed in</value></data>
+  <data name="App_Edition" xml:space="preserve"><value>Release and policy console</value></data>
+  <data name="App_Name" xml:space="preserve"><value>ICE Release</value></data>
+  <data name="App_Title" xml:space="preserve"><value>InkCanvas Release Manager</value></data>
+  <data name="Asset_Downloads" xml:space="preserve"><value>{0} downloads</value></data>
+  <data name="Badge_Draft" xml:space="preserve"><value>Draft</value></data>
+  <data name="Badge_LegacyAlias" xml:space="preserve"><value>Legacy alias</value></data>
+  <data name="Banner_ActionFailed" xml:space="preserve"><value>Operation failed: {0}</value></data>
+  <data name="Banner_DemoMode" xml:space="preserve"><value>Demo data mode is active. No remote write APIs are called.</value></data>
+  <data name="Banner_DemoRefreshed" xml:space="preserve"><value>Demo data reloaded.</value></data>
+  <data name="Banner_JsonCopied" xml:space="preserve"><value>JSON copied to the clipboard.</value></data>
+  <data name="Banner_LoggedIn" xml:space="preserve"><value>Signed in to GitHub as {0}</value></data>
+  <data name="Banner_LoggedOut" xml:space="preserve"><value>Signed out of GitHub.</value></data>
+  <data name="Banner_OpenUrlFailed" xml:space="preserve"><value>The link is invalid and cannot be opened.</value></data>
+  <data name="Banner_PackageImported" xml:space="preserve"><value>Package metadata for {0} was added to the policy draft.</value></data>
+  <data name="Banner_PolicyCommitted" xml:space="preserve"><value>Committed {0} to update-policy ({1}).</value></data>
+  <data name="Banner_PolicyDiscarded" xml:space="preserve"><value>Discarded uncommitted policy changes.</value></data>
+  <data name="Banner_PolicyInvalid" xml:space="preserve"><value>Policy validation failed: {0}</value></data>
+  <data name="Banner_PolicyNoChanges" xml:space="preserve"><value>The current policy has no uncommitted changes.</value></data>
+  <data name="Banner_PolicyReadOnly" xml:space="preserve"><value>This policy file is read-only.</value></data>
+  <data name="Banner_RefreshComplete" xml:space="preserve"><value>Refreshed {0} releases, {1} workflow runs, and {2} policy files.</value></data>
+  <data name="Banner_RefreshPartial" xml:space="preserve"><value>Some data could not be refreshed: {0}</value></data>
+  <data name="Banner_UnsavedKept" xml:space="preserve"><value>Uncommitted policy edits were kept; only the other data was refreshed.</value></data>
+  <data name="Banner_VerifyMismatch" xml:space="preserve"><value>Manifest SHA-256 for release {0} does not match the policy: {1}</value></data>
+  <data name="Banner_VerifyNoManifest" xml:space="preserve"><value>Release {0} has no .manifest.json asset.</value></data>
+  <data name="Banner_VerifyNotReferenced" xml:space="preserve"><value>Release {0} is not referenced by any update-policy file. Manifest digest: {1}.</value></data>
+  <data name="Banner_VerifySuccess" xml:space="preserve"><value>Release {0} verified against {1}. Manifest digest: {2}.</value></data>
+  <data name="Busy_CommitPolicy" xml:space="preserve"><value>Committing policy file…</value></data>
+  <data name="Busy_PrepareRelease" xml:space="preserve"><value>Checking branches and versions…</value></data>
+  <data name="Busy_Refresh" xml:space="preserve"><value>Refreshing GitHub data…</value></data>
+  <data name="Busy_Release" xml:space="preserve"><value>Running release action…</value></data>
+  <data name="Busy_VerifyRelease" xml:space="preserve"><value>Verifying release and policy…</value></data>
+  <data name="Channel_Beta" xml:space="preserve"><value>Beta</value></data>
+  <data name="Channel_Preview" xml:space="preserve"><value>Preview</value></data>
+  <data name="Channel_Stable" xml:space="preserve"><value>Stable</value></data>
+  <data name="Commit_Action" xml:space="preserve"><value>Commit changes</value></data>
+  <data name="Commit_ErrorEmpty" xml:space="preserve"><value>Enter a commit message.</value></data>
+  <data name="Commit_MessageLabel" xml:space="preserve"><value>Commit message</value></data>
+  <data name="Commit_Summary" xml:space="preserve"><value>Commit {0} (revision {1}) to {2} on branch {3}.</value></data>
+  <data name="Commit_Title" xml:space="preserve"><value>Commit policy changes</value></data>
+  <data name="Common_Any" xml:space="preserve"><value>Any</value></data>
+  <data name="Common_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Common_Confirm" xml:space="preserve"><value>Confirm</value></data>
+  <data name="Common_Delete" xml:space="preserve"><value>Delete</value></data>
+  <data name="Common_No" xml:space="preserve"><value>No</value></data>
+  <data name="Common_Refresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="Common_Save" xml:space="preserve"><value>Save</value></data>
+  <data name="Common_Yes" xml:space="preserve"><value>Yes</value></data>
+  <data name="Confirm_CloseMessage" xml:space="preserve"><value>There are uncommitted policy changes. Closing the window will discard them.</value></data>
+  <data name="Confirm_CloseTitle" xml:space="preserve"><value>Discard uncommitted changes?</value></data>
+  <data name="Confirm_DiscardAction" xml:space="preserve"><value>Discard changes</value></data>
+  <data name="Confirm_DiscardPolicyMessage" xml:space="preserve"><value>Discard uncommitted changes in {0}.</value></data>
+  <data name="Confirm_DiscardPolicyTitle" xml:space="preserve"><value>Discard current changes?</value></data>
+  <data name="Confirm_DiscardRefreshMessage" xml:space="preserve"><value>Refreshing reloads policy files from the remote branch and discards all uncommitted edits.</value></data>
+  <data name="Confirm_DiscardRefreshTitle" xml:space="preserve"><value>Refresh and discard changes?</value></data>
+  <data name="Confirm_LogoutMessage" xml:space="preserve"><value>Signing out removes the locally stored GitHub credential and hides draft metadata that requires authentication.</value></data>
+  <data name="Confirm_LogoutTitle" xml:space="preserve"><value>Sign out of GitHub?</value></data>
+  <data name="Confirm_OverwriteAction" xml:space="preserve"><value>Overwrite package metadata</value></data>
+  <data name="Confirm_OverwritePackageMessage" xml:space="preserve"><value>Version {0} already exists with a different release tag, manifest, or SHA-256. Published package metadata should remain immutable.</value></data>
+  <data name="Confirm_OverwritePackageTitle" xml:space="preserve"><value>Overwrite existing package entry?</value></data>
+  <data name="Decision_Expired" xml:space="preserve"><value>Policy expired</value></data>
+  <data name="Decision_InvalidPolicy" xml:space="preserve"><value>Invalid policy</value></data>
+  <data name="Decision_InvalidTime" xml:space="preserve"><value>Invalid time format</value></data>
+  <data name="Decision_InvalidVersion" xml:space="preserve"><value>Invalid current version</value></data>
+  <data name="Decision_NoActionNeeded" xml:space="preserve"><value>No update is needed for this version.</value></data>
+  <data name="Decision_NoMatchingStep" xml:space="preserve"><value>No route range matched</value></data>
+  <data name="Decision_NoPackage" xml:space="preserve"><value>No package metadata is available.</value></data>
+  <data name="Decision_NoPolicy" xml:space="preserve"><value>No policy is available to evaluate.</value></data>
+  <data name="Decision_NotInRollout" xml:space="preserve"><value>Device is outside the rollout cohort</value></data>
+  <data name="Decision_PackageSummary" xml:space="preserve"><value>Package: {0} · {1}</value></data>
+  <data name="Decision_Revision" xml:space="preserve"><value>revision {0}</value></data>
+  <data name="Decision_Revoked" xml:space="preserve"><value>Version is revoked without an allowed route</value></data>
+  <data name="Decision_UpdateAvailable" xml:space="preserve"><value>Update available</value></data>
+  <data name="Decision_UpdaterTooOld" xml:space="preserve"><value>Updater is too old</value></data>
+  <data name="Decision_UpToDate" xml:space="preserve"><value>Up to date</value></data>
+  <data name="Login_ClientIdLabel" xml:space="preserve"><value>OAuth Client ID</value></data>
+  <data name="Login_ClientIdTooltip" xml:space="preserve"><value>Public Client ID used by GitHub Device Flow. This is not a Client Secret.</value></data>
+  <data name="Login_CliNotFound" xml:space="preserve"><value>No usable GitHub CLI login was found.</value></data>
+  <data name="Login_CopyCode" xml:space="preserve"><value>Copy code</value></data>
+  <data name="Login_DeviceTab" xml:space="preserve"><value>GitHub sign-in</value></data>
+  <data name="Login_ErrorClientId" xml:space="preserve"><value>Enter an OAuth Client ID first.</value></data>
+  <data name="Login_ErrorOpenBrowser" xml:space="preserve"><value>Could not open the browser: {0}</value></data>
+  <data name="Login_ErrorToken" xml:space="preserve"><value>Enter an access token.</value></data>
+  <data name="Login_ErrorValidate" xml:space="preserve"><value>Token validation failed: {0}</value></data>
+  <data name="Login_ImportCli" xml:space="preserve"><value>Import gh login</value></data>
+  <data name="Login_OpenGitHub" xml:space="preserve"><value>Open GitHub verification</value></data>
+  <data name="Login_Remember" xml:space="preserve"><value>Remember via Windows Credential Manager</value></data>
+  <data name="Login_SlowDown" xml:space="preserve"><value>GitHub requested slower polling. Still waiting for authorization…</value></data>
+  <data name="Login_StartDevice" xml:space="preserve"><value>Generate sign-in code</value></data>
+  <data name="Login_Subtitle" xml:space="preserve"><value>Sign in to edit policies, trigger workflows, and create controlled tags.</value></data>
+  <data name="Login_Title" xml:space="preserve"><value>Sign in to GitHub</value></data>
+  <data name="Login_TokenAction" xml:space="preserve"><value>Sign in with token</value></data>
+  <data name="Login_TokenHint" xml:space="preserve"><value>Classic PAT requires repo, workflow, and read:user. Fine-grained PAT requires Contents and Actions read/write.</value></data>
+  <data name="Login_TokenLabel" xml:space="preserve"><value>Personal Access Token</value></data>
+  <data name="Login_TokenTab" xml:space="preserve"><value>Access token</value></data>
+  <data name="Login_UserCodeLabel" xml:space="preserve"><value>Enter this code on GitHub</value></data>
+  <data name="Login_Validating" xml:space="preserve"><value>Validating GitHub identity…</value></data>
+  <data name="Login_WaitingBrowser" xml:space="preserve"><value>Waiting for authorization on GitHub…</value></data>
+  <data name="Nav_Policies" xml:space="preserve"><value>Update policies</value></data>
+  <data name="Nav_Releases" xml:space="preserve"><value>Releases</value></data>
+  <data name="Nav_Settings" xml:space="preserve"><value>Repository settings</value></data>
+  <data name="Nav_Workflows" xml:space="preserve"><value>Workflows</value></data>
+  <data name="PackageImport_Add" xml:space="preserve"><value>Add to policy draft</value></data>
+  <data name="PackageImport_Downloading" xml:space="preserve"><value>Downloading manifest and computing SHA-256…</value></data>
+  <data name="PackageImport_ErrorInvalid" xml:space="preserve"><value>Manifest metadata is incomplete or the SHA-256 is invalid.</value></data>
+  <data name="PackageImport_HashFailed" xml:space="preserve"><value>Could not obtain the manifest digest.</value></data>
+  <data name="PackageImport_HashReady" xml:space="preserve"><value>Manifest digest is ready.</value></data>
+  <data name="PackageImport_ManifestLabel" xml:space="preserve"><value>Manifest file</value></data>
+  <data name="PackageImport_NoReleases" xml:space="preserve"><value>No release contains a unified manifest asset.</value></data>
+  <data name="PackageImport_ReleaseLabel" xml:space="preserve"><value>Select release</value></data>
+  <data name="PackageImport_ShaLabel" xml:space="preserve"><value>Manifest SHA-256</value></data>
+  <data name="PackageImport_Subtitle" xml:space="preserve"><value>Read the version, tag, and manifest digest from real release assets.</value></data>
+  <data name="PackageImport_TagLabel" xml:space="preserve"><value>Release tag</value></data>
+  <data name="PackageImport_Title" xml:space="preserve"><value>Import package metadata</value></data>
+  <data name="PackageImport_VersionLabel" xml:space="preserve"><value>Package version</value></data>
+  <data name="Policies_Commit" xml:space="preserve"><value>Commit policy</value></data>
+  <data name="Policies_ImportPackage" xml:space="preserve"><value>Import package</value></data>
+  <data name="Policies_OpenRepository" xml:space="preserve"><value>Open release repository</value></data>
+  <data name="Policies_Title" xml:space="preserve"><value>Update policies</value></data>
+  <data name="Policy_Active" xml:space="preserve"><value>Active update policy channel</value></data>
+  <data name="Policy_AddDeviceOverride" xml:space="preserve"><value>Add device override</value></data>
+  <data name="Policy_AddPackage" xml:space="preserve"><value>Add package entry</value></data>
+  <data name="Policy_AddRevoked" xml:space="preserve"><value>Add revoked version</value></data>
+  <data name="Policy_AddStep" xml:space="preserve"><value>Add route step</value></data>
+  <data name="Policy_AllowDowngrade" xml:space="preserve"><value>Allow downgrade</value></data>
+  <data name="Policy_BadgeBlocking" xml:space="preserve"><value>Blocks usage</value></data>
+  <data name="Policy_BadgeMandatory" xml:space="preserve"><value>Mandatory update</value></data>
+  <data name="Policy_CommitButton" xml:space="preserve"><value>Commit to update-policy</value></data>
+  <data name="Policy_CopyJson" xml:space="preserve"><value>Copy JSON</value></data>
+  <data name="Policy_DeviceHash" xml:space="preserve"><value>Device hash</value></data>
+  <data name="Policy_DeviceOverridesTitle" xml:space="preserve"><value>Device-specific overrides</value></data>
+  <data name="Policy_Discard" xml:space="preserve"><value>Discard changes</value></data>
+  <data name="Policy_DuplicateStep" xml:space="preserve"><value>Duplicate step</value></data>
+  <data name="Policy_Error_DeviceDeadline" xml:space="preserve"><value>Device override {0} has an invalid deadline.</value></data>
+  <data name="Policy_Error_DuplicateDevice" xml:space="preserve"><value>Duplicate device override hash: {0}</value></data>
+  <data name="Policy_Error_DuplicatePackage" xml:space="preserve"><value>Duplicate package version: {0}</value></data>
+  <data name="Policy_Error_ExpiresAt" xml:space="preserve"><value>expiresAt is not a valid ISO 8601 time.</value></data>
+  <data name="Policy_Error_IssuedAt" xml:space="preserve"><value>issuedAt is not a valid ISO 8601 time.</value></data>
+  <data name="Policy_Error_Json" xml:space="preserve"><value>Policy JSON could not be parsed: {0}</value></data>
+  <data name="Policy_Error_Missing" xml:space="preserve"><value>This policy file does not exist on the target branch.</value></data>
+  <data name="Policy_Error_ReadOnly" xml:space="preserve"><value>This file is currently read-only.</value></data>
+  <data name="Policy_Error_Revision" xml:space="preserve"><value>revision must be an integer.</value></data>
+  <data name="Policy_Error_Rollout" xml:space="preserve"><value>rolloutPercent must be an integer from 0 to 100.</value></data>
+  <data name="Policy_Error_StepDeadline" xml:space="preserve"><value>Route step {0} has an invalid deadline.</value></data>
+  <data name="Policy_Error_TestTime" xml:space="preserve"><value>Simulation time must be a valid ISO 8601 time.</value></data>
+  <data name="Policy_Error_TestVersion" xml:space="preserve"><value>The simulated current version is invalid.</value></data>
+  <data name="Policy_FieldExpiresAt" xml:space="preserve"><value>Expires at (UTC)</value></data>
+  <data name="Policy_FieldIssuedAt" xml:space="preserve"><value>Issued at (UTC)</value></data>
+  <data name="Policy_FieldLatest" xml:space="preserve"><value>latest</value></data>
+  <data name="Policy_FieldMinUpdater" xml:space="preserve"><value>Minimum updater version</value></data>
+  <data name="Policy_FieldRevision" xml:space="preserve"><value>revision</value></data>
+  <data name="Policy_FieldRollout" xml:space="preserve"><value>Rollout %</value></data>
+  <data name="Policy_InSync" xml:space="preserve"><value>In sync with remote</value></data>
+  <data name="Policy_InvalidShort" xml:space="preserve"><value>Fix needed</value></data>
+  <data name="Policy_MissingShort" xml:space="preserve"><value>Missing</value></data>
+  <data name="Policy_Net6PrereleaseUnsupported" xml:space="preserve"><value>Net6 preview/beta channels are not supported. This file is read-only.</value></data>
+  <data name="Policy_PackageManifest" xml:space="preserve"><value>Manifest file</value></data>
+  <data name="Policy_PackageReleaseTag" xml:space="preserve"><value>Release tag</value></data>
+  <data name="Policy_PackageSha" xml:space="preserve"><value>Manifest SHA-256</value></data>
+  <data name="Policy_PackageVersion" xml:space="preserve"><value>Package version</value></data>
+  <data name="Policy_PreviewTabDecision" xml:space="preserve"><value>Decision preview</value></data>
+  <data name="Policy_PreviewTabJson" xml:space="preserve"><value>JSON preview</value></data>
+  <data name="Policy_ReadOnlyShort" xml:space="preserve"><value>Read-only</value></data>
+  <data name="Policy_RevokedTitle" xml:space="preserve"><value>Revoked versions</value></data>
+  <data name="Policy_RoutePreviewTitle" xml:space="preserve"><value>Route steps</value></data>
+  <data name="Policy_SimSeverity" xml:space="preserve"><value>Effective severity</value></data>
+  <data name="Policy_SimTarget" xml:space="preserve"><value>Target version</value></data>
+  <data name="Policy_SimulatorCurrentVersion" xml:space="preserve"><value>Simulated current version</value></data>
+  <data name="Policy_SimulatorDeviceId" xml:space="preserve"><value>Simulated device ID (optional)</value></data>
+  <data name="Policy_SimulatorNow" xml:space="preserve"><value>Evaluation time (UTC)</value></data>
+  <data name="Policy_SimulatorTitle" xml:space="preserve"><value>Client decision simulator</value></data>
+  <data name="Policy_StepDeadline" xml:space="preserve"><value>deadline (optional)</value></data>
+  <data name="Policy_StepId" xml:space="preserve"><value>Step ID</value></data>
+  <data name="Policy_StepMax" xml:space="preserve"><value>maxExclusive</value></data>
+  <data name="Policy_StepMin" xml:space="preserve"><value>minInclusive</value></data>
+  <data name="Policy_StepReason" xml:space="preserve"><value>Reason</value></data>
+  <data name="Policy_StepRuntime" xml:space="preserve"><value>Target runtime</value></data>
+  <data name="Policy_StepSeverity" xml:space="preserve"><value>Severity</value></data>
+  <data name="Policy_StepTarget" xml:space="preserve"><value>Target version</value></data>
+  <data name="Policy_Summary" xml:space="preserve"><value>{0} files loaded · {1} active channels</value></data>
+  <data name="Policy_SyncedShort" xml:space="preserve"><value>Synced</value></data>
+  <data name="Policy_TabOverrides" xml:space="preserve"><value>Revoked &amp; overrides</value></data>
+  <data name="Policy_TabPackages" xml:space="preserve"><value>Package metadata</value></data>
+  <data name="Policy_TabSteps" xml:space="preserve"><value>Route steps</value></data>
+  <data name="Policy_UnsavedChanges" xml:space="preserve"><value>Uncommitted changes</value></data>
+  <data name="Policy_UnsavedShort" xml:space="preserve"><value>Draft</value></data>
+  <data name="Policy_UseDeviceHash" xml:space="preserve"><value>Add override with this device hash</value></data>
+  <data name="Policy_ValidationFailed" xml:space="preserve"><value>Validation failed: {0}</value></data>
+  <data name="Policy_ValidationPassed" xml:space="preserve"><value>Policy validation passed</value></data>
+  <data name="Policy_ValidationUnknown" xml:space="preserve"><value>Unknown error</value></data>
+  <data name="Release_Meta" xml:space="preserve"><value>{0} · {1} assets · {2} downloads</value></data>
+  <data name="ReleaseAction_TagCreated" xml:space="preserve"><value>Created tag {0}. The tag push will trigger the release workflow.</value></data>
+  <data name="ReleaseAction_WorkflowDispatched" xml:space="preserve"><value>Dispatched the release workflow on branch {0}.</value></data>
+  <data name="Release_NoPolicyReference" xml:space="preserve"><value>Not referenced by any update-policy file</value></data>
+  <data name="Release_PolicyReferences" xml:space="preserve"><value>Policy references: {0}</value></data>
+  <data name="Release_Summary" xml:space="preserve"><value>{0} active releases · latest stable {1} · latest prerelease {2}</value></data>
+  <data name="ReleaseConfirm_Action" xml:space="preserve"><value>Execute</value></data>
+  <data name="ReleaseConfirm_DetailTag" xml:space="preserve"><value>Tag: {0}&#x0a;Target commit: {1}&#x0a;Source repository: {2}</value></data>
+  <data name="ReleaseConfirm_DetailWorkflow" xml:space="preserve"><value>Version: {0}&#x0a;Repository: {1}&#x0a;Workflow: {2}&#x0a;Draft: {3}</value></data>
+  <data name="ReleaseConfirm_Title" xml:space="preserve"><value>Confirm release action</value></data>
+  <data name="ReleaseConfirm_Warning" xml:space="preserve"><value>Tags and triggered workflows cannot be undone. Confirm the version, branch, and commit again.</value></data>
+  <data name="ReleaseLaunch_BranchHead" xml:space="preserve"><value>{0} latest commit: {1}</value></data>
+  <data name="ReleaseLaunch_BranchMissing" xml:space="preserve"><value>Could not read the target branch head.</value></data>
+  <data name="ReleaseLaunch_Continue" xml:space="preserve"><value>Continue</value></data>
+  <data name="ReleaseLaunch_DraftOption" xml:space="preserve"><value>Create as draft without publishing</value></data>
+  <data name="ReleaseLaunch_NoSuggestion" xml:space="preserve"><value>No suggested version</value></data>
+  <data name="ReleaseLaunch_RouteLabel" xml:space="preserve"><value>Release route</value></data>
+  <data name="ReleaseLaunch_SeverityLabel" xml:space="preserve"><value>Initial severity for the new route</value></data>
+  <data name="ReleaseLaunch_Subtitle" xml:space="preserve"><value>Use only controlled tags or repository workflows; never create releases or upload assets manually.</value></data>
+  <data name="ReleaseLaunch_Summary_BetaTag" xml:space="preserve"><value>Create a beta tag on the latest net10 commit, run the normal prerelease workflow, and update beta/net10.json.</value></data>
+  <data name="ReleaseLaunch_Summary_JointStableDraft" xml:space="preserve"><value>Stage the matching Net6 draft and assets from net6 first. This step publishes nothing and updates no policy.</value></data>
+  <data name="ReleaseLaunch_Summary_JointStablePublishTag" xml:space="preserve"><value>With a staged Net6 joint draft present, create the matching stable tag on net10 to append Net10 assets and update both stable policies.</value></data>
+  <data name="ReleaseLaunch_Summary_PreviewTag" xml:space="preserve"><value>Create a preview tag on the latest net10 commit, run the normal prerelease workflow, and update preview/net10.json.</value></data>
+  <data name="ReleaseLaunch_Summary_StableNet10" xml:space="preserve"><value>Dispatch a Net10-only stable release from net10 and update only stable/net10.json.</value></data>
+  <data name="ReleaseLaunch_Summary_StableNet6" xml:space="preserve"><value>Dispatch a Net6-only stable release from net6 and update only stable/net6.json.</value></data>
+  <data name="ReleaseLaunch_TargetCommitLabel" xml:space="preserve"><value>Target commit SHA</value></data>
+  <data name="ReleaseLaunch_Title" xml:space="preserve"><value>Launch release</value></data>
+  <data name="ReleaseLaunch_UseSuggestion" xml:space="preserve"><value>Use suggestion: {0}</value></data>
+  <data name="ReleaseLaunch_VersionLabel" xml:space="preserve"><value>Version</value></data>
+  <data name="ReleaseLaunch_WorkflowDispatch" xml:space="preserve"><value>Dispatch the Pre-release and Changelog workflow from branch {0}.</value></data>
+  <data name="ReleaseLaunch_WorkflowJointDraft" xml:space="preserve"><value>Dispatch the joint release draft workflow from branch {0} with release_scope=both and draft=true.</value></data>
+  <data name="Releases_AssetsTitle" xml:space="preserve"><value>Release assets</value></data>
+  <data name="Releases_EmptyHint" xml:space="preserve"><value>Select a release from the list to inspect its details.</value></data>
+  <data name="Releases_EmptyTitle" xml:space="preserve"><value>No release selected</value></data>
+  <data name="Releases_FilterAliases" xml:space="preserve"><value>Legacy aliases</value></data>
+  <data name="Releases_FilterAll" xml:space="preserve"><value>All releases</value></data>
+  <data name="Releases_FilterDrafts" xml:space="preserve"><value>Drafts</value></data>
+  <data name="Releases_FilterPrerelease" xml:space="preserve"><value>Preview / beta</value></data>
+  <data name="Releases_FilterStable" xml:space="preserve"><value>Stable</value></data>
+  <data name="Releases_Launch" xml:space="preserve"><value>Launch release</value></data>
+  <data name="Releases_ListTitle" xml:space="preserve"><value>Release history</value></data>
+  <data name="Releases_MetricAssets" xml:space="preserve"><value>Assets</value></data>
+  <data name="Releases_MetricDownloads" xml:space="preserve"><value>Total downloads</value></data>
+  <data name="Releases_MetricPublished" xml:space="preserve"><value>Recorded at</value></data>
+  <data name="Releases_NotesTitle" xml:space="preserve"><value>Release notes</value></data>
+  <data name="Releases_OpenOnGitHub" xml:space="preserve"><value>Open on GitHub</value></data>
+  <data name="Releases_SearchLabel" xml:space="preserve"><value>Search</value></data>
+  <data name="Releases_SearchTooltip" xml:space="preserve"><value>Filter releases by tag, title, or notes</value></data>
+  <data name="Releases_Title" xml:space="preserve"><value>Release management</value></data>
+  <data name="Releases_Verify" xml:space="preserve"><value>Verify release</value></data>
+  <data name="Route_BetaTag" xml:space="preserve"><value>Net10 beta tag</value></data>
+  <data name="Route_JointDraft" xml:space="preserve"><value>Joint stable · 1. Net6 draft</value></data>
+  <data name="Route_JointPublish" xml:space="preserve"><value>Joint stable · 2. Net10 publish tag</value></data>
+  <data name="Route_PreviewTag" xml:space="preserve"><value>Net10 preview tag</value></data>
+  <data name="Route_StableNet10" xml:space="preserve"><value>Net10 stable only (workflow)</value></data>
+  <data name="Route_StableNet6" xml:space="preserve"><value>Net6 stable only (workflow)</value></data>
+  <data name="Settings_ErrorBranch" xml:space="preserve"><value>Branch name cannot be empty or contain whitespace.</value></data>
+  <data name="Settings_ErrorRepository" xml:space="preserve"><value>Repositories must use owner/name format.</value></data>
+  <data name="Settings_ErrorWorkflow" xml:space="preserve"><value>Workflow file must end with .yml or .yaml.</value></data>
+  <data name="Settings_PolicyBranch" xml:space="preserve"><value>Policy branch</value></data>
+  <data name="Settings_ReleaseRepository" xml:space="preserve"><value>Release / policy repository</value></data>
+  <data name="Settings_RepositorySection" xml:space="preserve"><value>Repository settings</value></data>
+  <data name="Settings_SourceRepository" xml:space="preserve"><value>Source repository</value></data>
+  <data name="Settings_Title" xml:space="preserve"><value>Repository settings</value></data>
+  <data name="Settings_WorkflowFile" xml:space="preserve"><value>Release workflow</value></data>
+  <data name="Severity_Critical" xml:space="preserve"><value>critical · blocks usage</value></data>
+  <data name="Severity_Optional" xml:space="preserve"><value>optional</value></data>
+  <data name="Severity_Recommended" xml:space="preserve"><value>recommended</value></data>
+  <data name="Severity_Required" xml:space="preserve"><value>required</value></data>
+  <data name="Workflow_SummaryIdle" xml:space="preserve"><value>Showing the latest {0} workflow runs</value></data>
+  <data name="Workflow_SummaryRunning" xml:space="preserve"><value>{0} running · {1} runs loaded</value></data>
+  <data name="WorkflowRun_DurationMinutes" xml:space="preserve"><value>{0}m {1}s</value></data>
+  <data name="WorkflowRun_DurationSeconds" xml:space="preserve"><value>{0}s</value></data>
+  <data name="WorkflowRun_Meta" xml:space="preserve"><value>#{0} · {1} · {2} · {3}</value></data>
+  <data name="Workflows_ListTitle" xml:space="preserve"><value>Recent workflow runs</value></data>
+  <data name="Workflows_OpenActions" xml:space="preserve"><value>Open Actions</value></data>
+  <data name="Workflows_Title" xml:space="preserve"><value>Workflows</value></data>
+  <data name="WorkflowStatus_Cancelled" xml:space="preserve"><value>Cancelled</value></data>
+  <data name="WorkflowStatus_Completed" xml:space="preserve"><value>Completed</value></data>
+  <data name="WorkflowStatus_Failure" xml:space="preserve"><value>Failed</value></data>
+  <data name="WorkflowStatus_Queued" xml:space="preserve"><value>Queued</value></data>
+  <data name="WorkflowStatus_Running" xml:space="preserve"><value>Running</value></data>
+  <data name="WorkflowStatus_Skipped" xml:space="preserve"><value>Skipped</value></data>
+  <data name="WorkflowStatus_Success" xml:space="preserve"><value>Success</value></data>
+  <data name="Announcements_DemoStatus" xml:space="preserve"><value>Demo announcement data</value></data>
+  <data name="Announcements_EmptyHint" xml:space="preserve"><value>Select an announcement on the left to view its full content.</value></data>
+  <data name="Announcements_EmptyTitle" xml:space="preserve"><value>No announcement selected</value></data>
+  <data name="Announcements_ListTitle" xml:space="preserve"><value>Published announcements</value></data>
+  <data name="Announcements_LoadedStatus" xml:space="preserve"><value>Loaded {0} published announcements from the developer platform.</value></data>
+  <data name="Announcements_LoadFailed" xml:space="preserve"><value>Announcement load failed: {0}</value></data>
+  <data name="Announcements_Manage" xml:space="preserve"><value>Manage on developer platform</value></data>
+  <data name="Announcements_MetaWithSource" xml:space="preserve"><value>{0} · {1}</value></data>
+  <data name="Announcements_OpenAction" xml:space="preserve"><value>Open related link</value></data>
+  <data name="Announcements_Summary" xml:space="preserve"><value>{0} client-visible announcements · latest {1}</value></data>
+  <data name="Announcements_Title" xml:space="preserve"><value>Announcements</value></data>
+  <data name="AnnouncementType_Important" xml:space="preserve"><value>Important</value></data>
+  <data name="AnnouncementType_Notice" xml:space="preserve"><value>Notice</value></data>
+  <data name="AnnouncementType_Reminder" xml:space="preserve"><value>Reminder</value></data>
+  <data name="AnnouncementType_Update" xml:space="preserve"><value>Update</value></data>
+  <data name="AnnouncementType_Urgent" xml:space="preserve"><value>Urgent</value></data>
+  <data name="Banner_AnnouncementsRefreshed" xml:space="preserve"><value>Announcements refreshed. {0} visible.</value></data>
+  <data name="Banner_DeveloperConnected" xml:space="preserve"><value>Connected to developer platform as {0}</value></data>
+  <data name="Banner_DeveloperDisconnected" xml:space="preserve"><value>Disconnected from the developer platform.</value></data>
+  <data name="Banner_TelemetryRefreshed" xml:space="preserve"><value>Developer platform telemetry refreshed.</value></data>
+  <data name="Busy_DisconnectDeveloper" xml:space="preserve"><value>Disconnecting developer platform…</value></data>
+  <data name="Busy_RefreshAnnouncements" xml:space="preserve"><value>Refreshing announcements…</value></data>
+  <data name="Busy_RefreshTelemetry" xml:space="preserve"><value>Refreshing developer platform telemetry…</value></data>
+  <data name="Common_Copy" xml:space="preserve"><value>Copy</value></data>
+  <data name="Confirm_DisconnectDeveloperMessage" xml:space="preserve"><value>Disconnecting removes the locally stored developer platform access and refresh tokens.</value></data>
+  <data name="Confirm_DisconnectDeveloperTitle" xml:space="preserve"><value>Disconnect developer platform?</value></data>
+  <data name="Login_BrowserAction" xml:space="preserve"><value>Open browser and sign in to GitHub</value></data>
+  <data name="Login_BrowserHint" xml:space="preserve"><value>Enable this callback URL in your GitHub OAuth App. The Client Secret is stored only in Windows Credential Manager and never written to settings.</value></data>
+  <data name="Login_BrowserIdle" xml:space="preserve"><value>The default browser opens directly and the manager waits for GitHub to call back.</value></data>
+  <data name="Login_BrowserOpened" xml:space="preserve"><value>Browser opened. Complete sign-in on GitHub…</value></data>
+  <data name="Login_BrowserTab" xml:space="preserve"><value>Browser sign-in</value></data>
+  <data name="Login_CallbackLabel" xml:space="preserve"><value>OAuth App callback URL</value></data>
+  <data name="Login_ClientSecretLabel" xml:space="preserve"><value>OAuth Client Secret</value></data>
+  <data name="Login_DeviceHint" xml:space="preserve"><value>Device-code login is still available without a Client Secret. The Client ID stays in sync with the previous tab.</value></data>
+  <data name="Login_ErrorBrowser" xml:space="preserve"><value>Browser sign-in failed: {0}</value></data>
+  <data name="Login_ErrorClientSecret" xml:space="preserve"><value>Browser sign-in requires the OAuth Client Secret.</value></data>
+  <data name="Nav_Announcements" xml:space="preserve"><value>Announcements</value></data>
+  <data name="Nav_Telemetry" xml:space="preserve"><value>Telemetry</value></data>
+  <data name="OAuthBrowser_FailedBody" xml:space="preserve"><value>GitHub did not complete authorization. Return to the manager for details.</value></data>
+  <data name="OAuthBrowser_FailedTitle" xml:space="preserve"><value>GitHub sign-in failed</value></data>
+  <data name="OAuthBrowser_StateFailed" xml:space="preserve"><value>OAuth state validation failed. Close this page and sign in again.</value></data>
+  <data name="OAuthBrowser_SuccessBody" xml:space="preserve"><value>Authorization is complete. You can close this page and return to the release manager.</value></data>
+  <data name="OAuthBrowser_SuccessTitle" xml:space="preserve"><value>GitHub sign-in complete</value></data>
+  <data name="PlatformBrowser_FailedBody" xml:space="preserve"><value>No valid access token was received. Return to the manager and retry or use manual tokens.</value></data>
+  <data name="PlatformBrowser_FailedTitle" xml:space="preserve"><value>Developer platform sign-in failed</value></data>
+  <data name="PlatformBrowser_SuccessBody" xml:space="preserve"><value>The credentials were sent to the local release manager. You can close this page.</value></data>
+  <data name="PlatformBrowser_SuccessTitle" xml:space="preserve"><value>Developer platform sign-in complete</value></data>
+  <data name="PlatformLogin_AccessTokenLabel" xml:space="preserve"><value>Access Token</value></data>
+  <data name="PlatformLogin_BrowserAction" xml:space="preserve"><value>Open browser and sign in to developer platform</value></data>
+  <data name="PlatformLogin_BrowserHint" xml:space="preserve"><value>The system browser opens the developer platform cloud identity flow, then returns the local tokens automatically.</value></data>
+  <data name="PlatformLogin_BrowserIdle" xml:space="preserve"><value>Open the browser and wait for the developer platform callback.</value></data>
+  <data name="PlatformLogin_BrowserTab" xml:space="preserve"><value>Browser sign-in</value></data>
+  <data name="PlatformLogin_Error" xml:space="preserve"><value>Developer platform connection failed: {0}</value></data>
+  <data name="PlatformLogin_ErrorEmpty" xml:space="preserve"><value>Enter an Access Token or Refresh Token.</value></data>
+  <data name="PlatformLogin_ManualAction" xml:space="preserve"><value>Connect with tokens</value></data>
+  <data name="PlatformLogin_ManualHint" xml:space="preserve"><value>If the browser callback is unavailable, paste access_token and refresh_token from the developer platform. Credentials are stored only in Windows Credential Manager.</value></data>
+  <data name="PlatformLogin_ManualTab" xml:space="preserve"><value>Manual tokens</value></data>
+  <data name="PlatformLogin_RefreshTokenLabel" xml:space="preserve"><value>Refresh Token (optional)</value></data>
+  <data name="PlatformLogin_Subtitle" xml:space="preserve"><value>Connect to read telemetry statistics, issue clusters, and recent reports for software 7ee6a502.</value></data>
+  <data name="PlatformLogin_Title" xml:space="preserve"><value>Connect developer platform</value></data>
+  <data name="PlatformLogin_WaitingBrowser" xml:space="preserve"><value>Waiting for browser sign-in to the developer platform…</value></data>
+  <data name="Telemetry_AffectedUsers" xml:space="preserve"><value>{0} users affected</value></data>
+  <data name="Telemetry_Connect" xml:space="preserve"><value>Connect developer platform</value></data>
+  <data name="Telemetry_ConnectedAccount" xml:space="preserve"><value>Developer platform account</value></data>
+  <data name="Telemetry_ConnectHint" xml:space="preserve"><value>Sign in to read software telemetry and issue clusters</value></data>
+  <data name="Telemetry_DemoStatus" xml:space="preserve"><value>Showing demo telemetry data.</value></data>
+  <data name="Telemetry_Disconnect" xml:space="preserve"><value>Disconnect</value></data>
+  <data name="Telemetry_DisconnectedMessage" xml:space="preserve"><value>Announcements are public. Telemetry statistics, issue clusters, and recent reports require a developer platform access token.</value></data>
+  <data name="Telemetry_DisconnectedStatus" xml:space="preserve"><value>Developer platform is not connected.</value></data>
+  <data name="Telemetry_DisconnectedSummary" xml:space="preserve"><value>Connect to the developer platform to view telemetry</value></data>
+  <data name="Telemetry_DisconnectedTitle" xml:space="preserve"><value>Platform telemetry is not connected</value></data>
+  <data name="Telemetry_EnvironmentDistribution" xml:space="preserve"><value>Environment distribution</value></data>
+  <data name="Telemetry_IssueCount" xml:space="preserve"><value>{0} occurrences</value></data>
+  <data name="Telemetry_IssuesTitle" xml:space="preserve"><value>Issue clusters</value></data>
+  <data name="Telemetry_LastSeen" xml:space="preserve"><value>last seen {0}</value></data>
+  <data name="Telemetry_LoadFailed" xml:space="preserve"><value>Telemetry load failed: {0}</value></data>
+  <data name="Telemetry_MetricDevices" xml:space="preserve"><value>Unique devices</value></data>
+  <data name="Telemetry_MetricIssues" xml:space="preserve"><value>Issue clusters</value></data>
+  <data name="Telemetry_MetricTotal" xml:space="preserve"><value>Total reports</value></data>
+  <data name="Telemetry_NotConnected" xml:space="preserve"><value>Developer platform not connected</value></data>
+  <data name="Telemetry_OpenWebsite" xml:space="preserve"><value>Open developer platform</value></data>
+  <data name="Telemetry_OsDistribution" xml:space="preserve"><value>OS distribution</value></data>
+  <data name="Telemetry_PartialStatus" xml:space="preserve"><value>Telemetry updated, but the software list could not be read: {0}</value></data>
+  <data name="Telemetry_RecentTitle" xml:space="preserve"><value>Recent reports</value></data>
+  <data name="Telemetry_ReconnectRequired" xml:space="preserve"><value>The developer platform session expired. Connect again.</value></data>
+  <data name="Telemetry_SoftwareStatus" xml:space="preserve"><value>{0} · {1}</value></data>
+  <data name="Telemetry_Summary" xml:space="preserve"><value>{0} total reports · {1} unique devices · {2} issue clusters</value></data>
+  <data name="Telemetry_SyncedStatus" xml:space="preserve"><value>Telemetry synchronized from dev-api.dy.ci.</value></data>
+  <data name="Telemetry_Title" xml:space="preserve"><value>Platform telemetry</value></data>
+  <data name="Telemetry_VersionDistribution" xml:space="preserve"><value>Version distribution</value></data>
+</root>

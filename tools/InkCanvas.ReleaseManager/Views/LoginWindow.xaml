@@ -1,0 +1,189 @@
+<Window x:Class="InkCanvas.ReleaseManager.Views.LoginWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:InkCanvas.ReleaseManager.Localization"
+        Width="620"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource AppBackgroundBrush}"
+        ShowInTaskbar="False"
+        Title="{loc:Loc Login_Title}">
+    <Border Margin="18"
+            Style="{StaticResource PanelCard}"
+            Padding="22">
+        <StackPanel>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Width="40"
+                        Height="40"
+                        CornerRadius="20"
+                        Background="{StaticResource AccentSoftBrush}">
+                    <TextBlock Text="GH"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource AccentBrush}" />
+                </Border>
+                <StackPanel Grid.Column="1" Margin="12,0,0,0">
+                    <TextBlock Text="{loc:Loc Login_Title}"
+                               FontSize="19"
+                               FontWeight="SemiBold" />
+                    <TextBlock Text="{loc:Loc Login_Subtitle}"
+                               Margin="0,3,0,0"
+                               Style="{StaticResource MutedText}" />
+                </StackPanel>
+            </Grid>
+
+            <TabControl x:Name="ModeTabs" Margin="0,16,0,0">
+                <TabItem Header="{loc:Loc Login_BrowserTab}">
+                    <StackPanel Margin="2,14,2,4">
+                        <TextBlock Text="{loc:Loc Login_ClientIdLabel}"
+                                   Style="{StaticResource FieldLabelText}" />
+                        <TextBox x:Name="ClientIdBox"
+                                 TextChanged="ClientIdBox_TextChanged"
+                                 ToolTip="{loc:Loc Login_ClientIdTooltip}" />
+
+                        <TextBlock Text="{loc:Loc Login_ClientSecretLabel}"
+                                   Margin="0,10,0,5"
+                                   Style="{StaticResource FieldLabelText}" />
+                        <PasswordBox x:Name="SecretBox" />
+                        <TextBlock Text="{loc:Loc Login_BrowserHint}"
+                                   Margin="0,6,0,0"
+                                   TextWrapping="Wrap"
+                                   Style="{StaticResource MutedText}" />
+
+                        <TextBlock Text="{loc:Loc Login_CallbackLabel}"
+                                   Margin="0,10,0,5"
+                                   Style="{StaticResource FieldLabelText}" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="CallbackUrlBox"
+                                     IsReadOnly="True"
+                                     FontFamily="Cascadia Mono, Consolas, monospace"
+                                     Text="http://127.0.0.1:53682/callback" />
+                            <Button Grid.Column="1"
+                                    Content="{loc:Loc Common_Copy}"
+                                    Margin="8,0,0,0"
+                                    Style="{StaticResource SecondaryButton}"
+                                    Click="CopyCallbackButton_Click" />
+                        </Grid>
+
+                        <Button x:Name="BrowserLoginButton"
+                                Content="{loc:Loc Login_BrowserAction}"
+                                HorizontalAlignment="Left"
+                                Margin="0,14,0,0"
+                                Style="{StaticResource PrimaryButton}"
+                                Click="BrowserLoginButton_Click" />
+                        <TextBlock x:Name="BrowserStatusText"
+                                   Text="{loc:Loc Login_BrowserIdle}"
+                                   Margin="0,8,0,0"
+                                   TextWrapping="Wrap"
+                                   Style="{StaticResource MutedText}" />
+                    </StackPanel>
+                </TabItem>
+
+                <TabItem Header="{loc:Loc Login_DeviceTab}">
+                    <StackPanel Margin="2,14,2,4">
+                        <TextBlock Text="{loc:Loc Login_ClientIdLabel}"
+                                   Style="{StaticResource FieldLabelText}" />
+                        <TextBox x:Name="DeviceClientIdBox"
+                                 TextChanged="DeviceClientIdBox_TextChanged"
+                                 ToolTip="{loc:Loc Login_ClientIdTooltip}" />
+                        <TextBlock Text="{loc:Loc Login_DeviceHint}"
+                                   Margin="0,6,0,0"
+                                   TextWrapping="Wrap"
+                                   Style="{StaticResource MutedText}" />
+                        <Button x:Name="StartDeviceButton"
+                                Content="{loc:Loc Login_StartDevice}"
+                                HorizontalAlignment="Left"
+                                Margin="0,12,0,0"
+                                Style="{StaticResource PrimaryButton}"
+                                Click="StartDeviceButton_Click" />
+                        <Border x:Name="DevicePanel"
+                                Margin="0,14,0,0"
+                                Background="{StaticResource SurfaceAltBrush}"
+                                BorderBrush="{StaticResource BorderBrushSoft}"
+                                BorderThickness="1"
+                                CornerRadius="7"
+                                Padding="14"
+                                Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock Text="{loc:Loc Login_UserCodeLabel}"
+                                           Style="{StaticResource FieldLabelText}" />
+                                <TextBlock x:Name="UserCodeText"
+                                           FontFamily="Cascadia Mono, Consolas, monospace"
+                                           FontSize="28"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource AccentBrush}" />
+                                <TextBlock x:Name="DeviceStatusText"
+                                           Margin="0,6,0,0"
+                                           TextWrapping="Wrap"
+                                           Style="{StaticResource MutedText}" />
+                                <StackPanel Margin="0,12,0,0" Orientation="Horizontal">
+                                    <Button Content="{loc:Loc Login_OpenGitHub}"
+                                            Style="{StaticResource SecondaryButton}"
+                                            Margin="0,0,8,0"
+                                            Click="OpenGitHubButton_Click" />
+                                    <Button Content="{loc:Loc Login_CopyCode}"
+                                            Style="{StaticResource GhostButton}"
+                                            Click="CopyCodeButton_Click" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </TabItem>
+
+                <TabItem Header="{loc:Loc Login_TokenTab}">
+                    <StackPanel Margin="2,14,2,4">
+                        <TextBlock Text="{loc:Loc Login_TokenLabel}"
+                                   Style="{StaticResource FieldLabelText}" />
+                        <PasswordBox x:Name="TokenBox" />
+                        <TextBlock Text="{loc:Loc Login_TokenHint}"
+                                   Margin="0,6,0,0"
+                                   TextWrapping="Wrap"
+                                   Style="{StaticResource MutedText}" />
+                        <Button Content="{loc:Loc Login_TokenAction}"
+                                HorizontalAlignment="Left"
+                                Margin="0,12,0,0"
+                                Style="{StaticResource PrimaryButton}"
+                                Click="TokenLoginButton_Click" />
+                    </StackPanel>
+                </TabItem>
+            </TabControl>
+
+            <TextBlock x:Name="MessageText"
+                       Margin="0,12,0,0"
+                       TextWrapping="Wrap"
+                       Foreground="{StaticResource DangerBrush}"
+                       Visibility="Collapsed" />
+
+            <Grid Margin="0,16,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal">
+                    <CheckBox x:Name="RememberCheck"
+                              Content="{loc:Loc Login_Remember}"
+                              IsChecked="True"
+                              VerticalAlignment="Center" />
+                    <Button Content="{loc:Loc Login_ImportCli}"
+                            Margin="12,0,0,0"
+                            Style="{StaticResource GhostButton}"
+                            Click="ImportCliButton_Click" />
+                </StackPanel>
+                <Button Grid.Column="1"
+                        Content="{loc:Loc Common_Cancel}"
+                        Style="{StaticResource SecondaryButton}"
+                        Click="CancelButton_Click" />
+            </Grid>
+        </StackPanel>
+    </Border>
+</Window>

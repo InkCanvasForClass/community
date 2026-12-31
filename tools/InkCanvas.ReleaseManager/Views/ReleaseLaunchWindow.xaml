@@ -1,0 +1,120 @@
+<Window x:Class="InkCanvas.ReleaseManager.Views.ReleaseLaunchWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:InkCanvas.ReleaseManager.Localization"
+        Width="640"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource AppBackgroundBrush}"
+        ShowInTaskbar="False"
+        Title="{loc:Loc ReleaseLaunch_Title}">
+    <Border Margin="18"
+            Style="{StaticResource PanelCard}"
+            Padding="22">
+        <StackPanel>
+            <TextBlock Text="{loc:Loc ReleaseLaunch_Title}"
+                       FontSize="19"
+                       FontWeight="SemiBold" />
+            <TextBlock Text="{loc:Loc ReleaseLaunch_Subtitle}"
+                       Margin="0,4,0,0"
+                       Style="{StaticResource MutedText}" />
+
+            <TextBlock Text="{loc:Loc ReleaseLaunch_RouteLabel}"
+                       Margin="0,18,0,5"
+                       Style="{StaticResource FieldLabelText}" />
+            <ComboBox x:Name="RouteCombo"
+                      SelectionChanged="RouteCombo_SelectionChanged">
+                <ComboBoxItem Content="{loc:Loc Route_PreviewTag}" Tag="PreviewTag" />
+                <ComboBoxItem Content="{loc:Loc Route_BetaTag}" Tag="BetaTag" />
+                <ComboBoxItem Content="{loc:Loc Route_StableNet10}" Tag="StableNet10" />
+                <ComboBoxItem Content="{loc:Loc Route_StableNet6}" Tag="StableNet6" />
+                <ComboBoxItem Content="{loc:Loc Route_JointDraft}" Tag="JointStableDraft" />
+                <ComboBoxItem Content="{loc:Loc Route_JointPublish}" Tag="JointStablePublishTag" />
+            </ComboBox>
+
+            <Border Margin="0,14,0,0"
+                    Background="{StaticResource SurfaceAltBrush}"
+                    BorderBrush="{StaticResource BorderBrushSoft}"
+                    BorderThickness="1"
+                    CornerRadius="7"
+                    Padding="12,10">
+                <TextBlock x:Name="RouteSummaryText"
+                           TextWrapping="Wrap"
+                           LineHeight="19"
+                           Foreground="{StaticResource TextSecondaryBrush}" />
+            </Border>
+
+            <TextBlock Text="{loc:Loc ReleaseLaunch_VersionLabel}"
+                       Margin="0,16,0,5"
+                       Style="{StaticResource FieldLabelText}" />
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="VersionBox"
+                         FontFamily="Cascadia Mono, Consolas, monospace" />
+                <Button x:Name="SuggestionButton"
+                        Grid.Column="1"
+                        Margin="8,0,0,0"
+                        Style="{StaticResource GhostButton}"
+                        Click="SuggestionButton_Click" />
+            </Grid>
+
+            <StackPanel x:Name="RefPanel" Margin="0,14,0,0">
+                <TextBlock Text="{loc:Loc ReleaseLaunch_TargetCommitLabel}"
+                           Style="{StaticResource FieldLabelText}" />
+                <TextBox x:Name="RefShaBox"
+                         FontFamily="Cascadia Mono, Consolas, monospace" />
+                <TextBlock x:Name="CommitInfoText"
+                           Margin="0,6,0,0"
+                           TextWrapping="Wrap"
+                           Style="{StaticResource MutedText}" />
+            </StackPanel>
+
+            <StackPanel x:Name="SeverityPanel" Margin="0,14,0,0">
+                <TextBlock Text="{loc:Loc ReleaseLaunch_SeverityLabel}"
+                           Style="{StaticResource FieldLabelText}" />
+                <ComboBox x:Name="SeverityCombo" SelectedIndex="0">
+                    <ComboBoxItem Content="{loc:Loc Severity_Optional}" Tag="optional" />
+                    <ComboBoxItem Content="{loc:Loc Severity_Recommended}" Tag="recommended" />
+                    <ComboBoxItem Content="{loc:Loc Severity_Required}" Tag="required" />
+                    <ComboBoxItem Content="{loc:Loc Severity_Critical}" Tag="critical" />
+                </ComboBox>
+            </StackPanel>
+
+            <CheckBox x:Name="DraftCheck"
+                      Margin="0,14,0,0"
+                      Content="{loc:Loc ReleaseLaunch_DraftOption}" />
+
+            <Border x:Name="FixedPanel"
+                    Margin="0,14,0,0"
+                    Background="{StaticResource AccentSoftBrush}"
+                    CornerRadius="6"
+                    Padding="12,9">
+                <TextBlock x:Name="FixedActionText"
+                           TextWrapping="Wrap"
+                           Foreground="{StaticResource AccentBrush}" />
+            </Border>
+
+            <TextBlock x:Name="ErrorText"
+                       Margin="0,12,0,0"
+                       TextWrapping="Wrap"
+                       Foreground="{StaticResource DangerBrush}"
+                       Visibility="Collapsed" />
+
+            <StackPanel Margin="0,20,0,0"
+                        Orientation="Horizontal"
+                        HorizontalAlignment="Right">
+                <Button Content="{loc:Loc Common_Cancel}"
+                        Style="{StaticResource SecondaryButton}"
+                        Margin="0,0,8,0"
+                        Click="CancelButton_Click" />
+                <Button Content="{loc:Loc ReleaseLaunch_Continue}"
+                        Style="{StaticResource PrimaryButton}"
+                        Click="ContinueButton_Click" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

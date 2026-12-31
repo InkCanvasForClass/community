@@ -1,0 +1,109 @@
+<Window x:Class="InkCanvas.ReleaseManager.Views.PackageImportWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:InkCanvas.ReleaseManager.Localization"
+        Width="620"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource AppBackgroundBrush}"
+        ShowInTaskbar="False"
+        Title="{loc:Loc PackageImport_Title}">
+    <Border Margin="18"
+            Style="{StaticResource PanelCard}"
+            Padding="22">
+        <StackPanel>
+            <TextBlock Text="{loc:Loc PackageImport_Title}"
+                       FontSize="19"
+                       FontWeight="SemiBold" />
+            <TextBlock Text="{loc:Loc PackageImport_Subtitle}"
+                       Margin="0,4,0,0"
+                       Style="{StaticResource MutedText}" />
+
+            <TextBlock Text="{loc:Loc PackageImport_ReleaseLabel}"
+                       Margin="0,18,0,5"
+                       Style="{StaticResource FieldLabelText}" />
+            <ComboBox x:Name="ReleaseCombo"
+                      SelectionChanged="ReleaseCombo_SelectionChanged">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <Grid Margin="2,3">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="{Binding TagName}"
+                                           FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding Title}"
+                                           Style="{StaticResource MutedText}" />
+                            </StackPanel>
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding ChannelLabel}"
+                                       VerticalAlignment="Center"
+                                       Style="{StaticResource MutedText}" />
+                        </Grid>
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+
+            <Grid Margin="0,14,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="{loc:Loc PackageImport_VersionLabel}"
+                               Style="{StaticResource FieldLabelText}" />
+                    <TextBox x:Name="VersionBox"
+                             IsReadOnly="True" />
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                    <TextBlock Text="{loc:Loc PackageImport_TagLabel}"
+                               Style="{StaticResource FieldLabelText}" />
+                    <TextBox x:Name="ReleaseTagBox"
+                             IsReadOnly="True" />
+                </StackPanel>
+            </Grid>
+
+            <TextBlock Text="{loc:Loc PackageImport_ManifestLabel}"
+                       Margin="0,12,0,5"
+                       Style="{StaticResource FieldLabelText}" />
+            <TextBox x:Name="ManifestBox"
+                     IsReadOnly="True" />
+
+            <TextBlock Text="{loc:Loc PackageImport_ShaLabel}"
+                       Margin="0,12,0,5"
+                       Style="{StaticResource FieldLabelText}" />
+            <TextBox x:Name="ShaBox"
+                     IsReadOnly="True"
+                     FontFamily="Cascadia Mono, Consolas, monospace"
+                     TextWrapping="Wrap" />
+
+            <TextBlock x:Name="HashStatusText"
+                       Margin="0,8,0,0"
+                       TextWrapping="Wrap"
+                       Style="{StaticResource MutedText}" />
+            <TextBlock x:Name="ErrorText"
+                       Margin="0,8,0,0"
+                       TextWrapping="Wrap"
+                       Foreground="{StaticResource DangerBrush}"
+                       Visibility="Collapsed" />
+
+            <StackPanel Margin="0,20,0,0"
+                        Orientation="Horizontal"
+                        HorizontalAlignment="Right">
+                <Button Content="{loc:Loc Common_Cancel}"
+                        Style="{StaticResource SecondaryButton}"
+                        Margin="0,0,8,0"
+                        Click="CancelButton_Click" />
+                <Button x:Name="AddButton"
+                        Content="{loc:Loc PackageImport_Add}"
+                        Style="{StaticResource PrimaryButton}"
+                        IsEnabled="False"
+                        Click="AddButton_Click" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

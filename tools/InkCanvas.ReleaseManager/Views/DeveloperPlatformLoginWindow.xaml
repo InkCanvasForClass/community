@@ -1,0 +1,80 @@
+<Window x:Class="InkCanvas.ReleaseManager.Views.DeveloperPlatformLoginWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:InkCanvas.ReleaseManager.Localization"
+        Width="620"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource AppBackgroundBrush}"
+        ShowInTaskbar="False"
+        Title="{loc:Loc PlatformLogin_Title}">
+    <Border Margin="18"
+            Style="{StaticResource PanelCard}"
+            Padding="22">
+        <StackPanel>
+            <TextBlock Text="{loc:Loc PlatformLogin_Title}"
+                       FontSize="19"
+                       FontWeight="SemiBold" />
+            <TextBlock Text="{loc:Loc PlatformLogin_Subtitle}"
+                       Margin="0,4,0,0"
+                       TextWrapping="Wrap"
+                       Style="{StaticResource MutedText}" />
+
+            <TabControl x:Name="ModeTabs" Margin="0,16,0,0">
+                <TabItem Header="{loc:Loc PlatformLogin_BrowserTab}">
+                    <StackPanel Margin="2,14,2,4">
+                        <TextBlock Text="{loc:Loc PlatformLogin_BrowserHint}"
+                                   TextWrapping="Wrap"
+                                   LineHeight="20"
+                                   Style="{StaticResource MutedText}" />
+                        <Button x:Name="BrowserLoginButton"
+                                Content="{loc:Loc PlatformLogin_BrowserAction}"
+                                HorizontalAlignment="Left"
+                                Margin="0,14,0,0"
+                                Style="{StaticResource PrimaryButton}"
+                                Click="BrowserLoginButton_Click" />
+                        <TextBlock x:Name="BrowserStatusText"
+                                   Text="{loc:Loc PlatformLogin_BrowserIdle}"
+                                   Margin="0,8,0,0"
+                                   TextWrapping="Wrap"
+                                   Style="{StaticResource MutedText}" />
+                    </StackPanel>
+                </TabItem>
+                <TabItem Header="{loc:Loc PlatformLogin_ManualTab}">
+                    <StackPanel Margin="2,14,2,4">
+                        <TextBlock Text="{loc:Loc PlatformLogin_AccessTokenLabel}"
+                                   Style="{StaticResource FieldLabelText}" />
+                        <PasswordBox x:Name="AccessTokenBox" />
+                        <TextBlock Text="{loc:Loc PlatformLogin_RefreshTokenLabel}"
+                                   Margin="0,10,0,5"
+                                   Style="{StaticResource FieldLabelText}" />
+                        <PasswordBox x:Name="RefreshTokenBox" />
+                        <TextBlock Text="{loc:Loc PlatformLogin_ManualHint}"
+                                   Margin="0,6,0,0"
+                                   TextWrapping="Wrap"
+                                   Style="{StaticResource MutedText}" />
+                        <Button x:Name="ManualLoginButton"
+                                Content="{loc:Loc PlatformLogin_ManualAction}"
+                                HorizontalAlignment="Left"
+                                Margin="0,12,0,0"
+                                Style="{StaticResource PrimaryButton}"
+                                Click="ManualLoginButton_Click" />
+                    </StackPanel>
+                </TabItem>
+            </TabControl>
+
+            <TextBlock x:Name="MessageText"
+                       Margin="0,12,0,0"
+                       TextWrapping="Wrap"
+                       Foreground="{StaticResource DangerBrush}"
+                       Visibility="Collapsed" />
+
+            <Button Content="{loc:Loc Common_Cancel}"
+                    Margin="0,16,0,0"
+                    HorizontalAlignment="Right"
+                    Style="{StaticResource SecondaryButton}"
+                    Click="CancelButton_Click" />
+        </StackPanel>
+    </Border>
+</Window>

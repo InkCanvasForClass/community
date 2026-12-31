@@ -1,0 +1,544 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using InkCanvas.ReleaseManager.Localization;
+using InkCanvas.ReleaseManager.Models;
+using InkCanvas.ReleaseManager.Services;
+
+namespace InkCanvas.ReleaseManager.ViewModels
+{
+    internal sealed partial class MainViewModel
+    {
+        private const string DeveloperPlatformCredentialTarget =
+            "InkCanvas.ReleaseManager/DeveloperPlatform";
+
+        private readonly DeveloperPlatformAuthService _developerAuthService =
+            new DeveloperPlatformAuthService();
+        private readonly CredentialStore _developerCredentialStore =
+            new CredentialStore(DeveloperPlatformCredentialTarget);
+        private DeveloperPlatformClient _developerClient;
+        private DeveloperPlatformUser _developerUser;
+        private DeveloperPlatformSoftware _developerSoftware;
+        private AnnouncementRowViewModel _selectedAnnouncement;
+        private bool _isDeveloperPlatformConnected;
+        private string _announcementSummaryText = string.Empty;
+        private string _announcementStatusText = string.Empty;
+        private string _telemetrySummaryText = string.Empty;
+        private string _telemetryStatusText = string.Empty;
+        private string _developerAccountTitle = string.Empty;
+        private string _developerAccountSubtitle = string.Empty;
+        private string _developerSoftwareText = string.Empty;
+        private string _telemetryTotalText = "0";
+        private string _telemetryUniqueDevicesText = "0";
+        private string _telemetryIssueCountText = "0";
+
+        internal DeveloperPlatformClient DeveloperClient => _developerClient;
+        internal DeveloperPlatformAuthService DeveloperAuth => _developerAuthService;
+        internal CredentialStore DeveloperCredentials => _developerCredentialStore;
+
+        public ObservableCollection<AnnouncementRowViewModel> Announcements { get; } =
+            new ObservableCollection<AnnouncementRowViewModel>();
+        public ObservableCollection<TelemetryDistributionItem> VersionDistribution { get; } =
+            new ObservableCollection<TelemetryDistributionItem>();
+        public ObservableCollection<TelemetryDistributionItem> EnvironmentDistribution { get; } =
+            new ObservableCollection<TelemetryDistributionItem>();
+        public ObservableCollection<TelemetryDistributionItem> OsDistribution { get; } =
+            new ObservableCollection<TelemetryDistributionItem>();
+        public ObservableCollection<TelemetryIssueRowViewModel> TelemetryIssues { get; } =
+            new ObservableCollection<TelemetryIssueRowViewModel>();
+        public ObservableCollection<TelemetryDataRowViewModel> RecentTelemetry { get; } =
+            new ObservableCollection<TelemetryDataRowViewModel>();
+
+        public AnnouncementRowViewModel SelectedAnnouncement
+        {
+            get => _selectedAnnouncement;
+            set => SetProperty(ref _selectedAnnouncement, value);
+        }
+
+        public bool IsDeveloperPlatformConnected
+        {
+            get => _isDeveloperPlatformConnected;
+            private set
+            {
+                if (SetProperty(ref _isDeveloperPlatformConnected, value))
+                {
+                    OnPropertyChanged(nameof(IsDeveloperPlatformDisconnected));
+                }
+            }
+        }
+
+        public bool IsDeveloperPlatformDisconnected => !IsDeveloperPlatformConnected;
+
+        public string AnnouncementSummaryText
+        {
+            get => _announcementSummaryText;
+            private set => SetProperty(ref _announcementSummaryText, value ?? string.Empty);
+        }
+
+        public string AnnouncementStatusText
+        {
+            get => _announcementStatusText;
+            private set => SetProperty(ref _announcementStatusText, value ?? string.Empty);
+        }
+
+        public string TelemetrySummaryText
+        {
+            get => _telemetrySummaryText;
+            private set => SetProperty(ref _telemetrySummaryText, value ?? string.Empty);
+        }
+
+        public string TelemetryStatusText
+        {
+            get => _telemetryStatusText;
+            private set => SetProperty(ref _telemetryStatusText, value ?? string.Empty);
+        }
+
+        public string DeveloperAccountTitle
+        {
+            get => _developerAccountTitle;
+            private set => SetProperty(ref _developerAccountTitle, value ?? string.Empty);
+        }
+
+        public string DeveloperAccountSubtitle
+        {
+            get => _developerAccountSubtitle;
+            private set => SetProperty(ref _developerAccountSubtitle, value ?? string.Empty);
+        }
+
+        public string DeveloperSoftwareText
+        {
+            get => _developerSoftwareText;
+            private set => SetProperty(ref _developerSoftwareText, value ?? string.Empty);
+        }
+
+        public string TelemetryTotalText
+        {
+            get => _telemetryTotalText;
+            private set => SetProperty(ref _telemetryTotalText, value ?? "0");
+        }
+
+        public string TelemetryUniqueDevicesText
+        {
+            get => _telemetryUniqueDevicesText;
+            private set => SetProperty(ref _telemetryUniqueDevicesText, value ?? "0");
+        }
+
+        public string TelemetryIssueCountText
+        {
+            get => _telemetryIssueCountText;
+            private set => SetProperty(ref _telemetryIssueCountText, value ?? "0");
+        }
+
+        public string DeveloperPlatformSiteUrl => Settings.DeveloperPlatformSiteUrl;
+        public string DeveloperAnnouncementsUrl =>
+            Settings.DeveloperPlatformSiteUrl.TrimEnd('/') + "/dashboard/announcements";
+        public string DeveloperTelemetryUrl =>
+            Settings.DeveloperPlatformSiteUrl.TrimEnd('/') + "/dashboard/telemetry";
+
+        private void InitializeDeveloperPlatformState()
+        {
+            _developerClient = new DeveloperPlatformClient(Settings.DeveloperPlatformBaseUrl);
+        }
+
+        private void OnDeveloperPlatformSettingsChanged()
+        {
+            _developerClient?.Configure(Settings.DeveloperPlatformBaseUrl);
+            OnPropertyChanged(nameof(DeveloperPlatformSiteUrl));
+            OnPropertyChanged(nameof(DeveloperAnnouncementsUrl));
+            OnPropertyChanged(nameof(DeveloperTelemetryUrl));
+        }
+
+        private async Task InitializeDeveloperDataAsync()
+        {
+            await Task.WhenAll(
+                RefreshAnnouncementsCoreAsync(),
+                RestoreDeveloperPlatformCoreAsync());
+        }
+
+        internal async Task RefreshAnnouncementsAsync(bool showBanner)
+        {
+            if (IsBusy)
+                return;
+            BeginBusy(Loc.Get("Busy_RefreshAnnouncements"));
+            string error;
+            try
+            {
+                error = await RefreshAnnouncementsCoreAsync();
+            }
+            finally
+            {
+                EndBusy();
+            }
+            if (showBanner)
+            {
+                if (string.IsNullOrWhiteSpace(error))
+                    SetBanner(
+                        Loc.Format("Banner_AnnouncementsRefreshed", Announcements.Count),
+                        "success");
+                else
+                    SetBanner(Loc.Format("Banner_ActionFailed", error), "danger");
+            }
+        }
+
+        internal async Task RefreshDeveloperTelemetryAsync(bool showBanner)
+        {
+            if (IsBusy)
+                return;
+            BeginBusy(Loc.Get("Busy_RefreshTelemetry"));
+            string error;
+            try
+            {
+                error = IsDeveloperPlatformConnected
+                    ? await LoadDeveloperPlatformDataAsync()
+                    : await RestoreDeveloperPlatformCoreAsync();
+            }
+            finally
+            {
+                EndBusy();
+            }
+            if (showBanner)
+            {
+                if (string.IsNullOrWhiteSpace(error))
+                    SetBanner(Loc.Get("Banner_TelemetryRefreshed"), "success");
+                else
+                    SetBanner(Loc.Format("Banner_ActionFailed", error), "warning");
+            }
+        }
+
+        internal async Task ApplyDeveloperPlatformLoginAsync(
+            DeveloperPlatformSession session,
+            DeveloperPlatformUser user)
+        {
+            _developerClient.Configure(Settings.DeveloperPlatformBaseUrl);
+            _developerClient.SetCredentials(session?.AccessToken, session?.RefreshToken);
+            _developerUser = user;
+            string error = await LoadDeveloperPlatformDataAsync();
+            if (string.IsNullOrWhiteSpace(error))
+            {
+                SaveDeveloperPlatformSession();
+                SetBanner(
+                    Loc.Format(
+                        "Banner_DeveloperConnected",
+                        string.IsNullOrWhiteSpace(user?.DisplayName)
+                            ? Settings.DeveloperServiceName
+                            : user.DisplayName),
+                    "success");
+            }
+            else
+            {
+                SetBanner(Loc.Format("Banner_ActionFailed", error), "danger");
+            }
+        }
+
+        internal async Task LogoutDeveloperPlatformAsync()
+        {
+            if (IsBusy)
+                return;
+            BeginBusy(Loc.Get("Busy_DisconnectDeveloper"));
+            try
+            {
+                _developerClient.ClearCredentials();
+                _developerCredentialStore.DeleteToken();
+                _developerUser = null;
+                _developerSoftware = null;
+                ClearTelemetryCollections();
+                SetDeveloperDisconnected();
+                TelemetryStatusText = Loc.Get("Telemetry_DisconnectedStatus");
+                await Task.CompletedTask;
+            }
+            finally
+            {
+                EndBusy();
+            }
+            SetBanner(Loc.Get("Banner_DeveloperDisconnected"), "info");
+        }
+
+        private async Task<string> RefreshAnnouncementsCoreAsync()
+        {
+            try
+            {
+                List<DeveloperAnnouncement> items =
+                    await _developerClient.GetPublishedAnnouncementsAsync(
+                        Settings.AnnouncementToken);
+                ApplyAnnouncements(items);
+                AnnouncementStatusText = Loc.Format(
+                    "Announcements_LoadedStatus",
+                    Announcements.Count);
+                return null;
+            }
+            catch (Exception ex)
+            {
+                AnnouncementStatusText = Loc.Format("Announcements_LoadFailed", ex.Message);
+                return ex.Message;
+            }
+        }
+
+        private async Task<string> RestoreDeveloperPlatformCoreAsync()
+        {
+            if (!_developerCredentialStore.TryReadToken(out string credentialJson))
+            {
+                SetDeveloperDisconnected();
+                TelemetryStatusText = Loc.Get("Telemetry_DisconnectedStatus");
+                return null;
+            }
+
+            try
+            {
+                DeveloperPlatformSession session =
+                    JsonSerializer.Deserialize<DeveloperPlatformSession>(credentialJson);
+                if (session == null)
+                    throw new DeveloperPlatformException(
+                        "Developer platform credential is invalid.",
+                        isAuthenticationFailure: true);
+                _developerClient.Configure(Settings.DeveloperPlatformBaseUrl);
+                _developerClient.SetCredentials(session.AccessToken, session.RefreshToken);
+                _developerUser = await _developerClient.GetCurrentUserAsync();
+                string error = await LoadDeveloperPlatformDataAsync();
+                SaveDeveloperPlatformSession();
+                return error;
+            }
+            catch (DeveloperPlatformException ex) when (ex.IsAuthenticationFailure)
+            {
+                _developerClient.ClearCredentials();
+                _developerCredentialStore.DeleteToken();
+                SetDeveloperDisconnected();
+                TelemetryStatusText = Loc.Get("Telemetry_ReconnectRequired");
+                return null;
+            }
+            catch (Exception ex)
+            {
+                SetDeveloperDisconnected();
+                TelemetryStatusText = Loc.Format("Telemetry_LoadFailed", ex.Message);
+                return ex.Message;
+            }
+        }
+
+        private async Task<string> LoadDeveloperPlatformDataAsync()
+        {
+            if (!_developerClient.HasCredentials)
+            {
+                SetDeveloperDisconnected();
+                TelemetryStatusText = Loc.Get("Telemetry_DisconnectedStatus");
+                return null;
+            }
+
+            try
+            {
+                _developerUser ??= await _developerClient.GetCurrentUserAsync();
+                string softwareId = Settings.DeveloperSoftwareId;
+                var softwareErrors = new List<string>();
+
+                List<DeveloperPlatformSoftware> softwareList = null;
+                try
+                {
+                    softwareList = await _developerClient.GetSoftwaresAsync();
+                }
+                catch (Exception ex) when (!(ex is DeveloperPlatformException platformEx &&
+                                             platformEx.IsAuthenticationFailure))
+                {
+                    softwareErrors.Add(ex.Message);
+                }
+
+                Task<DeveloperTelemetryStats> statsTask =
+                    _developerClient.GetTelemetryStatsAsync(softwareId);
+                Task<List<DeveloperTelemetryIssue>> issuesTask =
+                    _developerClient.GetTelemetryIssuesAsync(softwareId);
+                Task<List<DeveloperTelemetryDataRow>> recentTask =
+                    _developerClient.GetRecentTelemetryAsync(softwareId, 20);
+                await Task.WhenAll(statsTask, issuesTask, recentTask);
+
+                DeveloperTelemetryStats stats = await statsTask;
+                List<DeveloperTelemetryIssue> issues = await issuesTask;
+                List<DeveloperTelemetryDataRow> recent = await recentTask;
+                _developerSoftware = softwareList?.FirstOrDefault(item =>
+                    string.Equals(item.Id, softwareId, StringComparison.OrdinalIgnoreCase)) ??
+                    new DeveloperPlatformSoftware
+                    {
+                        Id = softwareId,
+                        Name = Settings.DeveloperServiceName
+                    };
+
+                ApplyTelemetry(stats, issues, recent);
+                ApplyDeveloperAccount();
+                IsDeveloperPlatformConnected = true;
+                TelemetryStatusText = softwareErrors.Count == 0
+                    ? Loc.Get("Telemetry_SyncedStatus")
+                    : Loc.Format("Telemetry_PartialStatus", string.Join(" · ", softwareErrors));
+                SaveDeveloperPlatformSession();
+                return null;
+            }
+            catch (DeveloperPlatformException ex) when (ex.IsAuthenticationFailure)
+            {
+                _developerClient.ClearCredentials();
+                _developerCredentialStore.DeleteToken();
+                SetDeveloperDisconnected();
+                TelemetryStatusText = Loc.Get("Telemetry_ReconnectRequired");
+                return ex.Message;
+            }
+            catch (Exception ex)
+            {
+                TelemetryStatusText = Loc.Format("Telemetry_LoadFailed", ex.Message);
+                return ex.Message;
+            }
+        }
+
+        private void ApplyAnnouncements(IReadOnlyList<DeveloperAnnouncement> announcements)
+        {
+            string selectedId = SelectedAnnouncement?.Id;
+            SelectedAnnouncement = null;
+            Announcements.Clear();
+            foreach (DeveloperAnnouncement announcement in
+                     announcements ?? Array.Empty<DeveloperAnnouncement>())
+            {
+                Announcements.Add(new AnnouncementRowViewModel(announcement));
+            }
+            SelectedAnnouncement = Announcements.FirstOrDefault(item =>
+                                      string.Equals(
+                                          item.Id,
+                                          selectedId,
+                                          StringComparison.OrdinalIgnoreCase)) ??
+                                  Announcements.FirstOrDefault();
+            string latest = Announcements.FirstOrDefault()?.PublishedText ?? "—";
+            AnnouncementSummaryText = Loc.Format(
+                "Announcements_Summary",
+                Announcements.Count,
+                latest);
+        }
+
+        private void ApplyTelemetry(
+            DeveloperTelemetryStats stats,
+            IReadOnlyList<DeveloperTelemetryIssue> issues,
+            IReadOnlyList<DeveloperTelemetryDataRow> recent)
+        {
+            VersionDistribution.Clear();
+            EnvironmentDistribution.Clear();
+            OsDistribution.Clear();
+            foreach (TelemetryDistributionItem item in stats?.VersionDistribution ??
+                     new List<TelemetryDistributionItem>())
+            {
+                VersionDistribution.Add(item);
+            }
+            foreach (TelemetryDistributionItem item in stats?.EnvironmentDistribution ??
+                     new List<TelemetryDistributionItem>())
+            {
+                EnvironmentDistribution.Add(item);
+            }
+            foreach (TelemetryDistributionItem item in stats?.OsDistribution ??
+                     new List<TelemetryDistributionItem>())
+            {
+                OsDistribution.Add(item);
+            }
+
+            TelemetryIssues.Clear();
+            foreach (DeveloperTelemetryIssue issue in
+                     issues ?? Array.Empty<DeveloperTelemetryIssue>())
+            {
+                TelemetryIssues.Add(new TelemetryIssueRowViewModel(issue));
+            }
+
+            RecentTelemetry.Clear();
+            foreach (DeveloperTelemetryDataRow row in
+                     recent ?? Array.Empty<DeveloperTelemetryDataRow>())
+            {
+                RecentTelemetry.Add(new TelemetryDataRowViewModel(row));
+            }
+
+            TelemetryTotalText = (stats?.TotalCount ?? 0).ToString("N0", CultureInfo.InvariantCulture);
+            TelemetryUniqueDevicesText =
+                (stats?.UniqueDevices ?? 0).ToString("N0", CultureInfo.InvariantCulture);
+            TelemetryIssueCountText =
+                TelemetryIssues.Count.ToString("N0", CultureInfo.InvariantCulture);
+            TelemetrySummaryText = Loc.Format(
+                "Telemetry_Summary",
+                TelemetryTotalText,
+                TelemetryUniqueDevicesText,
+                TelemetryIssueCountText);
+        }
+
+        private void ApplyDeveloperAccount()
+        {
+            string displayName = string.IsNullOrWhiteSpace(_developerUser?.DisplayName)
+                ? Loc.Get("Telemetry_ConnectedAccount")
+                : _developerUser.DisplayName;
+            string detail = !string.IsNullOrWhiteSpace(_developerUser?.Email)
+                ? _developerUser.Email
+                : _developerUser?.Username ?? Settings.DeveloperPlatformBaseUrl;
+            DeveloperAccountTitle = displayName;
+            DeveloperAccountSubtitle = detail;
+            DeveloperSoftwareText = Loc.Format(
+                "Telemetry_SoftwareStatus",
+                string.IsNullOrWhiteSpace(_developerSoftware?.Name)
+                    ? Settings.DeveloperServiceName
+                    : _developerSoftware.Name,
+                _developerSoftware?.Id ?? Settings.DeveloperSoftwareId);
+        }
+
+        private void SetDeveloperDisconnected()
+        {
+            IsDeveloperPlatformConnected = false;
+            DeveloperAccountTitle = Loc.Get("Telemetry_NotConnected");
+            DeveloperAccountSubtitle = Loc.Get("Telemetry_ConnectHint");
+            DeveloperSoftwareText = string.Empty;
+            TelemetrySummaryText = Loc.Get("Telemetry_DisconnectedSummary");
+            TelemetryTotalText = "0";
+            TelemetryUniqueDevicesText = "0";
+            TelemetryIssueCountText = "0";
+            ClearTelemetryCollections();
+        }
+
+        private void ClearTelemetryCollections()
+        {
+            VersionDistribution.Clear();
+            EnvironmentDistribution.Clear();
+            OsDistribution.Clear();
+            TelemetryIssues.Clear();
+            RecentTelemetry.Clear();
+        }
+
+        private void SaveDeveloperPlatformSession()
+        {
+            try
+            {
+                DeveloperPlatformSession session = _developerClient.GetSession();
+                if (string.IsNullOrWhiteSpace(session.AccessToken) &&
+                    string.IsNullOrWhiteSpace(session.RefreshToken))
+                {
+                    _developerCredentialStore.DeleteToken();
+                    return;
+                }
+                _developerCredentialStore.WriteToken(JsonSerializer.Serialize(session));
+            }
+            catch
+            {
+                // Session persistence is best-effort; the active session remains in memory.
+            }
+        }
+
+        private void ApplyDeveloperDemoData(DemoDataState state)
+        {
+            ApplyAnnouncements(state.Announcements);
+            AnnouncementStatusText = Loc.Get("Announcements_DemoStatus");
+            _developerUser = new DeveloperPlatformUser
+            {
+                Id = "demo",
+                Username = "demo-maintainer",
+                Name = "Demo Maintainer",
+                Email = "maintainer@example.invalid"
+            };
+            _developerSoftware = new DeveloperPlatformSoftware
+            {
+                Id = Settings.DeveloperSoftwareId,
+                Name = Settings.DeveloperServiceName,
+                Role = "owner"
+            };
+            ApplyTelemetry(state.TelemetryStats, state.TelemetryIssues, state.RecentTelemetry);
+            ApplyDeveloperAccount();
+            IsDeveloperPlatformConnected = true;
+            TelemetryStatusText = Loc.Get("Telemetry_DemoStatus");
+        }
+    }
+}

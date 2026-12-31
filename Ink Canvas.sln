@@ -27,6 +27,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "InkCanvas.Pack", "tools\Ink
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "InkCanvas.UpdateSimulator", "tools\InkCanvas.UpdateSimulator\InkCanvas.UpdateSimulator.csproj", "{D42B8C72-5B70-4A0A-9E8F-6D8E1B3C7F21}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "InkCanvas.ReleaseManager", "tools\InkCanvas.ReleaseManager\InkCanvas.ReleaseManager.csproj", "{A8D0F1D1-7B6B-4C3A-9C84-6F0F5A8E4C21}"
+EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "InkCanvas.RawInputHelper", "InkCanvas.RawInputHelper\InkCanvas.RawInputHelper.csproj", "{EE317FB5-E8EC-4A9A-A622-55D978397B11}"
 EndProject
 Global
@@ -213,6 +215,10 @@ Global
 		{D42B8C72-5B70-4A0A-9E8F-6D8E1B3C7F21}.Debug|x64.Build.0 = Debug|x64
 		{D42B8C72-5B70-4A0A-9E8F-6D8E1B3C7F21}.Release|x64.ActiveCfg = Release|x64
 		{D42B8C72-5B70-4A0A-9E8F-6D8E1B3C7F21}.Release|x64.Build.0 = Release|x64
+		{A8D0F1D1-7B6B-4C3A-9C84-6F0F5A8E4C21}.Debug|x64.ActiveCfg = Debug|x64
+		{A8D0F1D1-7B6B-4C3A-9C84-6F0F5A8E4C21}.Debug|x64.Build.0 = Debug|x64
+		{A8D0F1D1-7B6B-4C3A-9C84-6F0F5A8E4C21}.Release|x64.ActiveCfg = Release|x64
+		{A8D0F1D1-7B6B-4C3A-9C84-6F0F5A8E4C21}.Release|x64.Build.0 = Release|x64
 		{EE317FB5-E8EC-4A9A-A622-55D978397B11}.Debug|ARM64.ActiveCfg = Debug|ARM64
 		{EE317FB5-E8EC-4A9A-A622-55D978397B11}.Debug|ARM64.Build.0 = Debug|ARM64
 		{EE317FB5-E8EC-4A9A-A622-55D978397B11}.Debug|x64.ActiveCfg = Debug|x64
@@ -232,6 +238,7 @@ Global
 	GlobalSection(NestedProjects) = preSolution
 		{C175004A-A518-4B0F-BE50-1A54D78DFBCA} = {07C2787E-EAC7-C090-1BA3-A61EC2A24D84}
 		{D42B8C72-5B70-4A0A-9E8F-6D8E1B3C7F21} = {07C2787E-EAC7-C090-1BA3-A61EC2A24D84}
+		{A8D0F1D1-7B6B-4C3A-9C84-6F0F5A8E4C21} = {07C2787E-EAC7-C090-1BA3-A61EC2A24D84}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {89B9DD11-110D-428C-AB08-859B7F4B4E19}

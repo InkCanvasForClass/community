@@ -1,0 +1,374 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Account_Login" xml:space="preserve"><value>登录 GitHub</value></data>
+  <data name="Account_LoginHint" xml:space="preserve"><value>写入与工作流需要登录</value></data>
+  <data name="Account_Logout" xml:space="preserve"><value>退出登录</value></data>
+  <data name="Account_NotLoggedIn" xml:space="preserve"><value>未登录</value></data>
+  <data name="App_Edition" xml:space="preserve"><value>发版与策略控制台</value></data>
+  <data name="App_Name" xml:space="preserve"><value>ICE Release</value></data>
+  <data name="App_Title" xml:space="preserve"><value>InkCanvas 发版管理器</value></data>
+  <data name="Asset_Downloads" xml:space="preserve"><value>下载 {0}</value></data>
+  <data name="Badge_Draft" xml:space="preserve"><value>草稿</value></data>
+  <data name="Badge_LegacyAlias" xml:space="preserve"><value>兼容别名</value></data>
+  <data name="Banner_ActionFailed" xml:space="preserve"><value>操作失败：{0}</value></data>
+  <data name="Banner_DemoMode" xml:space="preserve"><value>当前为演示数据模式，不会调用真实的修改接口。</value></data>
+  <data name="Banner_DemoRefreshed" xml:space="preserve"><value>演示数据已重新载入。</value></data>
+  <data name="Banner_JsonCopied" xml:space="preserve"><value>JSON 已复制到剪贴板。</value></data>
+  <data name="Banner_LoggedIn" xml:space="preserve"><value>已登录 GitHub：{0}</value></data>
+  <data name="Banner_LoggedOut" xml:space="preserve"><value>已退出 GitHub 登录。</value></data>
+  <data name="Banner_OpenUrlFailed" xml:space="preserve"><value>链接无效，无法打开。</value></data>
+  <data name="Banner_PackageImported" xml:space="preserve"><value>已将版本 {0} 的包元数据写入当前策略草稿。</value></data>
+  <data name="Banner_PolicyCommitted" xml:space="preserve"><value>已提交 {0} 到 update-policy（{1}）。</value></data>
+  <data name="Banner_PolicyDiscarded" xml:space="preserve"><value>已放弃当前策略的未提交修改。</value></data>
+  <data name="Banner_PolicyInvalid" xml:space="preserve"><value>策略校验未通过：{0}</value></data>
+  <data name="Banner_PolicyNoChanges" xml:space="preserve"><value>当前策略没有未提交的修改。</value></data>
+  <data name="Banner_PolicyReadOnly" xml:space="preserve"><value>当前策略文件为只读，不能修改。</value></data>
+  <data name="Banner_RefreshComplete" xml:space="preserve"><value>已刷新：{0} 个 Release、{1} 条工作流、{2} 份策略文件。</value></data>
+  <data name="Banner_RefreshPartial" xml:space="preserve"><value>部分数据刷新失败：{0}</value></data>
+  <data name="Banner_UnsavedKept" xml:space="preserve"><value>检测到未提交的策略修改，本次仅刷新了其他数据。</value></data>
+  <data name="Banner_VerifyMismatch" xml:space="preserve"><value>Release {0} 的 Manifest SHA-256 与策略记录不一致：{1}</value></data>
+  <data name="Banner_VerifyNoManifest" xml:space="preserve"><value>Release {0} 中没有找到 .manifest.json 资产。</value></data>
+  <data name="Banner_VerifyNotReferenced" xml:space="preserve"><value>Release {0} 当前未被任何 update-policy 引用；Manifest 摘要 {1}。</value></data>
+  <data name="Banner_VerifySuccess" xml:space="preserve"><value>Release {0} 校验通过：{1}；Manifest 摘要 {2}。</value></data>
+  <data name="Busy_CommitPolicy" xml:space="preserve"><value>正在提交策略文件…</value></data>
+  <data name="Busy_PrepareRelease" xml:space="preserve"><value>正在检查分支与版本…</value></data>
+  <data name="Busy_Refresh" xml:space="preserve"><value>正在刷新 GitHub 数据…</value></data>
+  <data name="Busy_Release" xml:space="preserve"><value>正在执行发版操作…</value></data>
+  <data name="Busy_VerifyRelease" xml:space="preserve"><value>正在校验 Release 与策略…</value></data>
+  <data name="Channel_Beta" xml:space="preserve"><value>测试版</value></data>
+  <data name="Channel_Preview" xml:space="preserve"><value>预览版</value></data>
+  <data name="Channel_Stable" xml:space="preserve"><value>正式版</value></data>
+  <data name="Commit_Action" xml:space="preserve"><value>提交变更</value></data>
+  <data name="Commit_ErrorEmpty" xml:space="preserve"><value>请输入提交信息。</value></data>
+  <data name="Commit_MessageLabel" xml:space="preserve"><value>提交信息</value></data>
+  <data name="Commit_Summary" xml:space="preserve"><value>将 {0}（revision {1}）提交到 {2} 的 {3} 分支。</value></data>
+  <data name="Commit_Title" xml:space="preserve"><value>提交策略变更</value></data>
+  <data name="Common_Any" xml:space="preserve"><value>任意</value></data>
+  <data name="Common_Cancel" xml:space="preserve"><value>取消</value></data>
+  <data name="Common_Confirm" xml:space="preserve"><value>确认</value></data>
+  <data name="Common_Delete" xml:space="preserve"><value>删除</value></data>
+  <data name="Common_No" xml:space="preserve"><value>否</value></data>
+  <data name="Common_Refresh" xml:space="preserve"><value>刷新</value></data>
+  <data name="Common_Save" xml:space="preserve"><value>保存</value></data>
+  <data name="Common_Yes" xml:space="preserve"><value>是</value></data>
+  <data name="Confirm_CloseMessage" xml:space="preserve"><value>仍有未提交的策略修改。关闭窗口会丢弃这些修改。</value></data>
+  <data name="Confirm_CloseTitle" xml:space="preserve"><value>丢弃未提交修改？</value></data>
+  <data name="Confirm_DiscardAction" xml:space="preserve"><value>放弃修改</value></data>
+  <data name="Confirm_DiscardPolicyMessage" xml:space="preserve"><value>将丢弃 {0} 中尚未提交的修改。</value></data>
+  <data name="Confirm_DiscardPolicyTitle" xml:space="preserve"><value>放弃当前修改？</value></data>
+  <data name="Confirm_DiscardRefreshMessage" xml:space="preserve"><value>刷新会重新读取远端策略，并丢弃所有尚未提交的编辑。</value></data>
+  <data name="Confirm_DiscardRefreshTitle" xml:space="preserve"><value>刷新并放弃修改？</value></data>
+  <data name="Confirm_LogoutMessage" xml:space="preserve"><value>退出后会清除本机保存的 GitHub 凭据，并隐藏只有登录后可见的草稿信息。</value></data>
+  <data name="Confirm_LogoutTitle" xml:space="preserve"><value>退出 GitHub 登录？</value></data>
+  <data name="Confirm_OverwriteAction" xml:space="preserve"><value>覆盖包元数据</value></data>
+  <data name="Confirm_OverwritePackageMessage" xml:space="preserve"><value>策略中已存在版本 {0}，且 Release 标签、Manifest 或 SHA-256 不同。已发布包的元数据应当保持不变。</value></data>
+  <data name="Confirm_OverwritePackageTitle" xml:space="preserve"><value>覆盖已有包条目？</value></data>
+  <data name="Decision_Expired" xml:space="preserve"><value>策略已过期</value></data>
+  <data name="Decision_InvalidPolicy" xml:space="preserve"><value>策略无效</value></data>
+  <data name="Decision_InvalidTime" xml:space="preserve"><value>时间格式无效</value></data>
+  <data name="Decision_InvalidVersion" xml:space="preserve"><value>当前版本无效</value></data>
+  <data name="Decision_NoActionNeeded" xml:space="preserve"><value>当前版本无需更新。</value></data>
+  <data name="Decision_NoMatchingStep" xml:space="preserve"><value>没有命中的路由区间</value></data>
+  <data name="Decision_NoPackage" xml:space="preserve"><value>没有可用的包元数据。</value></data>
+  <data name="Decision_NoPolicy" xml:space="preserve"><value>当前没有可评估的策略。</value></data>
+  <data name="Decision_NotInRollout" xml:space="preserve"><value>设备未进入灰度范围</value></data>
+  <data name="Decision_PackageSummary" xml:space="preserve"><value>包：{0} · {1}</value></data>
+  <data name="Decision_Revision" xml:space="preserve"><value>revision {0}</value></data>
+  <data name="Decision_Revoked" xml:space="preserve"><value>版本已撤销且无可用路由</value></data>
+  <data name="Decision_UpdateAvailable" xml:space="preserve"><value>发现可用更新</value></data>
+  <data name="Decision_UpdaterTooOld" xml:space="preserve"><value>更新器版本过旧</value></data>
+  <data name="Decision_UpToDate" xml:space="preserve"><value>已是最新版本</value></data>
+  <data name="Login_ClientIdLabel" xml:space="preserve"><value>OAuth Client ID</value></data>
+  <data name="Login_ClientIdTooltip" xml:space="preserve"><value>用于 GitHub Device Flow 登录的公开 Client ID，不是 Client Secret。</value></data>
+  <data name="Login_CliNotFound" xml:space="preserve"><value>未检测到可用的 GitHub CLI 登录。</value></data>
+  <data name="Login_CopyCode" xml:space="preserve"><value>复制代码</value></data>
+  <data name="Login_DeviceTab" xml:space="preserve"><value>GitHub 登录</value></data>
+  <data name="Login_ErrorClientId" xml:space="preserve"><value>请先填写 OAuth Client ID。</value></data>
+  <data name="Login_ErrorOpenBrowser" xml:space="preserve"><value>无法打开浏览器：{0}</value></data>
+  <data name="Login_ErrorToken" xml:space="preserve"><value>请输入访问令牌。</value></data>
+  <data name="Login_ErrorValidate" xml:space="preserve"><value>令牌验证失败：{0}</value></data>
+  <data name="Login_ImportCli" xml:space="preserve"><value>导入 gh 登录</value></data>
+  <data name="Login_OpenGitHub" xml:space="preserve"><value>打开 GitHub 验证页</value></data>
+  <data name="Login_Remember" xml:space="preserve"><value>使用 Windows Credential Manager 记住登录</value></data>
+  <data name="Login_SlowDown" xml:space="preserve"><value>GitHub 要求放慢轮询，仍在等待授权…</value></data>
+  <data name="Login_StartDevice" xml:space="preserve"><value>生成登录代码</value></data>
+  <data name="Login_Subtitle" xml:space="preserve"><value>登录后可编辑策略、触发工作流和创建受控标签。</value></data>
+  <data name="Login_Title" xml:space="preserve"><value>登录 GitHub</value></data>
+  <data name="Login_TokenAction" xml:space="preserve"><value>使用令牌登录</value></data>
+  <data name="Login_TokenHint" xml:space="preserve"><value>Classic PAT 需要 repo、workflow、read:user；Fine-grained PAT 至少授予 Contents 与 Actions 读写权限。</value></data>
+  <data name="Login_TokenLabel" xml:space="preserve"><value>Personal Access Token</value></data>
+  <data name="Login_TokenTab" xml:space="preserve"><value>访问令牌</value></data>
+  <data name="Login_UserCodeLabel" xml:space="preserve"><value>在 GitHub 输入以下代码</value></data>
+  <data name="Login_Validating" xml:space="preserve"><value>正在验证 GitHub 身份…</value></data>
+  <data name="Login_WaitingBrowser" xml:space="preserve"><value>等待在 GitHub 完成授权…</value></data>
+  <data name="Nav_Policies" xml:space="preserve"><value>更新策略</value></data>
+  <data name="Nav_Releases" xml:space="preserve"><value>发版管理</value></data>
+  <data name="Nav_Settings" xml:space="preserve"><value>仓库设置</value></data>
+  <data name="Nav_Workflows" xml:space="preserve"><value>工作流</value></data>
+  <data name="PackageImport_Add" xml:space="preserve"><value>写入策略草稿</value></data>
+  <data name="PackageImport_Downloading" xml:space="preserve"><value>正在下载 Manifest 并计算 SHA-256…</value></data>
+  <data name="PackageImport_ErrorInvalid" xml:space="preserve"><value>Manifest 元数据不完整或 SHA-256 无效。</value></data>
+  <data name="PackageImport_HashFailed" xml:space="preserve"><value>无法取得 Manifest 摘要。</value></data>
+  <data name="PackageImport_HashReady" xml:space="preserve"><value>Manifest 摘要已就绪。</value></data>
+  <data name="PackageImport_ManifestLabel" xml:space="preserve"><value>Manifest 文件</value></data>
+  <data name="PackageImport_NoReleases" xml:space="preserve"><value>没有包含统一 Manifest 的 Release。</value></data>
+  <data name="PackageImport_ReleaseLabel" xml:space="preserve"><value>选择 Release</value></data>
+  <data name="PackageImport_ShaLabel" xml:space="preserve"><value>Manifest SHA-256</value></data>
+  <data name="PackageImport_Subtitle" xml:space="preserve"><value>从真实 Release 资产读取版本、标签与 Manifest 摘要。</value></data>
+  <data name="PackageImport_TagLabel" xml:space="preserve"><value>Release 标签</value></data>
+  <data name="PackageImport_Title" xml:space="preserve"><value>导入包元数据</value></data>
+  <data name="PackageImport_VersionLabel" xml:space="preserve"><value>包版本</value></data>
+  <data name="Policies_Commit" xml:space="preserve"><value>提交策略</value></data>
+  <data name="Policies_ImportPackage" xml:space="preserve"><value>导入包</value></data>
+  <data name="Policies_OpenRepository" xml:space="preserve"><value>打开资产仓</value></data>
+  <data name="Policies_Title" xml:space="preserve"><value>更新策略</value></data>
+  <data name="Policy_Active" xml:space="preserve"><value>当前启用的更新策略通道</value></data>
+  <data name="Policy_AddDeviceOverride" xml:space="preserve"><value>添加设备覆盖</value></data>
+  <data name="Policy_AddPackage" xml:space="preserve"><value>添加包条目</value></data>
+  <data name="Policy_AddRevoked" xml:space="preserve"><value>添加撤销版本</value></data>
+  <data name="Policy_AddStep" xml:space="preserve"><value>添加路由步骤</value></data>
+  <data name="Policy_AllowDowngrade" xml:space="preserve"><value>允许降级</value></data>
+  <data name="Policy_BadgeBlocking" xml:space="preserve"><value>阻止继续使用</value></data>
+  <data name="Policy_BadgeMandatory" xml:space="preserve"><value>强制更新</value></data>
+  <data name="Policy_CommitButton" xml:space="preserve"><value>提交到 update-policy</value></data>
+  <data name="Policy_CopyJson" xml:space="preserve"><value>复制 JSON</value></data>
+  <data name="Policy_DeviceHash" xml:space="preserve"><value>设备哈希</value></data>
+  <data name="Policy_DeviceOverridesTitle" xml:space="preserve"><value>设备定向覆盖</value></data>
+  <data name="Policy_Discard" xml:space="preserve"><value>放弃修改</value></data>
+  <data name="Policy_DuplicateStep" xml:space="preserve"><value>复制步骤</value></data>
+  <data name="Policy_Error_DeviceDeadline" xml:space="preserve"><value>设备覆盖 {0} 的 deadline 时间无效。</value></data>
+  <data name="Policy_Error_DuplicateDevice" xml:space="preserve"><value>设备覆盖哈希重复：{0}</value></data>
+  <data name="Policy_Error_DuplicatePackage" xml:space="preserve"><value>包版本重复：{0}</value></data>
+  <data name="Policy_Error_ExpiresAt" xml:space="preserve"><value>expiresAt 不是有效的 ISO 8601 时间。</value></data>
+  <data name="Policy_Error_IssuedAt" xml:space="preserve"><value>issuedAt 不是有效的 ISO 8601 时间。</value></data>
+  <data name="Policy_Error_Json" xml:space="preserve"><value>策略 JSON 无法解析：{0}</value></data>
+  <data name="Policy_Error_Missing" xml:space="preserve"><value>目标分支中不存在该策略文件。</value></data>
+  <data name="Policy_Error_ReadOnly" xml:space="preserve"><value>该文件当前不可编辑。</value></data>
+  <data name="Policy_Error_Revision" xml:space="preserve"><value>revision 必须是整数。</value></data>
+  <data name="Policy_Error_Rollout" xml:space="preserve"><value>rolloutPercent 必须是 0 到 100 的整数。</value></data>
+  <data name="Policy_Error_StepDeadline" xml:space="preserve"><value>路由步骤 {0} 的 deadline 时间无效。</value></data>
+  <data name="Policy_Error_TestTime" xml:space="preserve"><value>模拟时间必须是有效的 ISO 8601 时间。</value></data>
+  <data name="Policy_Error_TestVersion" xml:space="preserve"><value>模拟的当前版本号格式无效。</value></data>
+  <data name="Policy_FieldExpiresAt" xml:space="preserve"><value>过期时间（UTC）</value></data>
+  <data name="Policy_FieldIssuedAt" xml:space="preserve"><value>签发时间（UTC）</value></data>
+  <data name="Policy_FieldLatest" xml:space="preserve"><value>latest</value></data>
+  <data name="Policy_FieldMinUpdater" xml:space="preserve"><value>最低更新器版本</value></data>
+  <data name="Policy_FieldRevision" xml:space="preserve"><value>revision</value></data>
+  <data name="Policy_FieldRollout" xml:space="preserve"><value>灰度比例 %</value></data>
+  <data name="Policy_InSync" xml:space="preserve"><value>与远端一致</value></data>
+  <data name="Policy_InvalidShort" xml:space="preserve"><value>需修复</value></data>
+  <data name="Policy_MissingShort" xml:space="preserve"><value>缺失</value></data>
+  <data name="Policy_Net6PrereleaseUnsupported" xml:space="preserve"><value>当前不支持 Net6 预览/测试通道，此文件只读。</value></data>
+  <data name="Policy_PackageManifest" xml:space="preserve"><value>Manifest 文件</value></data>
+  <data name="Policy_PackageReleaseTag" xml:space="preserve"><value>Release 标签</value></data>
+  <data name="Policy_PackageSha" xml:space="preserve"><value>Manifest SHA-256</value></data>
+  <data name="Policy_PackageVersion" xml:space="preserve"><value>包版本</value></data>
+  <data name="Policy_PreviewTabDecision" xml:space="preserve"><value>决策预览</value></data>
+  <data name="Policy_PreviewTabJson" xml:space="preserve"><value>JSON 预览</value></data>
+  <data name="Policy_ReadOnlyShort" xml:space="preserve"><value>只读</value></data>
+  <data name="Policy_RevokedTitle" xml:space="preserve"><value>撤销版本</value></data>
+  <data name="Policy_RoutePreviewTitle" xml:space="preserve"><value>路由步骤</value></data>
+  <data name="Policy_SimSeverity" xml:space="preserve"><value>生效等级</value></data>
+  <data name="Policy_SimTarget" xml:space="preserve"><value>目标版本</value></data>
+  <data name="Policy_SimulatorCurrentVersion" xml:space="preserve"><value>模拟当前版本</value></data>
+  <data name="Policy_SimulatorDeviceId" xml:space="preserve"><value>模拟设备 ID（可选）</value></data>
+  <data name="Policy_SimulatorNow" xml:space="preserve"><value>评估时间（UTC）</value></data>
+  <data name="Policy_SimulatorTitle" xml:space="preserve"><value>客户端决策模拟器</value></data>
+  <data name="Policy_StepDeadline" xml:space="preserve"><value>deadline（可选）</value></data>
+  <data name="Policy_StepId" xml:space="preserve"><value>步骤 ID</value></data>
+  <data name="Policy_StepMax" xml:space="preserve"><value>maxExclusive</value></data>
+  <data name="Policy_StepMin" xml:space="preserve"><value>minInclusive</value></data>
+  <data name="Policy_StepReason" xml:space="preserve"><value>原因说明</value></data>
+  <data name="Policy_StepRuntime" xml:space="preserve"><value>目标运行时</value></data>
+  <data name="Policy_StepSeverity" xml:space="preserve"><value>严重等级</value></data>
+  <data name="Policy_StepTarget" xml:space="preserve"><value>目标版本</value></data>
+  <data name="Policy_Summary" xml:space="preserve"><value>已加载 {0} 份 · {1} 个活跃通道</value></data>
+  <data name="Policy_SyncedShort" xml:space="preserve"><value>已同步</value></data>
+  <data name="Policy_TabOverrides" xml:space="preserve"><value>撤销与设备覆盖</value></data>
+  <data name="Policy_TabPackages" xml:space="preserve"><value>包元数据</value></data>
+  <data name="Policy_TabSteps" xml:space="preserve"><value>路由步骤</value></data>
+  <data name="Policy_UnsavedChanges" xml:space="preserve"><value>有未提交修改</value></data>
+  <data name="Policy_UnsavedShort" xml:space="preserve"><value>未提交</value></data>
+  <data name="Policy_UseDeviceHash" xml:space="preserve"><value>用此设备哈希添加覆盖</value></data>
+  <data name="Policy_ValidationFailed" xml:space="preserve"><value>校验未通过：{0}</value></data>
+  <data name="Policy_ValidationPassed" xml:space="preserve"><value>策略校验通过</value></data>
+  <data name="Policy_ValidationUnknown" xml:space="preserve"><value>未知错误</value></data>
+  <data name="Release_Meta" xml:space="preserve"><value>{0} · {1} 个资产 · {2} 次下载</value></data>
+  <data name="ReleaseAction_TagCreated" xml:space="preserve"><value>已创建标签 {0}，工作流将由标签推送触发。</value></data>
+  <data name="ReleaseAction_WorkflowDispatched" xml:space="preserve"><value>已触发 {0} 分支上的发版工作流。</value></data>
+  <data name="Release_NoPolicyReference" xml:space="preserve"><value>未被任何 update-policy 策略引用</value></data>
+  <data name="Release_PolicyReferences" xml:space="preserve"><value>策略引用：{0}</value></data>
+  <data name="Release_Summary" xml:space="preserve"><value>{0} 个有效 Release · 最新稳定 {1} · 最新预发布 {2}</value></data>
+  <data name="ReleaseConfirm_Action" xml:space="preserve"><value>确认执行</value></data>
+  <data name="ReleaseConfirm_DetailTag" xml:space="preserve"><value>标签：{0}&#x0a;目标提交：{1}&#x0a;源码仓：{2}</value></data>
+  <data name="ReleaseConfirm_DetailWorkflow" xml:space="preserve"><value>版本：{0}&#x0a;仓库：{1}&#x0a;工作流：{2}&#x0a;草稿：{3}</value></data>
+  <data name="ReleaseConfirm_Title" xml:space="preserve"><value>确认发版操作</value></data>
+  <data name="ReleaseConfirm_Warning" xml:space="preserve"><value>标签和已触发的工作流不可撤回，请再次确认版本、分支和提交。</value></data>
+  <data name="ReleaseLaunch_BranchHead" xml:space="preserve"><value>{0} 最新提交：{1}</value></data>
+  <data name="ReleaseLaunch_BranchMissing" xml:space="preserve"><value>无法读取目标分支的最新提交。</value></data>
+  <data name="ReleaseLaunch_Continue" xml:space="preserve"><value>继续</value></data>
+  <data name="ReleaseLaunch_DraftOption" xml:space="preserve"><value>创建为草稿，暂不发布</value></data>
+  <data name="ReleaseLaunch_NoSuggestion" xml:space="preserve"><value>无法生成建议版本</value></data>
+  <data name="ReleaseLaunch_RouteLabel" xml:space="preserve"><value>发布路线</value></data>
+  <data name="ReleaseLaunch_SeverityLabel" xml:space="preserve"><value>新增路由的初始严重等级</value></data>
+  <data name="ReleaseLaunch_Subtitle" xml:space="preserve"><value>只使用受控标签或仓库工作流，不手工创建 Release 或上传资产。</value></data>
+  <data name="ReleaseLaunch_Summary_BetaTag" xml:space="preserve"><value>在 net10 最新提交上创建测试标签，触发正式预发布流程并更新 beta/net10.json。</value></data>
+  <data name="ReleaseLaunch_Summary_JointStableDraft" xml:space="preserve"><value>先在 net6 创建同号联合草稿并上传 Net6 资产；此步骤不会发布 Release 或更新策略。</value></data>
+  <data name="ReleaseLaunch_Summary_JointStablePublishTag" xml:space="preserve"><value>在已存在 Net6 联合草稿的前提下，为 net10 创建同号正式标签，补齐 Net10 资产并同时更新两份 stable 策略。</value></data>
+  <data name="ReleaseLaunch_Summary_PreviewTag" xml:space="preserve"><value>在 net10 最新提交上创建预览标签，触发正式预发布流程并更新 preview/net10.json。</value></data>
+  <data name="ReleaseLaunch_Summary_StableNet10" xml:space="preserve"><value>通过 workflow_dispatch 在 net10 发布正式版本，只更新 stable/net10.json。</value></data>
+  <data name="ReleaseLaunch_Summary_StableNet6" xml:space="preserve"><value>通过 workflow_dispatch 在 net6 发布正式版本，只更新 stable/net6.json。</value></data>
+  <data name="ReleaseLaunch_TargetCommitLabel" xml:space="preserve"><value>目标提交 SHA</value></data>
+  <data name="ReleaseLaunch_Title" xml:space="preserve"><value>触发发版</value></data>
+  <data name="ReleaseLaunch_UseSuggestion" xml:space="preserve"><value>使用建议：{0}</value></data>
+  <data name="ReleaseLaunch_VersionLabel" xml:space="preserve"><value>版本号</value></data>
+  <data name="ReleaseLaunch_WorkflowDispatch" xml:space="preserve"><value>将触发 {0} 分支上的 Pre-release and Changelog 工作流。</value></data>
+  <data name="ReleaseLaunch_WorkflowJointDraft" xml:space="preserve"><value>将触发 {0} 分支上的联合发版草稿工作流，release_scope=both、draft=true。</value></data>
+  <data name="Releases_AssetsTitle" xml:space="preserve"><value>Release 资产</value></data>
+  <data name="Releases_EmptyHint" xml:space="preserve"><value>从左侧选择一条发布记录查看详情。</value></data>
+  <data name="Releases_EmptyTitle" xml:space="preserve"><value>尚未选择 Release</value></data>
+  <data name="Releases_FilterAliases" xml:space="preserve"><value>兼容别名</value></data>
+  <data name="Releases_FilterAll" xml:space="preserve"><value>全部发布</value></data>
+  <data name="Releases_FilterDrafts" xml:space="preserve"><value>草稿</value></data>
+  <data name="Releases_FilterPrerelease" xml:space="preserve"><value>预览 / 测试</value></data>
+  <data name="Releases_FilterStable" xml:space="preserve"><value>正式版</value></data>
+  <data name="Releases_Launch" xml:space="preserve"><value>触发发版</value></data>
+  <data name="Releases_ListTitle" xml:space="preserve"><value>发布记录</value></data>
+  <data name="Releases_MetricAssets" xml:space="preserve"><value>资产数量</value></data>
+  <data name="Releases_MetricDownloads" xml:space="preserve"><value>累计下载</value></data>
+  <data name="Releases_MetricPublished" xml:space="preserve"><value>记录时间</value></data>
+  <data name="Releases_NotesTitle" xml:space="preserve"><value>发布说明</value></data>
+  <data name="Releases_OpenOnGitHub" xml:space="preserve"><value>在 GitHub 打开</value></data>
+  <data name="Releases_SearchLabel" xml:space="preserve"><value>搜索</value></data>
+  <data name="Releases_SearchTooltip" xml:space="preserve"><value>按标签、标题或说明内容筛选 Release</value></data>
+  <data name="Releases_Title" xml:space="preserve"><value>发版管理</value></data>
+  <data name="Releases_Verify" xml:space="preserve"><value>校验发布</value></data>
+  <data name="Route_BetaTag" xml:space="preserve"><value>Net10 测试版标签（beta）</value></data>
+  <data name="Route_JointDraft" xml:space="preserve"><value>联合正式版 · 1. Net6 草稿</value></data>
+  <data name="Route_JointPublish" xml:space="preserve"><value>联合正式版 · 2. Net10 发布标签</value></data>
+  <data name="Route_PreviewTag" xml:space="preserve"><value>Net10 预览版标签（preview）</value></data>
+  <data name="Route_StableNet10" xml:space="preserve"><value>Net10 单独正式版（工作流）</value></data>
+  <data name="Route_StableNet6" xml:space="preserve"><value>Net6 单独正式版（工作流）</value></data>
+  <data name="Settings_ErrorBranch" xml:space="preserve"><value>分支名不能为空或包含空白字符。</value></data>
+  <data name="Settings_ErrorRepository" xml:space="preserve"><value>仓库必须使用 owner/name 格式。</value></data>
+  <data name="Settings_ErrorWorkflow" xml:space="preserve"><value>工作流文件名必须以 .yml 或 .yaml 结尾。</value></data>
+  <data name="Settings_PolicyBranch" xml:space="preserve"><value>策略分支</value></data>
+  <data name="Settings_ReleaseRepository" xml:space="preserve"><value>Release / 策略仓库</value></data>
+  <data name="Settings_RepositorySection" xml:space="preserve"><value>仓库设置</value></data>
+  <data name="Settings_SourceRepository" xml:space="preserve"><value>源码仓库</value></data>
+  <data name="Settings_Title" xml:space="preserve"><value>仓库设置</value></data>
+  <data name="Settings_WorkflowFile" xml:space="preserve"><value>发版工作流</value></data>
+  <data name="Severity_Critical" xml:space="preserve"><value>critical · 阻止使用</value></data>
+  <data name="Severity_Optional" xml:space="preserve"><value>optional · 可选</value></data>
+  <data name="Severity_Recommended" xml:space="preserve"><value>recommended · 推荐</value></data>
+  <data name="Severity_Required" xml:space="preserve"><value>required · 强制</value></data>
+  <data name="Workflow_SummaryIdle" xml:space="preserve"><value>最近 {0} 条工作流运行记录</value></data>
+  <data name="Workflow_SummaryRunning" xml:space="preserve"><value>{0} 条运行中 · 共 {1} 条记录</value></data>
+  <data name="WorkflowRun_DurationMinutes" xml:space="preserve"><value>{0} 分 {1} 秒</value></data>
+  <data name="WorkflowRun_DurationSeconds" xml:space="preserve"><value>{0} 秒</value></data>
+  <data name="WorkflowRun_Meta" xml:space="preserve"><value>#{0} · {1} · {2} · {3}</value></data>
+  <data name="Workflows_ListTitle" xml:space="preserve"><value>最近工作流运行</value></data>
+  <data name="Workflows_OpenActions" xml:space="preserve"><value>打开 Actions</value></data>
+  <data name="Workflows_Title" xml:space="preserve"><value>工作流</value></data>
+  <data name="WorkflowStatus_Cancelled" xml:space="preserve"><value>已取消</value></data>
+  <data name="WorkflowStatus_Completed" xml:space="preserve"><value>已完成</value></data>
+  <data name="WorkflowStatus_Failure" xml:space="preserve"><value>失败</value></data>
+  <data name="WorkflowStatus_Queued" xml:space="preserve"><value>排队中</value></data>
+  <data name="WorkflowStatus_Running" xml:space="preserve"><value>运行中</value></data>
+  <data name="WorkflowStatus_Skipped" xml:space="preserve"><value>已跳过</value></data>
+  <data name="WorkflowStatus_Success" xml:space="preserve"><value>成功</value></data>
+  <data name="Announcements_DemoStatus" xml:space="preserve"><value>演示公告数据</value></data>
+  <data name="Announcements_EmptyHint" xml:space="preserve"><value>从左侧选择一条公告查看完整内容。</value></data>
+  <data name="Announcements_EmptyTitle" xml:space="preserve"><value>尚未选择公告</value></data>
+  <data name="Announcements_ListTitle" xml:space="preserve"><value>已发布公告</value></data>
+  <data name="Announcements_LoadedStatus" xml:space="preserve"><value>已从开发者平台加载 {0} 条已发布公告。</value></data>
+  <data name="Announcements_LoadFailed" xml:space="preserve"><value>公告加载失败：{0}</value></data>
+  <data name="Announcements_Manage" xml:space="preserve"><value>在开发者平台管理</value></data>
+  <data name="Announcements_MetaWithSource" xml:space="preserve"><value>{0} · {1}</value></data>
+  <data name="Announcements_OpenAction" xml:space="preserve"><value>打开相关链接</value></data>
+  <data name="Announcements_Summary" xml:space="preserve"><value>{0} 条客户端可见公告 · 最新 {1}</value></data>
+  <data name="Announcements_Title" xml:space="preserve"><value>公告</value></data>
+  <data name="AnnouncementType_Important" xml:space="preserve"><value>重要</value></data>
+  <data name="AnnouncementType_Notice" xml:space="preserve"><value>公告</value></data>
+  <data name="AnnouncementType_Reminder" xml:space="preserve"><value>提醒</value></data>
+  <data name="AnnouncementType_Update" xml:space="preserve"><value>更新</value></data>
+  <data name="AnnouncementType_Urgent" xml:space="preserve"><value>紧急</value></data>
+  <data name="Banner_AnnouncementsRefreshed" xml:space="preserve"><value>已刷新公告，当前共 {0} 条。</value></data>
+  <data name="Banner_DeveloperConnected" xml:space="preserve"><value>已连接开发者平台：{0}</value></data>
+  <data name="Banner_DeveloperDisconnected" xml:space="preserve"><value>已断开开发者平台登录。</value></data>
+  <data name="Banner_TelemetryRefreshed" xml:space="preserve"><value>开发者平台遥测数据已刷新。</value></data>
+  <data name="Busy_DisconnectDeveloper" xml:space="preserve"><value>正在断开开发者平台登录…</value></data>
+  <data name="Busy_RefreshAnnouncements" xml:space="preserve"><value>正在刷新公告…</value></data>
+  <data name="Busy_RefreshTelemetry" xml:space="preserve"><value>正在刷新开发者平台遥测…</value></data>
+  <data name="Common_Copy" xml:space="preserve"><value>复制</value></data>
+  <data name="Confirm_DisconnectDeveloperMessage" xml:space="preserve"><value>断开后会清除本机保存的开发者平台访问令牌与刷新令牌。</value></data>
+  <data name="Confirm_DisconnectDeveloperTitle" xml:space="preserve"><value>断开开发者平台连接？</value></data>
+  <data name="Login_BrowserAction" xml:space="preserve"><value>打开浏览器登录 GitHub</value></data>
+  <data name="Login_BrowserHint" xml:space="preserve"><value>在 GitHub OAuth App 中启用此回调地址。Client Secret 只保存在 Windows Credential Manager，不会写入设置文件。</value></data>
+  <data name="Login_BrowserIdle" xml:space="preserve"><value>点击按钮后将打开系统默认浏览器，并自动等待 GitHub 回调。</value></data>
+  <data name="Login_BrowserOpened" xml:space="preserve"><value>浏览器已打开，请在 GitHub 完成登录…</value></data>
+  <data name="Login_BrowserTab" xml:space="preserve"><value>浏览器登录</value></data>
+  <data name="Login_CallbackLabel" xml:space="preserve"><value>OAuth App 回调地址</value></data>
+  <data name="Login_ClientSecretLabel" xml:space="preserve"><value>OAuth Client Secret</value></data>
+  <data name="Login_DeviceHint" xml:space="preserve"><value>没有 Client Secret 时仍可使用设备代码登录；Client ID 与上一页同步。</value></data>
+  <data name="Login_ErrorBrowser" xml:space="preserve"><value>浏览器登录失败：{0}</value></data>
+  <data name="Login_ErrorClientSecret" xml:space="preserve"><value>浏览器登录需要填写 OAuth Client Secret。</value></data>
+  <data name="Nav_Announcements" xml:space="preserve"><value>公告</value></data>
+  <data name="Nav_Telemetry" xml:space="preserve"><value>平台遥测</value></data>
+  <data name="OAuthBrowser_FailedBody" xml:space="preserve"><value>GitHub 未完成授权，请返回管理器查看错误信息。</value></data>
+  <data name="OAuthBrowser_FailedTitle" xml:space="preserve"><value>GitHub 登录失败</value></data>
+  <data name="OAuthBrowser_StateFailed" xml:space="preserve"><value>OAuth 状态校验失败，请关闭页面并重新登录。</value></data>
+  <data name="OAuthBrowser_SuccessBody" xml:space="preserve"><value>授权已完成，现在可以关闭此页面并返回发版管理器。</value></data>
+  <data name="OAuthBrowser_SuccessTitle" xml:space="preserve"><value>GitHub 登录完成</value></data>
+  <data name="PlatformBrowser_FailedBody" xml:space="preserve"><value>未收到有效的访问令牌，请返回管理器重试或使用手动令牌。</value></data>
+  <data name="PlatformBrowser_FailedTitle" xml:space="preserve"><value>开发者平台登录失败</value></data>
+  <data name="PlatformBrowser_SuccessBody" xml:space="preserve"><value>登录凭证已发送给本机发版管理器，可以关闭此页面。</value></data>
+  <data name="PlatformBrowser_SuccessTitle" xml:space="preserve"><value>开发者平台登录完成</value></data>
+  <data name="PlatformLogin_AccessTokenLabel" xml:space="preserve"><value>Access Token</value></data>
+  <data name="PlatformLogin_BrowserAction" xml:space="preserve"><value>打开浏览器登录开发者平台</value></data>
+  <data name="PlatformLogin_BrowserHint" xml:space="preserve"><value>将使用系统浏览器进入开发者平台云认证，登录完成后自动回传本机令牌。</value></data>
+  <data name="PlatformLogin_BrowserIdle" xml:space="preserve"><value>点击按钮后将打开浏览器并等待开发者平台回调。</value></data>
+  <data name="PlatformLogin_BrowserTab" xml:space="preserve"><value>浏览器登录</value></data>
+  <data name="PlatformLogin_Error" xml:space="preserve"><value>开发者平台连接失败：{0}</value></data>
+  <data name="PlatformLogin_ErrorEmpty" xml:space="preserve"><value>请至少填写 Access Token 或 Refresh Token。</value></data>
+  <data name="PlatformLogin_ManualAction" xml:space="preserve"><value>使用令牌连接</value></data>
+  <data name="PlatformLogin_ManualHint" xml:space="preserve"><value>若浏览器回调不可用，可粘贴开发者平台页面中的 access_token 与 refresh_token；凭证只保存在 Windows Credential Manager。</value></data>
+  <data name="PlatformLogin_ManualTab" xml:space="preserve"><value>手动令牌</value></data>
+  <data name="PlatformLogin_RefreshTokenLabel" xml:space="preserve"><value>Refresh Token（可选）</value></data>
+  <data name="PlatformLogin_Subtitle" xml:space="preserve"><value>连接后可读取 software 7ee6a502 的遥测统计、异常聚类和最近上报。</value></data>
+  <data name="PlatformLogin_Title" xml:space="preserve"><value>连接开发者平台</value></data>
+  <data name="PlatformLogin_WaitingBrowser" xml:space="preserve"><value>等待浏览器完成开发者平台登录…</value></data>
+  <data name="Telemetry_AffectedUsers" xml:space="preserve"><value>影响 {0} 用户</value></data>
+  <data name="Telemetry_Connect" xml:space="preserve"><value>连接开发者平台</value></data>
+  <data name="Telemetry_ConnectedAccount" xml:space="preserve"><value>开发者平台账号</value></data>
+  <data name="Telemetry_ConnectHint" xml:space="preserve"><value>登录后读取软件遥测与异常聚类</value></data>
+  <data name="Telemetry_DemoStatus" xml:space="preserve"><value>当前显示演示遥测数据。</value></data>
+  <data name="Telemetry_Disconnect" xml:space="preserve"><value>断开连接</value></data>
+  <data name="Telemetry_DisconnectedMessage" xml:space="preserve"><value>公告无需登录即可读取；遥测统计、异常聚类和最近上报需要开发者平台账号的访问令牌。</value></data>
+  <data name="Telemetry_DisconnectedStatus" xml:space="preserve"><value>尚未连接开发者平台。</value></data>
+  <data name="Telemetry_DisconnectedSummary" xml:space="preserve"><value>连接开发者平台后可查看遥测概览</value></data>
+  <data name="Telemetry_DisconnectedTitle" xml:space="preserve"><value>尚未连接平台遥测</value></data>
+  <data name="Telemetry_EnvironmentDistribution" xml:space="preserve"><value>环境分布</value></data>
+  <data name="Telemetry_IssueCount" xml:space="preserve"><value>发生 {0} 次</value></data>
+  <data name="Telemetry_IssuesTitle" xml:space="preserve"><value>异常聚类</value></data>
+  <data name="Telemetry_LastSeen" xml:space="preserve"><value>最近出现 {0}</value></data>
+  <data name="Telemetry_LoadFailed" xml:space="preserve"><value>遥测加载失败：{0}</value></data>
+  <data name="Telemetry_MetricDevices" xml:space="preserve"><value>独立设备</value></data>
+  <data name="Telemetry_MetricIssues" xml:space="preserve"><value>异常聚类</value></data>
+  <data name="Telemetry_MetricTotal" xml:space="preserve"><value>累计上报</value></data>
+  <data name="Telemetry_NotConnected" xml:space="preserve"><value>未连接开发者平台</value></data>
+  <data name="Telemetry_OpenWebsite" xml:space="preserve"><value>打开开发者平台</value></data>
+  <data name="Telemetry_OsDistribution" xml:space="preserve"><value>操作系统分布</value></data>
+  <data name="Telemetry_PartialStatus" xml:space="preserve"><value>遥测已更新，但软件列表读取失败：{0}</value></data>
+  <data name="Telemetry_RecentTitle" xml:space="preserve"><value>最近上报</value></data>
+  <data name="Telemetry_ReconnectRequired" xml:space="preserve"><value>开发者平台会话已失效，请重新连接。</value></data>
+  <data name="Telemetry_SoftwareStatus" xml:space="preserve"><value>{0} · {1}</value></data>
+  <data name="Telemetry_Summary" xml:space="preserve"><value>累计 {0} 条上报 · {1} 台独立设备 · {2} 个异常聚类</value></data>
+  <data name="Telemetry_SyncedStatus" xml:space="preserve"><value>已从 dev-api.dy.ci 同步遥测数据。</value></data>
+  <data name="Telemetry_Title" xml:space="preserve"><value>平台遥测</value></data>
+  <data name="Telemetry_VersionDistribution" xml:space="preserve"><value>版本分布</value></data>
+</root>
