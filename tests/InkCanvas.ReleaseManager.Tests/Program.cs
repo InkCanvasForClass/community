@@ -36,6 +36,7 @@ namespace InkCanvas.ReleaseManager.Tests
             Run("loopback OAuth callback server", TestLoopbackCallbackServer);
             Run("built-in GitHub OAuth client id", TestBuiltInGitHubClientId);
             Run("developer platform client parsing and refresh", TestDeveloperPlatformClient);
+            Run("telemetry version normalization and sorting", TestTelemetryVersionNormalization);
             Run("demo developer platform data", TestDemoDeveloperData);
 
             Console.WriteLine("RESULT=" + (_failed == 0 ? "PASS" : "FAIL") +
@@ -551,6 +552,65 @@ namespace InkCanvas.ReleaseManager.Tests
                 "demo should include telemetry stats");
             Check(state.TelemetryIssues.Count > 0 && state.RecentTelemetry.Count > 0,
                 "demo should include issue clusters and recent telemetry");
+        }
+
+        private static void TestTelemetryVersionNormalization()
+        {
+            string[] releaseTags =
+            {
+                "1.8.1.13-preview1",
+                "1.8.1.12",
+                "1.8.1.12-net6",
+                "1.8.1.11",
+                "1.8.1.10-preview2",
+                "1.8.1.10-preview3",
+                "1.8.1.10-preview4",
+                "1.8.1.10-preview4-net10"
+            };
+
+            TelemetryVersionMapping preview = TelemetryVersionNormalizer.Normalize(
+                "1.8.1.13",
+                releaseTags);
+            Check(preview.DisplayVersion == "1.8.1.13-preview1" && preview.WasNormalized,
+                "unambiguous numeric telemetry version should map to the preview release tag");
+
+            TelemetryVersionMapping unchanged = TelemetryVersionNormalizer.Normalize(
+                "1.8.1.9",
+                releaseTags);
+            Check(unchanged.DisplayVersion == "1.8.1.9" &&
+                  !unchanged.WasNormalized &&
+                  !unchanged.IsAmbiguous,
+                "version without release metadata should stay unchanged");
+
+            TelemetryVersionMapping ambiguous = TelemetryVersionNormalizer.Normalize(
+                "1.8.1.10",
+                releaseTags);
+            Check(ambiguous.IsAmbiguous && !ambiguous.WasNormalized,
+                "multiple prerelease tags for one numeric base must be marked ambiguous");
+
+            TelemetryVersionMapping alreadySuffixed = TelemetryVersionNormalizer.Normalize(
+                "1.8.1.13-preview1",
+                releaseTags);
+            Check(alreadySuffixed.DisplayVersion == "1.8.1.13-preview1" &&
+                  !alreadySuffixed.WasNormalized,
+                "telemetry version with prerelease suffix should not be rewritten");
+
+            var comparer = Comparer<string>.Create(TelemetryVersionNormalizer.CompareVersions);
+            string[] sorted = new[]
+            {
+                "1.8.1.9",
+                "1.8.1.12",
+                "1.8.1.13-preview1",
+                "1.8.1.10（历史合并）"
+            }.OrderByDescending(value => value, comparer).ToArray();
+            Check(sorted.SequenceEqual(new[]
+                {
+                    "1.8.1.13-preview1",
+                    "1.8.1.12",
+                    "1.8.1.10（历史合并）",
+                    "1.8.1.9"
+                }),
+                "telemetry versions must sort semantically instead of lexicographically");
         }
 
         private static LoopbackHttpResponse JsonResponse(string json)

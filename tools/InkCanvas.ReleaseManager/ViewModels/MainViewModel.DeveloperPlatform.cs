@@ -362,12 +362,15 @@ namespace InkCanvas.ReleaseManager.ViewModels
                         Name = Settings.DeveloperServiceName
                     };
 
-                ApplyTelemetry(stats, issues, recent);
+                string versionNormalizationNote = ApplyTelemetry(stats, issues, recent);
                 ApplyDeveloperAccount();
                 IsDeveloperPlatformConnected = true;
-                TelemetryStatusText = softwareErrors.Count == 0
+                string telemetryStatus = softwareErrors.Count == 0
                     ? Loc.Get("Telemetry_SyncedStatus")
                     : Loc.Format("Telemetry_PartialStatus", string.Join(" · ", softwareErrors));
+                TelemetryStatusText = string.IsNullOrWhiteSpace(versionNormalizationNote)
+                    ? telemetryStatus
+                    : telemetryStatus + " " + versionNormalizationNote;
                 SaveDeveloperPlatformSession();
                 return null;
             }
@@ -409,19 +412,66 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 latest);
         }
 
-        private void ApplyTelemetry(
+        private string ApplyTelemetry(
             DeveloperTelemetryStats stats,
             IReadOnlyList<DeveloperTelemetryIssue> issues,
             IReadOnlyList<DeveloperTelemetryDataRow> recent)
         {
+            string[] releaseTags = Releases
+                .Where(release => !release.Draft && !release.IsAlias)
+                .Select(release => release.TagName)
+                .ToArray();
+            var normalizationNotes = new List<string>();
+
             VersionDistribution.Clear();
             EnvironmentDistribution.Clear();
             OsDistribution.Clear();
+            var normalizedVersions =
+                new Dictionary<string, TelemetryDistributionItem>(StringComparer.OrdinalIgnoreCase);
+            foreach (TelemetryDistributionItem item in stats?.VersionDistribution ??
+                     new List<TelemetryDistributionItem>())
+            {
+                var mapping = TelemetryVersionNormalizer.Normalize(item.Label, releaseTags);
+                string displayVersion = ResolveTelemetryDisplayVersion(
+                    mapping,
+                    normalizationNotes);
+                if (!normalizedVersions.TryGetValue(displayVersion, out TelemetryDistributionItem combined))
+                {
+                    combined = new TelemetryDistributionItem
+                    {
+                        Label = displayVersion,
+                        SortVersion = mapping.SortVersion,
+                        ValueText = item.ValueText,
+                        NumericValue = item.NumericValue,
+                        SharePercent = item.SharePercent
+                    };
+                    normalizedVersions[displayVersion] = combined;
+                }
+                else
+                {
+                    combined.NumericValue += item.NumericValue;
+                    combined.SharePercent += item.SharePercent;
+                }
+            }
+
+            double numericTotal = normalizedVersions.Values.Sum(item => item.NumericValue);
+            foreach (TelemetryDistributionItem item in normalizedVersions.Values)
+            {
+                if (numericTotal > 0)
+                {
+                    item.ValueText = FormatTelemetryValue(item.NumericValue);
+                    item.SharePercent = item.NumericValue / numericTotal * 100d;
+                }
+            }
+
             var versionComparer = Comparer<string>.Create(
-                ReleaseVersionHelper.CompareReleaseTags);
-            foreach (TelemetryDistributionItem item in
-                     (stats?.VersionDistribution ?? new List<TelemetryDistributionItem>())
-                     .OrderByDescending(entry => entry.Label, versionComparer))
+                TelemetryVersionNormalizer.CompareVersions);
+            foreach (TelemetryDistributionItem item in normalizedVersions.Values
+                         .OrderByDescending(entry =>
+                             string.IsNullOrWhiteSpace(entry.SortVersion)
+                                 ? entry.Label
+                                 : entry.SortVersion,
+                             versionComparer))
             {
                 VersionDistribution.Add(item);
             }
@@ -447,7 +497,11 @@ namespace InkCanvas.ReleaseManager.ViewModels
             foreach (DeveloperTelemetryDataRow row in
                      recent ?? Array.Empty<DeveloperTelemetryDataRow>())
             {
-                RecentTelemetry.Add(new TelemetryDataRowViewModel(row));
+                var mapping = TelemetryVersionNormalizer.Normalize(row.Version, releaseTags);
+                string displayVersion = ResolveTelemetryDisplayVersion(
+                    mapping,
+                    normalizationNotes);
+                RecentTelemetry.Add(new TelemetryDataRowViewModel(row, displayVersion));
             }
 
             TelemetryTotalText = (stats?.TotalCount ?? 0).ToString("N0", CultureInfo.InvariantCulture);
@@ -460,6 +514,45 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 TelemetryTotalText,
                 TelemetryUniqueDevicesText,
                 TelemetryIssueCountText);
+            List<string> distinctNotes = normalizationNotes
+                .Where(note => !string.IsNullOrWhiteSpace(note))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            return distinctNotes.Count == 0
+                ? string.Empty
+                : Loc.Format(
+                    "Telemetry_HistoricalVersionNormalized",
+                    string.Join("；", distinctNotes));
+        }
+
+        private static string ResolveTelemetryDisplayVersion(
+            TelemetryVersionMapping mapping,
+            List<string> normalizationNotes)
+        {
+            if (mapping.WasNormalized)
+            {
+                normalizationNotes.Add(
+                    mapping.OriginalVersion + " → " + mapping.DisplayVersion);
+                return mapping.DisplayVersion;
+            }
+            if (mapping.IsAmbiguous)
+            {
+                normalizationNotes.Add(
+                    Loc.Format("Telemetry_HistoricalMergedNote", mapping.OriginalVersion));
+                return Loc.Format(
+                    "Telemetry_HistoricalMergedVersion",
+                    mapping.OriginalVersion);
+            }
+            return string.IsNullOrWhiteSpace(mapping.DisplayVersion)
+                ? mapping.OriginalVersion
+                : mapping.DisplayVersion;
+        }
+
+        private static string FormatTelemetryValue(double value)
+        {
+            return Math.Abs(value - Math.Round(value)) < 0.001
+                ? ((long)Math.Round(value)).ToString("N0", CultureInfo.InvariantCulture)
+                : value.ToString("F1", CultureInfo.InvariantCulture);
         }
 
         private void ApplyDeveloperAccount()

@@ -410,6 +410,7 @@ namespace InkCanvas.ReleaseManager.Services
                 {
                     Label = item.label,
                     ValueText = item.display,
+                    NumericValue = item.value,
                     SharePercent = total > 0 ? Math.Clamp(item.value / total * 100d, 0, 100) : 0
                 })
                 .ToList();

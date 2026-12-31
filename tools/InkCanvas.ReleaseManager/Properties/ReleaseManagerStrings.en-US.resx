@@ -352,6 +352,9 @@
   <data name="Telemetry_DisconnectedSummary" xml:space="preserve"><value>Connect to the developer platform to view telemetry</value></data>
   <data name="Telemetry_DisconnectedTitle" xml:space="preserve"><value>Platform telemetry is not connected</value></data>
   <data name="Telemetry_EnvironmentDistribution" xml:space="preserve"><value>Environment distribution</value></data>
+  <data name="Telemetry_HistoricalMergedNote" xml:space="preserve"><value>{0} merged from historical data</value></data>
+  <data name="Telemetry_HistoricalMergedVersion" xml:space="preserve"><value>{0} (historical combined)</value></data>
+  <data name="Telemetry_HistoricalVersionNormalized" xml:space="preserve"><value>Telemetry versions corrected from release history: {0}</value></data>
   <data name="Telemetry_IssueCount" xml:space="preserve"><value>{0} occurrences</value></data>
   <data name="Telemetry_IssuesTitle" xml:space="preserve"><value>Issue clusters</value></data>
   <data name="Telemetry_LastSeen" xml:space="preserve"><value>last seen {0}</value></data>

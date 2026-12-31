@@ -44,7 +44,9 @@ namespace InkCanvas.ReleaseManager.Models
     {
         public string Label { get; set; } = string.Empty;
         public string ValueText { get; set; } = string.Empty;
+        public double NumericValue { get; set; }
         public double SharePercent { get; set; }
+        public string SortVersion { get; set; } = string.Empty;
     }
 
     internal sealed class DeveloperTelemetryStats

@@ -249,20 +249,20 @@ namespace InkCanvas.ReleaseManager.Services
                 UniqueDevices = 3_271,
                 VersionDistribution = new List<TelemetryDistributionItem>
                 {
-                    new TelemetryDistributionItem { Label = "1.8.1.13-preview1", ValueText = "4,280", SharePercent = 42 },
-                    new TelemetryDistributionItem { Label = "1.8.1.12", ValueText = "3,104", SharePercent = 30 },
-                    new TelemetryDistributionItem { Label = "1.8.1.11", ValueText = "1,892", SharePercent = 18 },
-                    new TelemetryDistributionItem { Label = "1.8.1.9", ValueText = "1,021", SharePercent = 10 }
+                    new TelemetryDistributionItem { Label = "1.8.1.13-preview1", ValueText = "4,280", NumericValue = 4280, SharePercent = 42 },
+                    new TelemetryDistributionItem { Label = "1.8.1.12", ValueText = "3,104", NumericValue = 3104, SharePercent = 30 },
+                    new TelemetryDistributionItem { Label = "1.8.1.11", ValueText = "1,892", NumericValue = 1892, SharePercent = 18 },
+                    new TelemetryDistributionItem { Label = "1.8.1.9", ValueText = "1,021", NumericValue = 1021, SharePercent = 10 }
                 },
                 EnvironmentDistribution = new List<TelemetryDistributionItem>
                 {
-                    new TelemetryDistributionItem { Label = "prod", ValueText = "10,012", SharePercent = 96 },
-                    new TelemetryDistributionItem { Label = "dev", ValueText = "285", SharePercent = 4 }
+                    new TelemetryDistributionItem { Label = "prod", ValueText = "10,012", NumericValue = 10012, SharePercent = 96 },
+                    new TelemetryDistributionItem { Label = "dev", ValueText = "285", NumericValue = 285, SharePercent = 4 }
                 },
                 OsDistribution = new List<TelemetryDistributionItem>
                 {
-                    new TelemetryDistributionItem { Label = "Windows 11", ValueText = "7,842", SharePercent = 68 },
-                    new TelemetryDistributionItem { Label = "Windows 10", ValueText = "3,671", SharePercent = 32 }
+                    new TelemetryDistributionItem { Label = "Windows 11", ValueText = "7,842", NumericValue = 7842, SharePercent = 68 },
+                    new TelemetryDistributionItem { Label = "Windows 10", ValueText = "3,671", NumericValue = 3671, SharePercent = 32 }
                 }
             };
             state.TelemetryIssues.Add(new DeveloperTelemetryIssue

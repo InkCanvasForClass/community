@@ -352,6 +352,9 @@
   <data name="Telemetry_DisconnectedSummary" xml:space="preserve"><value>连接开发者平台后可查看遥测概览</value></data>
   <data name="Telemetry_DisconnectedTitle" xml:space="preserve"><value>尚未连接平台遥测</value></data>
   <data name="Telemetry_EnvironmentDistribution" xml:space="preserve"><value>环境分布</value></data>
+  <data name="Telemetry_HistoricalMergedNote" xml:space="preserve"><value>{0} 按历史合并</value></data>
+  <data name="Telemetry_HistoricalMergedVersion" xml:space="preserve"><value>{0}（历史合并）</value></data>
+  <data name="Telemetry_HistoricalVersionNormalized" xml:space="preserve"><value>已按发布历史修正遥测版本：{0}</value></data>
   <data name="Telemetry_IssueCount" xml:space="preserve"><value>发生 {0} 次</value></data>
   <data name="Telemetry_IssuesTitle" xml:space="preserve"><value>异常聚类</value></data>
   <data name="Telemetry_LastSeen" xml:space="preserve"><value>最近出现 {0}</value></data>

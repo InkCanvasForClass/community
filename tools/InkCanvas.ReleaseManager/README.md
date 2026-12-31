@@ -45,6 +45,7 @@ Device Flow 是无后端时的官方桌面登录方式，会比完整网页回�
 - 如果站点回调未回到本机，可在登录窗口切换到“手动令牌”，粘贴平台页面中的 `access_token` / `refresh_token`。
 - Access Token 过期时管理器会自动调用 `/accounts/token/refresh/`，并保存轮换后的 Refresh Token。
 - 凭证以 JSON 形式保存在 Windows Credential Manager，不写入普通设置文件。
+- 平台历史遥测中的纯数值版本会结合 `community-release` 的历史映射到真实发布标签；同一基础版本存在多个预览版时标记为“历史合并”，版本列表按语义版本号排序。
 
 使用的公开/平台接口：
 

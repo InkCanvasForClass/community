@@ -99,10 +99,14 @@ namespace InkCanvas.ReleaseManager.ViewModels
 
     internal sealed class TelemetryDataRowViewModel
     {
-        internal TelemetryDataRowViewModel(DeveloperTelemetryDataRow row)
+        internal TelemetryDataRowViewModel(
+            DeveloperTelemetryDataRow row,
+            string versionOverride = null)
         {
             DataType = row.DataType ?? string.Empty;
-            Version = row.Version ?? string.Empty;
+            Version = string.IsNullOrWhiteSpace(versionOverride)
+                ? row.Version ?? string.Empty
+                : versionOverride;
             Environment = row.Environment ?? string.Empty;
             DeviceId = row.DeviceId ?? string.Empty;
             ContentPreview = row.ContentPreview ?? string.Empty;
