@@ -73,7 +73,8 @@ namespace InkCanvas.DevTools
             new ProjectDefinition("InkCanvas.PluginSdk（DLL）", "InkCanvas.PluginSdk", false, null),
             new ProjectDefinition("InkCanvas.PptAgent.Contracts（DLL）", "InkCanvas.PPTAgent.Contracts", false, null),
             new ProjectDefinition("InkCanvas.SettingsTreeView", "InkCanvas.SettingsTreeView", true, "InkCanvas.SettingsTreeView.exe"),
-            new ProjectDefinition("InkCanvas.LiquidGlassMagHost", "InkCanvas.LiquidGlassMagHost", true, "InkCanvas.LiquidGlassMagHost.exe")
+            new ProjectDefinition("InkCanvas.LiquidGlassMagHost", "InkCanvas.LiquidGlassMagHost", true, "InkCanvas.LiquidGlassMagHost.exe"),
+            new ProjectDefinition("InkCanvas.ReleaseManager（发版管理器）", "tools/InkCanvas.ReleaseManager", true, "InkCanvas.ReleaseManager.exe")
         };
 
         public BuildRunner(string repositoryRoot)
