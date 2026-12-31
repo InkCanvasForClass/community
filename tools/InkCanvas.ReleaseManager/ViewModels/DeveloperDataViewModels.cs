@@ -61,11 +61,21 @@ namespace InkCanvas.ReleaseManager.ViewModels
         internal TelemetryIssueRowViewModel(DeveloperTelemetryIssue issue)
         {
             Id = issue.Id ?? string.Empty;
-            Title = string.IsNullOrWhiteSpace(issue.Title) ? "#" + Id : issue.Title;
+            string rawTitle = string.IsNullOrWhiteSpace(issue.Title)
+                ? "#" + Id
+                : issue.Title;
+            Title = BuildDisplayTitle(rawTitle, issue.SampleContent);
+            Fingerprint = issue.Fingerprint ?? string.Empty;
             Priority = issue.Priority ?? "normal";
             Status = issue.Status ?? "open";
             Count = issue.Count;
             AffectedUsersCount = issue.AffectedUsersCount;
+            SampleContentText = string.IsNullOrWhiteSpace(issue.SampleContent)
+                ? string.Empty
+                : TelemetryDataRowViewModel.FormatDetailContent(issue.SampleContent);
+            FullDetailsText = string.IsNullOrWhiteSpace(SampleContentText)
+                ? Title
+                : SampleContentText;
             var lastSeenTime = issue.LastSeen ?? issue.FirstSeen;
             string lastSeenText = lastSeenTime.HasValue
                 ? lastSeenTime.Value.ToLocalTime().ToString(
@@ -89,15 +99,58 @@ namespace InkCanvas.ReleaseManager.ViewModels
 
         public string Id { get; }
         public string Title { get; }
+        public string Fingerprint { get; }
         public string Priority { get; }
         public string Status { get; }
         public long Count { get; }
         public long AffectedUsersCount { get; }
+        public string SampleContentText { get; }
+        public string FullDetailsText { get; }
         public string CountText { get; }
         public string AffectedText { get; }
         public string LastSeenDisplay { get; }
         public string PriorityTone { get; }
         public string StatusTone { get; }
+
+        private static string BuildDisplayTitle(string title, string sampleContent)
+        {
+            if (string.IsNullOrWhiteSpace(title) ||
+                !title.TrimStart().StartsWith("{", StringComparison.Ordinal) ||
+                string.IsNullOrWhiteSpace(sampleContent))
+            {
+                return title;
+            }
+            try
+            {
+                using JsonDocument document = JsonDocument.Parse(sampleContent);
+                JsonElement root = document.RootElement;
+                if (root.ValueKind == JsonValueKind.Object &&
+                    root.TryGetProperty("crash_file", out JsonElement crashFile) &&
+                    crashFile.ValueKind == JsonValueKind.Object)
+                {
+                    string fileName = crashFile.TryGetProperty(
+                            "file_name",
+                            out JsonElement fileNameElement) &&
+                        fileNameElement.ValueKind == JsonValueKind.String
+                            ? fileNameElement.GetString()
+                            : string.Empty;
+                    return string.IsNullOrWhiteSpace(fileName)
+                        ? Loc.Get("Telemetry_IssueCrashTitle")
+                        : Loc.Format("Telemetry_IssueCrashFileTitle", fileName);
+                }
+                if (root.ValueKind == JsonValueKind.Object &&
+                    root.TryGetProperty("has_runtime_log", out JsonElement runtimeLog) &&
+                    runtimeLog.ValueKind == JsonValueKind.True)
+                {
+                    return Loc.Get("Telemetry_IssueRuntimeLogTitle");
+                }
+            }
+            catch (JsonException)
+            {
+                // Fall back to the server-provided title.
+            }
+            return title;
+        }
     }
 
     internal sealed class TelemetryFilterOption
@@ -132,6 +185,7 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 : versionOverride;
             Environment = row.Environment ?? string.Empty;
             DeviceId = row.DeviceId ?? string.Empty;
+            OperatingSystem = row.OperatingSystem ?? string.Empty;
             Timestamp = row.Timestamp;
             string content = !string.IsNullOrWhiteSpace(row.Content)
                 ? row.Content
@@ -159,6 +213,7 @@ namespace InkCanvas.ReleaseManager.ViewModels
         public string Version { get; }
         public string Environment { get; }
         public string DeviceId { get; }
+        public string OperatingSystem { get; }
         public DateTimeOffset? Timestamp { get; }
         public string FullContent { get; }
         public string ContentPreview { get; }
@@ -168,10 +223,10 @@ namespace InkCanvas.ReleaseManager.ViewModels
         public string MetaText =>
             string.Join(
                 " · ",
-                new[] { Version, Environment, DeviceId }
+                new[] { Version, Environment, OperatingSystem, DeviceId }
                     .Where(value => !string.IsNullOrWhiteSpace(value)));
 
-        private static string FormatDetailContent(string content)
+        internal static string FormatDetailContent(string content)
         {
             string value = (content ?? string.Empty).Trim();
             if (string.IsNullOrWhiteSpace(value))

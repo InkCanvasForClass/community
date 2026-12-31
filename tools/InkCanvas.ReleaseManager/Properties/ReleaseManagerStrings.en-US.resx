@@ -376,10 +376,22 @@
   <data name="Telemetry_FilterEnvironment" xml:space="preserve"><value>Environment</value></data>
   <data name="Telemetry_FilterTime" xml:space="preserve"><value>Time range</value></data>
   <data name="Telemetry_FilterVersion" xml:space="preserve"><value>Version</value></data>
+  <data name="Telemetry_FilterWindows" xml:space="preserve"><value>Windows version</value></data>
   <data name="Telemetry_HistoricalMergedNote" xml:space="preserve"><value>{0} merged from historical data</value></data>
   <data name="Telemetry_HistoricalMergedVersion" xml:space="preserve"><value>{0} (historical combined)</value></data>
   <data name="Telemetry_HistoricalVersionNormalized" xml:space="preserve"><value>Telemetry versions corrected from release history: {0}</value></data>
   <data name="Telemetry_IssueCount" xml:space="preserve"><value>{0} occurrences</value></data>
+  <data name="Telemetry_IssueCrashFileTitle" xml:space="preserve"><value>Crash log · {0}</value></data>
+  <data name="Telemetry_IssueCrashTitle" xml:space="preserve"><value>Crash log</value></data>
+  <data name="Telemetry_IssueDetailMeta" xml:space="preserve"><value>Issue #{0} · {1} · {2} · {3}</value></data>
+  <data name="Telemetry_IssueDetailTitle" xml:space="preserve"><value>Crash and issue details</value></data>
+  <data name="Telemetry_IssueFingerprint" xml:space="preserve"><value>Fingerprint: {0}</value></data>
+  <data name="Telemetry_IssueLogHeader" xml:space="preserve"><value>#{0} · {1}</value></data>
+  <data name="Telemetry_IssueLogsLoadFailed" xml:space="preserve"><value>Failed to load related logs: {0}</value></data>
+  <data name="Telemetry_IssueNoLogs" xml:space="preserve"><value>No related logs.</value></data>
+  <data name="Telemetry_IssueRelatedLogs" xml:space="preserve"><value>Related logs ({0})</value></data>
+  <data name="Telemetry_IssueRuntimeLogTitle" xml:space="preserve"><value>Runtime log</value></data>
+  <data name="Telemetry_IssueSampleContent" xml:space="preserve"><value>Sample report</value></data>
   <data name="Telemetry_IssuesTitle" xml:space="preserve"><value>Issue clusters</value></data>
   <data name="Telemetry_LastSeen" xml:space="preserve"><value>last seen {0}</value></data>
   <data name="Telemetry_LoadFailed" xml:space="preserve"><value>Telemetry load failed: {0}</value></data>

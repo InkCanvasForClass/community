@@ -636,8 +636,13 @@ namespace InkCanvas.ReleaseManager.Tests
                     }
                     if (target.StartsWith("/api/telemetry/issues/", StringComparison.Ordinal))
                     {
+                        if (target.EndsWith("/logs/", StringComparison.Ordinal))
+                        {
+                            return JsonResponse(
+                                "[{\"id\":\"log-1\",\"data_type\":\"log\",\"version\":\"1.8.1.9\",\"environment\":\"prod\",\"device_id\":\"\",\"timestamp\":\"2026-12-31T00:05:00Z\",\"content\":{\"id\":\"issue-device\",\"crash_file\":{\"content\":\"line1\\r\\nline2\"}}}]");
+                        }
                         return JsonResponse(
-                            "{\"results\":[{\"id\":\"issue-1\",\"title\":\"Crash in camera handoff\",\"priority\":\"high\",\"status\":\"open\",\"count\":7,\"affected_users_count\":3,\"last_seen\":\"2026-12-31T00:00:00Z\"}]}");
+                            "{\"results\":[{\"id\":\"issue-1\",\"title\":\"Crash in camera handoff\",\"fingerprint\":\"fp-1\",\"priority\":\"high\",\"status\":\"open\",\"count\":7,\"affected_users_count\":3,\"last_seen\":\"2026-12-31T00:00:00Z\",\"sample_content\":{\"has_crash_log\":true,\"crash_file\":{\"content\":\"boom\"}}}]}");
                     }
                     if (target.StartsWith("/api/telemetry/data/", StringComparison.Ordinal))
                     {
@@ -692,8 +697,22 @@ namespace InkCanvas.ReleaseManager.Tests
             List<DeveloperTelemetryIssue> issues = client.GetTelemetryIssuesAsync("7ee6a502")
                 .GetAwaiter()
                 .GetResult();
-            Check(issues.Count == 1 && issues[0].Count == 7 && issues[0].AffectedUsersCount == 3,
-                "telemetry issues should parse");
+            Check(issues.Count == 1 &&
+                  issues[0].Count == 7 &&
+                  issues[0].AffectedUsersCount == 3 &&
+                  issues[0].Fingerprint == "fp-1" &&
+                  issues[0].SampleContent.Contains("\"content\":\"boom\"", StringComparison.Ordinal),
+                "telemetry issues should parse sample content and fingerprints");
+
+            List<DeveloperTelemetryDataRow> issueLogs =
+                client.GetTelemetryIssueLogsAsync("issue-1")
+                    .GetAwaiter()
+                    .GetResult();
+            Check(issueLogs.Count == 1 &&
+                  issueLogs[0].DataType == "log" &&
+                  issueLogs[0].DeviceId == "issue-device" &&
+                  issueLogs[0].Content.Contains("line1", StringComparison.Ordinal),
+                "issue logs should parse full crash content and device fallback");
 
             List<DeveloperTelemetryDataRow> rows = client.GetRecentTelemetryAsync("7ee6a502")
                 .GetAwaiter()
@@ -951,6 +970,7 @@ namespace InkCanvas.ReleaseManager.Tests
                 Version = "1.8.1.13-preview1",
                 Environment = "prod",
                 DeviceId = "Device-A1",
+                OperatingSystem = "Windows 11",
                 Timestamp = now.AddMinutes(-20),
                 Content = "{\"message\":\"needle\"}"
             });
@@ -960,6 +980,7 @@ namespace InkCanvas.ReleaseManager.Tests
                 Version = "1.8.1.9",
                 Environment = "dev",
                 DeviceId = string.Empty,
+                OperatingSystem = "Windows 10",
                 Timestamp = now.AddHours(-2),
                 Content = "{\"crash_file\":{\"content\":\"needle\"}}"
             });
@@ -970,12 +991,14 @@ namespace InkCanvas.ReleaseManager.Tests
                       "trace",
                       "1.8.1.13-preview1",
                       "prod",
+                      "windows 11",
                       now),
                 "device ID search should be case-insensitive and combine with all filters");
             Check(!MainViewModel.MatchesRecentTelemetryFilter(
                       olderLog,
                       string.Empty,
                       "1h",
+                      string.Empty,
                       string.Empty,
                       string.Empty,
                       string.Empty,
@@ -988,6 +1011,7 @@ namespace InkCanvas.ReleaseManager.Tests
                       "log",
                       "1.8.1.9",
                       "dev",
+                      "windows 10",
                       now),
                 "keyword and exact type/version/environment filters should match");
             Check(!MainViewModel.MatchesRecentTelemetryFilter(
@@ -997,8 +1021,19 @@ namespace InkCanvas.ReleaseManager.Tests
                       "log",
                       string.Empty,
                       string.Empty,
+                      "windows 11",
                       now),
                 "data type filter should exclude other data types");
+            Check(!MainViewModel.MatchesRecentTelemetryFilter(
+                      recentTrace,
+                      string.Empty,
+                      "all",
+                      string.Empty,
+                      string.Empty,
+                      string.Empty,
+                      "Windows 10",
+                      now),
+                "Windows version filter should exclude other operating systems");
         }
 
         private static void TestBuiltInGitHubClientId()
@@ -1025,6 +1060,17 @@ namespace InkCanvas.ReleaseManager.Tests
                 "demo should include telemetry stats");
             Check(state.TelemetryIssues.Count > 0 && state.RecentTelemetry.Count > 0,
                 "demo should include issue clusters and recent telemetry");
+            Check(state.TelemetryIssues.All(issue =>
+                      !string.IsNullOrWhiteSpace(issue.SampleContent) &&
+                      !string.IsNullOrWhiteSpace(issue.Fingerprint)) &&
+                  state.RecentTelemetry.All(row =>
+                      !string.IsNullOrWhiteSpace(row.OperatingSystem)),
+                "demo data should include issue details and Windows versions");
+            var issueViewModel = new TelemetryIssueRowViewModel(state.TelemetryIssues[0]);
+            Check(!issueViewModel.Title.StartsWith("{", StringComparison.Ordinal) &&
+                  issueViewModel.FullDetailsText.Contains('\n') &&
+                  !issueViewModel.FullDetailsText.Contains("\\r\\n", StringComparison.Ordinal),
+                "crash issue rows should have a readable title and decoded full detail text");
         }
 
         private static void TestTelemetryVersionNormalization()

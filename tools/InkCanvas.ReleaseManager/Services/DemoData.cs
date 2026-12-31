@@ -275,21 +275,25 @@ namespace InkCanvas.ReleaseManager.Services
             {
                 Id = "telem-1042",
                 Title = "Vmr9Allocator: device removed during booth camera handoff",
+                Fingerprint = "6f4c5b893e1bc70d842c20d1ffc9ad11",
                 Priority = "high",
                 Status = "open",
                 Count = 27,
                 AffectedUsersCount = 11,
-                LastSeen = new DateTimeOffset(2026, 12, 31, 7, 42, 0, TimeSpan.FromHours(8))
+                LastSeen = new DateTimeOffset(2026, 12, 31, 7, 42, 0, TimeSpan.FromHours(8)),
+                SampleContent = "{\"has_crash_log\":true,\"has_runtime_log\":true,\"crash_file\":{\"file_type\":\"崩溃日志\",\"file_name\":\"Crash_2026-12-31-07-42-00.txt\",\"content\":\"[2026-12-31 07:41:58] UI线程未处理异常: Vmr9Allocator device removed\\r\\n[2026-12-31 07:42:00] 正在保存崩溃日志与运行状态\"}}"
             });
             state.TelemetryIssues.Add(new DeveloperTelemetryIssue
             {
                 Id = "telem-1038",
                 Title = "Manifest range probe timeout on fallback source",
+                Fingerprint = "21e91f1d7e7469fb509cf782a6909240",
                 Priority = "normal",
                 Status = "resolving",
                 Count = 14,
                 AffectedUsersCount = 8,
-                LastSeen = new DateTimeOffset(2026, 12, 30, 22, 18, 0, TimeSpan.FromHours(8))
+                LastSeen = new DateTimeOffset(2026, 12, 30, 22, 18, 0, TimeSpan.FromHours(8)),
+                SampleContent = "{\"error\":\"Manifest range probe timeout\",\"source\":\"fallback\",\"timeout_ms\":8000,\"retry_count\":2}"
             });
             state.RecentTelemetry.Add(new DeveloperTelemetryDataRow
             {
@@ -298,6 +302,7 @@ namespace InkCanvas.ReleaseManager.Services
                 Version = "1.8.1.13-preview1",
                 Environment = "prod",
                 DeviceId = "device-7fd2…",
+                OperatingSystem = "Windows 11",
                 Timestamp = new DateTimeOffset(2026, 12, 31, 7, 55, 12, TimeSpan.FromHours(8)),
                 Content = "{\"telemetry_level\":\"Basic\",\"update_channel\":\"Preview\",\"os\":\"Windows 11\",\"working_set_mb\":386,\"processor_count\":6,\"usage_stats\":{\"launch_count\":732,\"weekly_launch_count\":13,\"total_usage_seconds\":5568194,\"average_session_seconds\":7606.8},\"update_priority\":\"High\",\"usage_frequency\":\"High\"}",
                 ContentPreview = "{\"telemetry_level\":\"Basic\",\"update_channel\":\"Preview\",\"usage_stats\":{…}}"
@@ -309,6 +314,7 @@ namespace InkCanvas.ReleaseManager.Services
                 Version = "1.8.1.12",
                 Environment = "prod",
                 DeviceId = "device-22ab…",
+                OperatingSystem = "Windows 10",
                 Timestamp = new DateTimeOffset(2026, 12, 31, 7, 41, 3, TimeSpan.FromHours(8)),
                 Content = "{\"has_crash_log\":true,\"crash_file\":{\"file_name\":\"Crash_2026-12-31.txt\"}}",
                 ContentPreview = "{\"has_crash_log\":true,\"crash_file\":{\"file_name\":\"Crash_2026-12-31.txt\"}}"

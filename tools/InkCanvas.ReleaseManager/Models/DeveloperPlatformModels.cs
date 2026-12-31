@@ -81,12 +81,14 @@ namespace InkCanvas.ReleaseManager.Models
     {
         public string Id { get; set; } = string.Empty;
         public string Title { get; set; } = string.Empty;
+        public string Fingerprint { get; set; } = string.Empty;
         public string Priority { get; set; } = "normal";
         public string Status { get; set; } = "open";
         public long Count { get; set; }
         public long AffectedUsersCount { get; set; }
         public DateTimeOffset? FirstSeen { get; set; }
         public DateTimeOffset? LastSeen { get; set; }
+        public string SampleContent { get; set; } = string.Empty;
     }
 
     internal sealed class DeveloperTelemetryDataRow
@@ -96,6 +98,7 @@ namespace InkCanvas.ReleaseManager.Models
         public string Version { get; set; } = string.Empty;
         public string Environment { get; set; } = string.Empty;
         public string DeviceId { get; set; } = string.Empty;
+        public string OperatingSystem { get; set; } = string.Empty;
         public DateTimeOffset? Timestamp { get; set; }
         public string Content { get; set; } = string.Empty;
         public string ContentPreview { get; set; } = string.Empty;

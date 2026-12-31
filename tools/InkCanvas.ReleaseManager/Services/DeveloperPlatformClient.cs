@@ -184,12 +184,14 @@ namespace InkCanvas.ReleaseManager.Services
                 {
                     Id = ReadString(item, "id", "issue_id"),
                     Title = ReadString(item, "title", "message", "fingerprint"),
+                    Fingerprint = ReadString(item, "fingerprint") ?? string.Empty,
                     Priority = ReadString(item, "priority") ?? "normal",
                     Status = ReadString(item, "status") ?? "open",
                     Count = ReadLong(item, "count", "occurrences", "total_count"),
                     AffectedUsersCount = ReadLong(item, "affected_users_count", "affected_users"),
                     FirstSeen = ReadDate(item, "first_seen", "created_at"),
-                    LastSeen = ReadDate(item, "last_seen", "updated_at")
+                    LastSeen = ReadDate(item, "last_seen", "updated_at"),
+                    SampleContent = ReadJsonText(item, "sample_content")
                 });
             }
             return result;
@@ -218,30 +220,28 @@ namespace InkCanvas.ReleaseManager.Services
                 foreach (JsonElement item in EnumerateItems(document.RootElement))
                 {
                     added++;
-                    string content = item.TryGetProperty("content", out JsonElement contentElement)
-                        ? contentElement.ValueKind == JsonValueKind.String
-                            ? contentElement.GetString() ?? string.Empty
-                            : contentElement.GetRawText()
-                        : string.Empty;
-                    string deviceId = ReadString(item, "device_id");
-                    if (string.IsNullOrWhiteSpace(deviceId))
-                        deviceId = ReadTelemetryContentString(item, "id", "device_id");
-                    result.Add(new DeveloperTelemetryDataRow
-                    {
-                        Id = ReadString(item, "id"),
-                        DataType = ReadString(item, "data_type") ?? string.Empty,
-                        Version = ReadString(item, "version") ?? string.Empty,
-                        Environment = ReadString(item, "environment") ?? string.Empty,
-                        DeviceId = deviceId ?? string.Empty,
-                        Timestamp = ReadDate(item, "timestamp", "created_at"),
-                        Content = content,
-                        ContentPreview = content
-                    });
+                    result.Add(ParseTelemetryDataRow(item));
                 }
                 if (added < currentPageSize)
                     break;
                 page++;
             }
+            return result;
+        }
+
+        internal async Task<List<DeveloperTelemetryDataRow>> GetTelemetryIssueLogsAsync(
+            string issueId,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(issueId))
+                return new List<DeveloperTelemetryDataRow>();
+            using JsonDocument document = await GetAuthenticatedDocumentAsync(
+                    "telemetry/issues/" + Uri.EscapeDataString(issueId.Trim()) + "/logs/",
+                    cancellationToken)
+                .ConfigureAwait(false);
+            var result = new List<DeveloperTelemetryDataRow>();
+            foreach (JsonElement item in EnumerateItems(document.RootElement))
+                result.Add(ParseTelemetryDataRow(item));
             return result;
         }
 
@@ -573,6 +573,38 @@ namespace InkCanvas.ReleaseManager.Services
                     SharePercent = total > 0 ? Math.Clamp(item.value / total * 100d, 0, 100) : 0
                 })
                 .ToList();
+        }
+
+        private static DeveloperTelemetryDataRow ParseTelemetryDataRow(JsonElement item)
+        {
+            string content = ReadJsonText(item, "content");
+            string deviceId = ReadString(item, "device_id");
+            if (string.IsNullOrWhiteSpace(deviceId))
+                deviceId = ReadTelemetryContentString(item, "id", "device_id");
+            string operatingSystem = ReadTelemetryContentString(item, "os", "os_name");
+            if (string.IsNullOrWhiteSpace(operatingSystem))
+                operatingSystem = ReadString(item, "os_name", "os");
+            return new DeveloperTelemetryDataRow
+            {
+                Id = ReadString(item, "id"),
+                DataType = ReadString(item, "data_type") ?? string.Empty,
+                Version = ReadString(item, "version") ?? string.Empty,
+                Environment = ReadString(item, "environment") ?? string.Empty,
+                DeviceId = deviceId ?? string.Empty,
+                OperatingSystem = operatingSystem ?? string.Empty,
+                Timestamp = ReadDate(item, "timestamp", "created_at"),
+                Content = content,
+                ContentPreview = content
+            };
+        }
+
+        private static string ReadJsonText(JsonElement item, string propertyName)
+        {
+            if (!item.TryGetProperty(propertyName, out JsonElement value))
+                return string.Empty;
+            return value.ValueKind == JsonValueKind.String
+                ? value.GetString() ?? string.Empty
+                : value.GetRawText();
         }
 
         private static string ReadTelemetryContentString(

@@ -7,11 +7,26 @@ namespace InkCanvas.ReleaseManager.Views
     public partial class TelemetryDetailWindow : Window
     {
         internal TelemetryDetailWindow(TelemetryDataRowViewModel row)
+            : this(
+                Loc.Get("Telemetry_DetailTitle"),
+                row.MetaText + " \u00b7 " + row.TimestampText,
+                row.FullContent)
+        {
+        }
+
+        internal TelemetryDetailWindow(
+            string title,
+            string meta,
+            string content)
         {
             InitializeComponent();
-            Title = Loc.Get("Telemetry_DetailTitle");
-            MetaText.Text = row.MetaText + " · " + row.TimestampText;
-            ContentText.Text = row.FullContent;
+            string resolvedTitle = string.IsNullOrWhiteSpace(title)
+                ? Loc.Get("Telemetry_DetailTitle")
+                : title;
+            Title = resolvedTitle;
+            TitleText.Text = resolvedTitle;
+            MetaText.Text = meta ?? string.Empty;
+            ContentText.Text = content ?? string.Empty;
         }
 
         private void CloseButton_Click(object sender, RoutedEventArgs e)

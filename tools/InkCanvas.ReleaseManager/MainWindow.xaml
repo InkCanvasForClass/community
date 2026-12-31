@@ -2190,19 +2190,41 @@
                                                                            Margin="0,6,0,0"
                                                                            FontWeight="SemiBold"
                                                                            TextWrapping="Wrap" />
-                                                                <StackPanel Orientation="Horizontal"
-                                                                            Margin="0,5,0,0">
-                                                                    <TextBlock Text="{Binding CountText}"
-                                                                               Style="{StaticResource MutedText}" />
-                                                                    <TextBlock Text=" · "
-                                                                               Style="{StaticResource MutedText}" />
-                                                                    <TextBlock Text="{Binding AffectedText}"
-                                                                               Style="{StaticResource MutedText}" />
-                                                                    <TextBlock Text=" · "
-                                                                               Style="{StaticResource MutedText}" />
-                                                                    <TextBlock Text="{Binding LastSeenDisplay}"
-                                                                               Style="{StaticResource MutedText}" />
-                                                                </StackPanel>
+                                                                <Grid Margin="0,5,0,0">
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="*" />
+                                                                        <ColumnDefinition Width="Auto" />
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <StackPanel Orientation="Horizontal">
+                                                                        <TextBlock Text="{Binding CountText}"
+                                                                                   Style="{StaticResource MutedText}" />
+                                                                        <TextBlock Text=" · "
+                                                                                   Style="{StaticResource MutedText}" />
+                                                                        <TextBlock Text="{Binding AffectedText}"
+                                                                                   Style="{StaticResource MutedText}" />
+                                                                        <TextBlock Text=" · "
+                                                                                   Style="{StaticResource MutedText}" />
+                                                                        <TextBlock Text="{Binding LastSeenDisplay}"
+                                                                                   Style="{StaticResource MutedText}" />
+                                                                    </StackPanel>
+                                                                    <Button Grid.Column="1"
+                                                                            Padding="7,3"
+                                                                            MinHeight="27"
+                                                                            FontSize="11.5"
+                                                                            Style="{StaticResource GhostButton}"
+                                                                            Click="TelemetryIssueDetailButton_Click">
+                                                                        <StackPanel Orientation="Horizontal">
+                                                                            <TextBlock Text="&#xE946;"
+                                                                                       FontFamily="Segoe MDL2 Assets"
+                                                                                       FontSize="12"
+                                                                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                                                                       VerticalAlignment="Center" />
+                                                                            <TextBlock Text="{loc:Loc Telemetry_Details}"
+                                                                                       Margin="5,0,0,0"
+                                                                                       Foreground="{StaticResource TextSecondaryBrush}" />
+                                                                        </StackPanel>
+                                                                    </Button>
+                                                                </Grid>
                                                             </StackPanel>
                                                         </Border>
                                                     </DataTemplate>
@@ -2257,9 +2279,7 @@
                                                     <Grid Margin="0,8,0,0">
                                                         <Grid.ColumnDefinitions>
                                                             <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="6" />
-                                                            <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="6" />
+                                                            <ColumnDefinition Width="8" />
                                                             <ColumnDefinition Width="*" />
                                                         </Grid.ColumnDefinitions>
                                                         <StackPanel Grid.Column="0">
@@ -2278,7 +2298,22 @@
                                                                       SelectedValuePath="Value"
                                                                       SelectedValue="{Binding RecentTelemetryVersionFilter, Mode=TwoWay}" />
                                                         </StackPanel>
-                                                        <StackPanel Grid.Column="4">
+                                                    </Grid>
+                                                    <Grid Margin="0,8,0,0">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="8" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel Grid.Column="0">
+                                                            <TextBlock Text="{loc:Loc Telemetry_FilterWindows}"
+                                                                       Style="{StaticResource FieldLabelText}" />
+                                                            <ComboBox ItemsSource="{Binding RecentTelemetryOperatingSystemOptions}"
+                                                                      DisplayMemberPath="Label"
+                                                                      SelectedValuePath="Value"
+                                                                      SelectedValue="{Binding RecentTelemetryOperatingSystemFilter, Mode=TwoWay}" />
+                                                        </StackPanel>
+                                                        <StackPanel Grid.Column="2">
                                                             <TextBlock Text="{loc:Loc Telemetry_FilterEnvironment}"
                                                                        Style="{StaticResource FieldLabelText}" />
                                                             <ComboBox ItemsSource="{Binding RecentTelemetryEnvironmentOptions}"

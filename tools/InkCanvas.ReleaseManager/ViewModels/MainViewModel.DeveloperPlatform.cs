@@ -45,6 +45,7 @@ namespace InkCanvas.ReleaseManager.ViewModels
         private string _recentTelemetryDataTypeFilter = string.Empty;
         private string _recentTelemetryVersionFilter = string.Empty;
         private string _recentTelemetryEnvironmentFilter = string.Empty;
+        private string _recentTelemetryOperatingSystemFilter = string.Empty;
         private string _recentTelemetryCountText = string.Empty;
         private bool _hasMoreRecentTelemetry;
         private int _recentTelemetryVisibleCount = RecentTelemetryPageSize;
@@ -73,6 +74,8 @@ namespace InkCanvas.ReleaseManager.ViewModels
         public ObservableCollection<TelemetryFilterOption> RecentTelemetryVersionOptions { get; } =
             new ObservableCollection<TelemetryFilterOption>();
         public ObservableCollection<TelemetryFilterOption> RecentTelemetryEnvironmentOptions { get; } =
+            new ObservableCollection<TelemetryFilterOption>();
+        public ObservableCollection<TelemetryFilterOption> RecentTelemetryOperatingSystemOptions { get; } =
             new ObservableCollection<TelemetryFilterOption>();
 
         public AnnouncementRowViewModel SelectedAnnouncement
@@ -213,6 +216,19 @@ namespace InkCanvas.ReleaseManager.ViewModels
             set
             {
                 if (SetProperty(ref _recentTelemetryEnvironmentFilter, value ?? string.Empty) &&
+                    !_suppressRecentTelemetryRefresh)
+                {
+                    RefreshRecentTelemetryView(resetPage: true);
+                }
+            }
+        }
+
+        public string RecentTelemetryOperatingSystemFilter
+        {
+            get => _recentTelemetryOperatingSystemFilter;
+            set
+            {
+                if (SetProperty(ref _recentTelemetryOperatingSystemFilter, value ?? string.Empty) &&
                     !_suppressRecentTelemetryRefresh)
                 {
                     RefreshRecentTelemetryView(resetPage: true);
@@ -1002,16 +1018,30 @@ namespace InkCanvas.ReleaseManager.ViewModels
                     new TelemetryFilterOption(environment, environment));
             }
 
+            RecentTelemetryOperatingSystemOptions.Clear();
+            RecentTelemetryOperatingSystemOptions.Add(new TelemetryFilterOption(string.Empty, allLabel));
+            foreach (string operatingSystem in _allRecentTelemetry
+                         .Select(row => row.OperatingSystem)
+                         .Where(value => !string.IsNullOrWhiteSpace(value))
+                         .Distinct(StringComparer.OrdinalIgnoreCase)
+                         .OrderByDescending(value => value, StringComparer.OrdinalIgnoreCase))
+            {
+                RecentTelemetryOperatingSystemOptions.Add(
+                    new TelemetryFilterOption(operatingSystem, operatingSystem));
+            }
+
             _recentTelemetryDeviceFilter = string.Empty;
             _recentTelemetryTimeFilter = "all";
             _recentTelemetryDataTypeFilter = string.Empty;
             _recentTelemetryVersionFilter = string.Empty;
             _recentTelemetryEnvironmentFilter = string.Empty;
+            _recentTelemetryOperatingSystemFilter = string.Empty;
             OnPropertyChanged(nameof(RecentTelemetryDeviceFilter));
             OnPropertyChanged(nameof(RecentTelemetryTimeFilter));
             OnPropertyChanged(nameof(RecentTelemetryDataTypeFilter));
             OnPropertyChanged(nameof(RecentTelemetryVersionFilter));
             OnPropertyChanged(nameof(RecentTelemetryEnvironmentFilter));
+            OnPropertyChanged(nameof(RecentTelemetryOperatingSystemFilter));
             _suppressRecentTelemetryRefresh = false;
         }
 
@@ -1028,6 +1058,7 @@ namespace InkCanvas.ReleaseManager.ViewModels
                     _recentTelemetryDataTypeFilter,
                     _recentTelemetryVersionFilter,
                     _recentTelemetryEnvironmentFilter,
+                    _recentTelemetryOperatingSystemFilter,
                     now))
                 .ToList();
 
@@ -1058,6 +1089,7 @@ namespace InkCanvas.ReleaseManager.ViewModels
             string dataTypeFilter,
             string versionFilter,
             string environmentFilter,
+            string operatingSystemFilter,
             DateTimeOffset now)
         {
             if (row == null)
@@ -1076,6 +1108,14 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 !string.Equals(
                     row.Environment,
                     environmentFilter,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            if (!string.IsNullOrWhiteSpace(operatingSystemFilter) &&
+                !string.Equals(
+                    row.OperatingSystem,
+                    operatingSystemFilter,
                     StringComparison.OrdinalIgnoreCase))
             {
                 return false;
@@ -1107,6 +1147,7 @@ namespace InkCanvas.ReleaseManager.ViewModels
             return Contains(row.DeviceId, query) ||
                    Contains(row.Version, query) ||
                    Contains(row.Environment, query) ||
+                   Contains(row.OperatingSystem, query) ||
                    Contains(row.DataType, query) ||
                    Contains(row.ContentPreview, query);
         }
@@ -1202,16 +1243,19 @@ namespace InkCanvas.ReleaseManager.ViewModels
             RecentTelemetryTypeOptions.Clear();
             RecentTelemetryVersionOptions.Clear();
             RecentTelemetryEnvironmentOptions.Clear();
+            RecentTelemetryOperatingSystemOptions.Clear();
             _recentTelemetryDeviceFilter = string.Empty;
             _recentTelemetryTimeFilter = "all";
             _recentTelemetryDataTypeFilter = string.Empty;
             _recentTelemetryVersionFilter = string.Empty;
             _recentTelemetryEnvironmentFilter = string.Empty;
+            _recentTelemetryOperatingSystemFilter = string.Empty;
             OnPropertyChanged(nameof(RecentTelemetryDeviceFilter));
             OnPropertyChanged(nameof(RecentTelemetryTimeFilter));
             OnPropertyChanged(nameof(RecentTelemetryDataTypeFilter));
             OnPropertyChanged(nameof(RecentTelemetryVersionFilter));
             OnPropertyChanged(nameof(RecentTelemetryEnvironmentFilter));
+            OnPropertyChanged(nameof(RecentTelemetryOperatingSystemFilter));
             _suppressRecentTelemetryRefresh = false;
             _recentTelemetryVisibleCount = RecentTelemetryPageSize;
             HasMoreRecentTelemetry = false;

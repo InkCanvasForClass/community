@@ -376,10 +376,22 @@
   <data name="Telemetry_FilterEnvironment" xml:space="preserve"><value>环境</value></data>
   <data name="Telemetry_FilterTime" xml:space="preserve"><value>时间范围</value></data>
   <data name="Telemetry_FilterVersion" xml:space="preserve"><value>版本</value></data>
+  <data name="Telemetry_FilterWindows" xml:space="preserve"><value>Windows 版本</value></data>
   <data name="Telemetry_HistoricalMergedNote" xml:space="preserve"><value>{0} 按历史合并</value></data>
   <data name="Telemetry_HistoricalMergedVersion" xml:space="preserve"><value>{0}（历史合并）</value></data>
   <data name="Telemetry_HistoricalVersionNormalized" xml:space="preserve"><value>已按发布历史修正遥测版本：{0}</value></data>
   <data name="Telemetry_IssueCount" xml:space="preserve"><value>发生 {0} 次</value></data>
+  <data name="Telemetry_IssueCrashFileTitle" xml:space="preserve"><value>崩溃日志 · {0}</value></data>
+  <data name="Telemetry_IssueCrashTitle" xml:space="preserve"><value>崩溃日志</value></data>
+  <data name="Telemetry_IssueDetailMeta" xml:space="preserve"><value>Issue #{0} · {1} · {2} · {3}</value></data>
+  <data name="Telemetry_IssueDetailTitle" xml:space="preserve"><value>崩溃与异常详情</value></data>
+  <data name="Telemetry_IssueFingerprint" xml:space="preserve"><value>指纹：{0}</value></data>
+  <data name="Telemetry_IssueLogHeader" xml:space="preserve"><value>#{0} · {1}</value></data>
+  <data name="Telemetry_IssueLogsLoadFailed" xml:space="preserve"><value>关联日志加载失败：{0}</value></data>
+  <data name="Telemetry_IssueNoLogs" xml:space="preserve"><value>没有关联日志。</value></data>
+  <data name="Telemetry_IssueRelatedLogs" xml:space="preserve"><value>关联日志（{0}）</value></data>
+  <data name="Telemetry_IssueRuntimeLogTitle" xml:space="preserve"><value>运行日志</value></data>
+  <data name="Telemetry_IssueSampleContent" xml:space="preserve"><value>示例上报</value></data>
   <data name="Telemetry_IssuesTitle" xml:space="preserve"><value>异常聚类</value></data>
   <data name="Telemetry_LastSeen" xml:space="preserve"><value>最近出现 {0}</value></data>
   <data name="Telemetry_LoadFailed" xml:space="preserve"><value>遥测加载失败：{0}</value></data>

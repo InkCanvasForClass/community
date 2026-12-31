@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using InkCanvas.ReleaseManager.Localization;
@@ -151,6 +152,106 @@ namespace InkCanvas.ReleaseManager
                     Owner = this
                 }.ShowDialog();
             }
+        }
+
+        private async void TelemetryIssueDetailButton_Click(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.DataContext is not TelemetryIssueRowViewModel issue)
+                return;
+
+            string content = issue.FullDetailsText;
+            if (_viewModel.IsDemoMode)
+            {
+                content = BuildIssueDetailContent(
+                    issue,
+                    Array.Empty<DeveloperTelemetryDataRow>());
+            }
+            else
+            {
+                try
+                {
+                    System.Collections.Generic.List<DeveloperTelemetryDataRow> logs =
+                        await _viewModel.DeveloperClient.GetTelemetryIssueLogsAsync(issue.Id);
+                    content = BuildIssueDetailContent(issue, logs);
+                }
+                catch (Exception ex)
+                {
+                    content += Environment.NewLine + Environment.NewLine +
+                               Loc.Format("Telemetry_IssueLogsLoadFailed", ex.Message);
+                }
+            }
+
+            string meta = issue.Title;
+            if (!string.IsNullOrWhiteSpace(issue.Fingerprint))
+            {
+                meta += Environment.NewLine +
+                        Loc.Format("Telemetry_IssueFingerprint", issue.Fingerprint);
+            }
+            meta += Environment.NewLine + Loc.Format(
+                "Telemetry_IssueDetailMeta",
+                issue.Id,
+                issue.CountText,
+                issue.AffectedText,
+                issue.LastSeenDisplay);
+
+            new TelemetryDetailWindow(
+                Loc.Get("Telemetry_IssueDetailTitle"),
+                meta,
+                content)
+            {
+                Owner = this
+            }.ShowDialog();
+        }
+
+        private static string BuildIssueDetailContent(
+            TelemetryIssueRowViewModel issue,
+            System.Collections.Generic.IReadOnlyList<DeveloperTelemetryDataRow> logs)
+        {
+            var sections = new System.Collections.Generic.List<string>();
+            if (!string.IsNullOrWhiteSpace(issue.SampleContentText))
+            {
+                sections.Add(
+                    Loc.Get("Telemetry_IssueSampleContent") +
+                    Environment.NewLine +
+                    issue.SampleContentText);
+            }
+
+            if (logs != null && logs.Count > 0)
+            {
+                var builder = new StringBuilder();
+                builder.Append(Loc.Format("Telemetry_IssueRelatedLogs", logs.Count));
+                for (int index = 0; index < logs.Count; index++)
+                {
+                    DeveloperTelemetryDataRow log = logs[index];
+                    string summary = string.Join(
+                        " · ",
+                        new[]
+                        {
+                            log.DataType,
+                            log.Version,
+                            log.Environment,
+                            log.OperatingSystem,
+                            log.DeviceId,
+                            log.Timestamp?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")
+                        }.Where(value => !string.IsNullOrWhiteSpace(value)));
+                    builder.AppendLine();
+                    builder.AppendLine();
+                    builder.AppendLine(Loc.Format(
+                        "Telemetry_IssueLogHeader",
+                        index + 1,
+                        summary));
+                    builder.Append(TelemetryDataRowViewModel.FormatDetailContent(log.Content));
+                }
+                sections.Add(builder.ToString().TrimEnd());
+            }
+            else if (sections.Count > 0)
+            {
+                sections.Add(Loc.Get("Telemetry_IssueNoLogs"));
+            }
+
+            return sections.Count == 0
+                ? issue.Title
+                : string.Join(Environment.NewLine + Environment.NewLine, sections);
         }
 
         private void LoadMoreRecentTelemetryButton_Click(object sender, RoutedEventArgs e)
