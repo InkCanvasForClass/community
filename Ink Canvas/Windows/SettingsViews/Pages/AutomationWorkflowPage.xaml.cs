@@ -124,6 +124,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             CardAutoFoldInEasiNote.IsOn = auto.IsAutoFoldInEasiNote;
             CardAutoFoldInElectronicNote.IsOn = auto.IsAutoFoldInElectronicNote;
             CardAutoFoldInEasiCamera.IsOn = auto.IsAutoFoldInEasiCamera;
+            CardAutoFoldInAnyuCamera.IsOn = auto.IsAutoFoldInAnyuCamera;
             CardAutoFoldInEasiNote3.IsOn = auto.IsAutoFoldInEasiNote3;
             CardAutoFoldInEasiNote3C.IsOn = auto.IsAutoFoldInEasiNote3C;
             CardAutoFoldInEasiNote5C.IsOn = auto.IsAutoFoldInEasiNote5C;
@@ -226,6 +227,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         { if (!_isLoaded) return; SettingsManager.Settings.Automation.IsAutoFoldInElectronicNote = CardAutoFoldInElectronicNote.IsOn; SettingsManager.SaveSettingsToFile(); SettingsActionHub.OnAutoFoldChanged(); }
         private void ToggleSwitchAutoFoldInEasiCamera_Toggled(object sender, RoutedEventArgs e)
         { if (!_isLoaded) return; SettingsManager.Settings.Automation.IsAutoFoldInEasiCamera = CardAutoFoldInEasiCamera.IsOn; SettingsManager.SaveSettingsToFile(); SettingsActionHub.OnAutoFoldChanged(); }
+        private void ToggleSwitchAutoFoldInAnyuCamera_Toggled(object sender, RoutedEventArgs e)
+        { if (!_isLoaded) return; SettingsManager.Settings.Automation.IsAutoFoldInAnyuCamera = CardAutoFoldInAnyuCamera.IsOn; SettingsManager.SaveSettingsToFile(); SettingsActionHub.OnAutoFoldChanged(); }
         private void ToggleSwitchAutoFoldInEasiNote3_Toggled(object sender, RoutedEventArgs e)
         { if (!_isLoaded) return; SettingsManager.Settings.Automation.IsAutoFoldInEasiNote3 = CardAutoFoldInEasiNote3.IsOn; SettingsManager.SaveSettingsToFile(); SettingsActionHub.OnAutoFoldChanged(); }
         private void ToggleSwitchAutoFoldInEasiNote3C_Toggled(object sender, RoutedEventArgs e)

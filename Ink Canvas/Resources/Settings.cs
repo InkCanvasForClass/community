@@ -1934,6 +1934,7 @@ namespace Ink_Canvas
             IsAutoFoldInEasiNote
             || IsAutoFoldInElectronicNote
             || IsAutoFoldInEasiCamera
+            || IsAutoFoldInAnyuCamera
             || IsAutoFoldInEasiNote3C
             || IsAutoFoldInEasiNote5C
             || IsAutoFoldInSeewoPincoTeacher
@@ -1976,6 +1977,12 @@ namespace Ink_Canvas
 
         [JsonProperty("isAutoFoldInEasiCamera")]
         public bool IsAutoFoldInEasiCamera { get; set; }
+
+        /// <summary>
+        /// Anyu视频展台（进程名 AnyuCamera）。希沃视频展台的换壳版本，收纳逻辑与希沃视频展台一致。
+        /// </summary>
+        [JsonProperty("isAutoFoldInAnyuCamera")]
+        public bool IsAutoFoldInAnyuCamera { get; set; }
 
         [JsonProperty("isAutoFoldInEasiNote3")]
         public bool IsAutoFoldInEasiNote3 { get; set; }

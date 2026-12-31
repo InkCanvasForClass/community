@@ -230,6 +230,12 @@
                     </handy:SettingsCard.HeaderIcon>
                     <handy:Switch x:Name="CardAutoFoldInOldZyBoard" Toggled="ToggleSwitchAutoFoldInOldZyBoard_Toggled" />
                   </handy:SettingsCard>
+                  <handy:SettingsCard Header="{x:Static props:AutomationStrings.AutoFold_App_AnyuCamera}">
+                    <handy:SettingsCard.HeaderIcon>
+                      <Image Width="20" Height="20" Source="/Resources/Icons-png/AnyuCamera.png" />
+                    </handy:SettingsCard.HeaderIcon>
+                    <handy:Switch x:Name="CardAutoFoldInAnyuCamera" Toggled="ToggleSwitchAutoFoldInAnyuCamera_Toggled" />
+                  </handy:SettingsCard>
                 </handy:SettingsExpander.Items>
               </handy:SettingsExpander>
               <controls:LabeledSettingsCard Name="CardAutoFoldInPPTSlideShow" Header="{x:Static props:AutomationStrings.Automation_AutoFoldInPPT}" Toggled="ToggleSwitchAutoFoldInPPTSlideShow_Toggled">

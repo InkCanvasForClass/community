@@ -860,6 +860,10 @@ namespace Ink_Canvas
                     {
                         return true;
                     }
+                    else if (Settings.Automation.IsAutoFoldInAnyuCamera && windowProcessName == "AnyuCamera")
+                    {
+                        return true;
+                    }
                     else if (Settings.Automation.IsAutoFoldInEasiCamera && windowProcessName == "EasiCamera")
                     {
                         return true;
@@ -992,6 +996,8 @@ namespace Ink_Canvas
                     }
                     else if (Settings.Automation.IsAutoFoldInElectronicNote && windowProcessName == "ElectronicNote")
                         return true;
+                    else if (Settings.Automation.IsAutoFoldInAnyuCamera && windowProcessName == "AnyuCamera")
+                        return true;
                     else if (Settings.Automation.IsAutoFoldInEasiCamera && windowProcessName == "EasiCamera")
                         return true;
                     else if (Settings.Automation.IsAutoFoldInEasiNote5C && windowProcessName == "EasiNote5C")
@@ -1093,6 +1099,8 @@ namespace Ink_Canvas
                 }
                 else if (Settings.Automation.IsAutoFoldInElectronicNote && windowProcessName == "ElectronicNote")
                     return true;
+                else if (Settings.Automation.IsAutoFoldInAnyuCamera && windowProcessName == "AnyuCamera")
+                    return true;
                 else if (Settings.Automation.IsAutoFoldInEasiCamera && windowProcessName == "EasiCamera")
                     return true;
                 else if (Settings.Automation.IsAutoFoldInEasiNote5C && windowProcessName == "EasiNote5C")
@@ -1184,6 +1192,11 @@ namespace Ink_Canvas
                     }
                 }
                 else if (Settings.Automation.IsAutoFoldInElectronicNote && windowProcessName == "ElectronicNote" &&
+                         foregroundWindow.IsFullScreen)
+                {
+                    return true;
+                }
+                else if (Settings.Automation.IsAutoFoldInAnyuCamera && windowProcessName == "AnyuCamera" &&
                          foregroundWindow.IsFullScreen)
                 {
                     return true;

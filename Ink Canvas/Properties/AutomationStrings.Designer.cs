@@ -44,6 +44,8 @@ namespace Ink_Canvas.Properties
 
         public static string AutoFold_App_AdmoxBooth => ResourceManager.GetString(nameof(AutoFold_App_AdmoxBooth), _resourceCulture);
 
+        public static string AutoFold_App_AnyuCamera => ResourceManager.GetString(nameof(AutoFold_App_AnyuCamera), _resourceCulture);
+
         public static string AutoFold_App_ElectronicNote => ResourceManager.GetString(nameof(AutoFold_App_ElectronicNote), _resourceCulture);
 
         public static string AutoFold_App_HiteBoard => ResourceManager.GetString(nameof(AutoFold_App_HiteBoard), _resourceCulture);

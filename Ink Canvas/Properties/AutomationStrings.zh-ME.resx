@@ -48,6 +48,9 @@
   <data name="AutoFold_App_AdmoxBooth" xml:space="preserve">
     <value>安道展台</value>
   </data>
+  <data name="AutoFold_App_AnyuCamera" xml:space="preserve">
+    <value>Anyu视频展台</value>
+  </data>
   <data name="AutoFold_App_ElectronicNote" xml:space="preserve">
     <value>电子白板（鑫城OEM）</value>
   </data>

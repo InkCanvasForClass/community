@@ -1281,6 +1281,7 @@ namespace Ink_Canvas
             Settings.Automation.IsAutoFoldInEasiNote = true;
             Settings.Automation.IsAutoFoldInEasiNoteIgnoreDesktopAnno = true;
             Settings.Automation.IsAutoFoldInEasiCamera = true;
+            Settings.Automation.IsAutoFoldInAnyuCamera = false;
             Settings.Automation.IsAutoFoldInEasiNote3C = false;
             Settings.Automation.IsAutoFoldInEasiNote3 = false;
             Settings.Automation.IsAutoFoldInEasiNote5C = true;
