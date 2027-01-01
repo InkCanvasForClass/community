@@ -723,6 +723,7 @@ namespace Ink_Canvas
 
                 BorderStrokeSelectionClone.Background = Brushes.Transparent;
                 UpdateSelectionDisplay();
+                SetGeometryConstructionSelectionInputMode(geometryDescriptor != null);
                 return;
             }
 
