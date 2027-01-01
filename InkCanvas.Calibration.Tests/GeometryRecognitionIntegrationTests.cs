@@ -52,7 +52,8 @@ namespace InkCanvas.Calibration.Tests
         private static void GeometryRecognitionReplacesTwoDimensionalSquare()
         {
             var strokes = CreateSquare();
-            var result = GeometryRecognitionWpfBackend.Recognize2D(strokes);
+            var result = WaitWithDispatcher(InkRecognitionManager.Instance.RecognizeShapeAsync(
+                strokes, ShapeRecognitionEngineMode.GeometryRecognition));
             Require(result.IsSuccess, "GeometryRecognition must recognize a four-stroke 2D square");
             Require(result.ShapeName == "Square" || result.ShapeName == "Rectangle" ||
                     result.ShapeName == "Quadrilateral",
