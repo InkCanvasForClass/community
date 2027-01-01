@@ -31,4 +31,6 @@ jobs:
             exit 0
           }
           git commit -m "[net6 only] Refresh GeometryRecognition lock hashes [lock-refresh]"
+          git fetch origin feat/net6-geometryrecognition-0.4.0
+          git rebase origin/feat/net6-geometryrecognition-0.4.0
           git push origin HEAD:feat/net6-geometryrecognition-0.4.0
