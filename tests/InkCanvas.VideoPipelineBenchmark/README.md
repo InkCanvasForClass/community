@@ -35,6 +35,13 @@
 .\InkCanvas.VideoPipelineBenchmark.exe --mode full --camera-only
 ```
 
+摄像头被遮挡、镜头全黑或远程无人值守时，自动曝光可能把帧率压到 5 fps 左右。
+可强制最短手动曝光后再测，程序会在每个模式结束后恢复摄像头原曝光：
+
+```powershell
+.\InkCanvas.VideoPipelineBenchmark.exe --mode full --camera-only --manual-exposure
+```
+
 ## 输出
 
 结果同时打印到控制台，并写入 exe 旁边的

@@ -41,6 +41,7 @@ namespace InkCanvas.Calibration.Tests
             Format.B8G8R8A8_UNorm,
             Format.B8G8R8X8_UNorm
         };
+        private static bool _forceManualExposure;
 
         public static bool TryDispatch(string[] args, out int exitCode)
         {
@@ -73,6 +74,8 @@ namespace InkCanvas.Calibration.Tests
             int fps = ParseIntArgument(args, "--fps", 60);
             int seconds = ParseIntArgument(args, "--seconds", 5);
             string mode = ArgumentValue(args, "--mode") ?? "probe";
+            _forceManualExposure =
+                Array.IndexOf(args, "--manual-exposure") >= 0;
 
             if (string.Equals(mode, "synthetic", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(mode, "synthetic-matrix", StringComparison.OrdinalIgnoreCase))
@@ -836,7 +839,8 @@ namespace InkCanvas.Calibration.Tests
                 requestedFps,
                 subtype,
                 mode.StartsWith("buffercb", StringComparison.OrdinalIgnoreCase),
-                mode.EndsWith("-copy", StringComparison.OrdinalIgnoreCase)))
+                mode.EndsWith("-copy", StringComparison.OrdinalIgnoreCase),
+                _forceManualExposure))
             {
                 if (session == null)
                 {
@@ -852,6 +856,7 @@ namespace InkCanvas.Calibration.Tests
                     $"  negotiated={session.Width}x{session.Height} " +
                     $"{session.Fps:F3} fps subtype={FormatName(session.NegotiatedSubtype)} " +
                     $"stride={session.Stride} ringCapacity={session.BufferBytes} bytes");
+                Console.WriteLine("  " + session.ExposureDescription);
                 session.Start();
                 Thread.Sleep(TimeSpan.FromSeconds(Math.Max(1, seconds)));
                 CaptureStats stats = session.StopAndSnapshot();
@@ -1061,6 +1066,140 @@ namespace InkCanvas.Calibration.Tests
             public long Discontinuities;
         }
 
+        private sealed class ExposureState : IDisposable
+        {
+            private object _controlObject;
+            private IAMCameraControl _control;
+            private int _originalValue;
+            private CameraControlFlags _originalFlags;
+            private bool _changed;
+            private bool _disposed;
+
+            public string Description { get; private set; } = "exposure=unavailable";
+
+            internal static ExposureState Configure(
+                IGraphBuilder graph,
+                IBaseFilter capture,
+                bool forceManual)
+            {
+                var state = new ExposureState();
+                ICaptureGraphBuilder2 builder = null;
+                try
+                {
+                    builder = (ICaptureGraphBuilder2)new CaptureGraphBuilder2();
+                    builder.SetFiltergraph(graph);
+                    int hr = builder.FindInterface(
+                        PinCategory.Capture,
+                        MediaType.Video,
+                        capture,
+                        typeof(IAMCameraControl).GUID,
+                        out object controlObject);
+                    if (hr < 0 || controlObject == null)
+                    {
+                        state.Description =
+                            $"exposure=unavailable(0x{hr:X8})";
+                        return state;
+                    }
+
+                    state._controlObject = controlObject;
+                    state._control = controlObject as IAMCameraControl;
+                    if (state._control == null)
+                    {
+                        state.Description = "exposure=interface-missing";
+                        return state;
+                    }
+
+                    hr = state._control.Get(
+                        CameraControlProperty.Exposure,
+                        out state._originalValue,
+                        out state._originalFlags);
+                    if (hr < 0)
+                    {
+                        state.Description =
+                            $"exposure=get-failed(0x{hr:X8})";
+                        return state;
+                    }
+
+                    string rangeText = string.Empty;
+                    if (state._control.GetRange(
+                            CameraControlProperty.Exposure,
+                            out int minimum,
+                            out int maximum,
+                            out int step,
+                            out int defaultValue,
+                            out CameraControlFlags rangeFlags) >= 0)
+                    {
+                        rangeText =
+                            $" range=[{minimum},{maximum}] step={step} " +
+                            $"default={defaultValue} caps={rangeFlags}";
+                        if (forceManual)
+                        {
+                            int setHr = state._control.Set(
+                                CameraControlProperty.Exposure,
+                                minimum,
+                                CameraControlFlags.Manual);
+                            if (setHr >= 0)
+                            {
+                                state._changed = true;
+                                state._control.Get(
+                                    CameraControlProperty.Exposure,
+                                    out int actual,
+                                    out CameraControlFlags actualFlags);
+                                state.Description =
+                                    $"exposure=manual/{actual}[{actualFlags}] " +
+                                    $"original={state._originalValue}[{state._originalFlags}]" +
+                                    rangeText;
+                                return state;
+                            }
+                            state.Description =
+                                $"exposure=manual-set-failed(0x{setHr:X8}) " +
+                                $"original={state._originalValue}[{state._originalFlags}]" +
+                                rangeText;
+                            return state;
+                        }
+                    }
+
+                    state.Description =
+                        $"exposure={state._originalValue}[{state._originalFlags}]" +
+                        rangeText;
+                    return state;
+                }
+                catch (Exception ex)
+                {
+                    state.Description = "exposure=error:" + ex.Message;
+                    return state;
+                }
+                finally
+                {
+                    if (builder != null)
+                        Marshal.ReleaseComObject(builder);
+                }
+            }
+
+            public void Dispose()
+            {
+                if (_disposed)
+                    return;
+                _disposed = true;
+                if (_changed && _control != null)
+                {
+                    try
+                    {
+                        _control.Set(
+                            CameraControlProperty.Exposure,
+                            _originalValue,
+                            _originalFlags);
+                    }
+                    catch
+                    {
+                    }
+                }
+                _control = null;
+                ReleaseCom(_controlObject);
+                _controlObject = null;
+            }
+        }
+
         private sealed class DirectShowCaptureSession : IDisposable
         {
             private readonly IGraphBuilder _graph;
@@ -1070,6 +1209,7 @@ namespace InkCanvas.Calibration.Tests
             private readonly ISampleGrabber _sampleGrabber;
             private readonly IBaseFilter _nullRenderer;
             private readonly CaptureCallback _callback;
+            private readonly ExposureState _exposure;
             private readonly Stopwatch _clock = new();
             private bool _started;
             private bool _disposed;
@@ -1081,6 +1221,7 @@ namespace InkCanvas.Calibration.Tests
                 ISampleGrabber sampleGrabber,
                 IBaseFilter nullRenderer,
                 CaptureCallback callback,
+                ExposureState exposure,
                 int width,
                 int height,
                 double fps,
@@ -1095,6 +1236,7 @@ namespace InkCanvas.Calibration.Tests
                 _sampleGrabber = sampleGrabber;
                 _nullRenderer = nullRenderer;
                 _callback = callback;
+                _exposure = exposure;
                 Width = width;
                 Height = height;
                 Fps = fps;
@@ -1109,6 +1251,8 @@ namespace InkCanvas.Calibration.Tests
             internal int Stride { get; }
             internal int BufferBytes { get; }
             internal Guid NegotiatedSubtype { get; }
+            internal string ExposureDescription =>
+                _exposure?.Description ?? "exposure=unavailable";
 
             internal static DirectShowCaptureSession TryCreate(
                 string cameraName,
@@ -1117,7 +1261,8 @@ namespace InkCanvas.Calibration.Tests
                 double requestedFps,
                 Guid subtype,
                 bool bufferCallback,
-                bool copyFrame)
+                bool copyFrame,
+                bool forceManualExposure)
             {
                 DsDevice device = DsDevice.GetDevicesOfCat(FilterCategory.VideoInputDevice)
                     .FirstOrDefault(d => string.Equals(
@@ -1134,6 +1279,7 @@ namespace InkCanvas.Calibration.Tests
                 ISampleGrabber grabber = null;
                 IBaseFilter nullRenderer = null;
                 AMMediaType selectedType = null;
+                ExposureState exposure = null;
                 try
                 {
                     graph = (IGraphBuilder)new FilterGraphNoThread();
@@ -1305,26 +1451,29 @@ namespace InkCanvas.Calibration.Tests
 
                     DsUtils.FreeAMMediaType(selectedType);
                     selectedType = null;
-                    return new DirectShowCaptureSession(
+                    exposure = ExposureState.Configure(
+                        graph, capture, forceManualExposure);
+                    var session = new DirectShowCaptureSession(
                         graph,
                         capture,
                         grabberFilter,
                         grabber,
                         nullRenderer,
                         callback,
+                        exposure,
                         selectedInfo.Width,
                         selectedInfo.Height,
                         selectedInfo.Fps,
                         selectedInfo.Stride,
                         bufferBytes,
-                        subtype)
-                    {
-                        // Ownership moved to this session.
-                    };
+                        subtype);
+                    exposure = null;
+                    return session;
                 }
                 catch (Exception ex)
                 {
                     Console.WriteLine("  graph build exception: " + ex.Message);
+                    exposure?.Dispose();
                     ReleaseCom(nullRenderer, grabber, grabberFilter, capture, graph);
                     return null;
                 }
@@ -1366,6 +1515,8 @@ namespace InkCanvas.Calibration.Tests
                 try { _control.Stop(); }
                 catch { }
                 try { _sampleGrabber.SetCallback(null, 0); }
+                catch { }
+                try { _exposure?.Dispose(); }
                 catch { }
                 ReleaseCom(
                     _nullRenderer,
