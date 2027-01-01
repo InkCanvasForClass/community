@@ -158,35 +158,66 @@ namespace InkCanvas.Calibration.Tests
                     : new List<string> { requestedCamera };
             }
 
-            string[] captureModes =
-            {
-                "samplecb-noop",
-                "samplecb-copy",
-                "buffercb-copy"
-            };
             int captureSeconds = Math.Clamp(seconds, 2, 3);
+            string formatFilter = ArgumentValue(args, "--format");
             foreach (string camera in cameras)
             {
-                HashSet<string> advertised = EnumerateDirectShowFormats(camera);
-                if (advertised.Count == 0)
+                List<CameraFormatCapability> capabilities =
+                    EnumerateDirectShowCapabilities(camera);
+                if (capabilities.Count == 0)
                     continue;
                 Console.WriteLine();
-                string[] formats = ArgumentValue(args, "--format") is { } requestedFormat
-                    ? new[] { requestedFormat }
-                    : GetCaptureFormats(advertised);
-                foreach (string formatName in formats)
+                if (!string.IsNullOrWhiteSpace(formatFilter))
                 {
-                    Guid? subtype = ParseSubtype(formatName);
-                    if (subtype == null)
-                        continue;
-                    foreach (string captureMode in captureModes)
-                    {
-                        RunCapture(
-                            camera, width, height, fps, subtype.Value,
-                            formatName, captureMode, captureSeconds);
-                    }
+                    capabilities = capabilities
+                        .Where(c => string.Equals(
+                            c.FormatName, formatFilter,
+                            StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+                }
+
+                foreach (CameraFormatCapability capability in capabilities)
+                {
+                    RunCapture(
+                        camera,
+                        capability.Width,
+                        capability.Height,
+                        capability.Fps,
+                        capability.SubType,
+                        capability.FormatName,
+                        "samplecb-noop",
+                        captureSeconds);
+                }
+
+                CameraFormatCapability heaviest = capabilities
+                    .OrderByDescending(c => (double)c.Width * c.Height * c.Fps)
+                    .ThenByDescending(c => c.FormatName == "YUY2")
+                    .FirstOrDefault();
+                if (heaviest != null)
+                {
+                    RunCapture(
+                        camera,
+                        heaviest.Width,
+                        heaviest.Height,
+                        heaviest.Fps,
+                        heaviest.SubType,
+                        heaviest.FormatName,
+                        "samplecb-copy",
+                        captureSeconds);
+                    RunCapture(
+                        camera,
+                        heaviest.Width,
+                        heaviest.Height,
+                        heaviest.Fps,
+                        heaviest.SubType,
+                        heaviest.FormatName,
+                        "buffercb-copy",
+                        captureSeconds);
                 }
             }
+
+            if (Array.IndexOf(args, "--camera-only") >= 0)
+                return;
 
             Console.WriteLine();
             Console.WriteLine("== synthetic 4K60 presentation matrix ==");
@@ -256,23 +287,7 @@ namespace InkCanvas.Calibration.Tests
             Console.WriteLine("== DirectShow video devices ==");
             foreach (DsDevice device in devices)
                 Console.WriteLine("  " + device.Name);
-            var result = new List<string>();
-            if (devices.Length == 0)
-                return result;
-            string[] virtualMarkers =
-            {
-                "OBS", "DroidCam", "Kwai", "Virtual", "GameViewer", "ManyCam", "Snap Camera"
-            };
-            foreach (DsDevice device in devices)
-            {
-                bool isVirtual = virtualMarkers.Any(marker =>
-                    device.Name.IndexOf(marker, StringComparison.OrdinalIgnoreCase) >= 0);
-                if (!isVirtual)
-                    result.Add(device.Name);
-            }
-            if (result.Count == 0)
-                result.Add(devices[0].Name);
-            return result;
+            return devices.Select(d => d.Name).ToList();
         }
 
         private static string[] GetCaptureFormats(HashSet<string> advertised)
@@ -696,8 +711,17 @@ namespace InkCanvas.Calibration.Tests
 
         private static HashSet<string> EnumerateDirectShowFormats(string cameraName)
         {
-            var advertisedFormats =
-                new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            List<CameraFormatCapability> capabilities =
+                EnumerateDirectShowCapabilities(cameraName);
+            return new HashSet<string>(
+                capabilities.Select(c => c.FormatName),
+                StringComparer.OrdinalIgnoreCase);
+        }
+
+        private static List<CameraFormatCapability> EnumerateDirectShowCapabilities(
+            string cameraName)
+        {
+            var capabilities = new List<CameraFormatCapability>();
             Console.WriteLine($"== DirectShow formats: {cameraName} ==");
             var device = DsDevice.GetDevicesOfCat(FilterCategory.VideoInputDevice)
                 .FirstOrDefault(d => string.Equals(
@@ -705,7 +729,7 @@ namespace InkCanvas.Calibration.Tests
             if (device == null)
             {
                 Console.WriteLine("  camera not found");
-                return advertisedFormats;
+                return capabilities;
             }
 
             IGraphBuilder graph = null;
@@ -718,21 +742,21 @@ namespace InkCanvas.Calibration.Tests
                 if (addHr < 0)
                 {
                     Console.WriteLine($"  AddSourceFilterForMoniker failed: 0x{addHr:X8}");
-                    return advertisedFormats;
+                    return capabilities;
                 }
 
                 var config = GetStreamConfig(graph, capture);
                 if (config == null)
                 {
                     Console.WriteLine("  IAMStreamConfig unavailable");
-                    return advertisedFormats;
+                    return capabilities;
                 }
 
                 int hr = config.GetNumberOfCapabilities(out int count, out int size);
                 if (hr < 0 || count <= 0)
                 {
                     Console.WriteLine($"  GetNumberOfCapabilities failed: 0x{hr:X8}");
-                    return advertisedFormats;
+                    return capabilities;
                 }
 
                 IntPtr caps = Marshal.AllocHGlobal(size);
@@ -747,15 +771,30 @@ namespace InkCanvas.Calibration.Tests
                             hr = config.GetStreamCaps(i, out media, caps);
                             if (hr < 0 || media == null)
                                 continue;
-                            advertisedFormats.Add(FormatName(media.subType));
                             FormatInfo info = ReadFormatInfo(media);
+                            string formatName = FormatName(media.subType);
+                            string key = string.Create(
+                                CultureInfo.InvariantCulture,
+                                $"{media.subType}|{info.Width}|{info.Height}|" +
+                                $"{info.Fps:F4}|{info.Stride}|{info.TopDown}");
+                            if (!unique.Add(key))
+                                continue;
+                            capabilities.Add(new CameraFormatCapability
+                            {
+                                SubType = media.subType,
+                                FormatName = formatName,
+                                Width = info.Width,
+                                Height = info.Height,
+                                Fps = info.Fps,
+                                Stride = info.Stride,
+                                TopDown = info.TopDown
+                            });
                             string line =
-                                $"  {FormatName(media.subType),-8} " +
+                                $"  {formatName,-8} " +
                                 $"{info.Width,-5}x{info.Height,-5} " +
                                 $"{info.Fps,-8:F3} fps stride={info.Stride} " +
                                 $"topDown={info.TopDown}";
-                            if (unique.Add(line))
-                                Console.WriteLine(line);
+                            Console.WriteLine(line);
                         }
                         finally
                         {
@@ -773,14 +812,15 @@ namespace InkCanvas.Calibration.Tests
             {
                 ReleaseCom(null, graph, capture);
             }
-            return advertisedFormats;
+            Console.WriteLine($"  enumeratedModes={capabilities.Count}");
+            return capabilities;
         }
 
         private static void RunCapture(
             string cameraName,
             int requestedWidth,
             int requestedHeight,
-            int requestedFps,
+            double requestedFps,
             Guid subtype,
             string formatName,
             string mode,
@@ -788,44 +828,59 @@ namespace InkCanvas.Calibration.Tests
         {
             Console.WriteLine(
                 $"== capture: camera={cameraName} target={requestedWidth}x{requestedHeight}@" +
-                $"{requestedFps} format={formatName} mode={mode} ==");
-            using var session = DirectShowCaptureSession.TryCreate(
+                $"{requestedFps:F3} format={formatName} mode={mode} ==");
+            using (var session = DirectShowCaptureSession.TryCreate(
                 cameraName,
                 requestedWidth,
                 requestedHeight,
                 requestedFps,
                 subtype,
                 mode.StartsWith("buffercb", StringComparison.OrdinalIgnoreCase),
-                mode.EndsWith("-copy", StringComparison.OrdinalIgnoreCase));
-            if (session == null)
+                mode.EndsWith("-copy", StringComparison.OrdinalIgnoreCase)))
             {
-                Console.WriteLine("  capture graph failed");
-                return;
-            }
+                if (session == null)
+                {
+                    Console.WriteLine("  capture graph failed");
+                    Console.WriteLine(
+                        $"  RESULT camera=\"{cameraName}\" format={formatName} " +
+                        $"mode={mode} requested={requestedWidth}x{requestedHeight}@" +
+                        $"{requestedFps:F3} status=failed");
+                    return;
+                }
 
-            Console.WriteLine(
-                $"  negotiated={session.Width}x{session.Height} " +
-                $"{session.Fps:F3} fps subtype={FormatName(session.NegotiatedSubtype)} " +
-                $"stride={session.Stride} ringCapacity={session.BufferBytes} bytes");
-            session.Start();
-            Thread.Sleep(TimeSpan.FromSeconds(Math.Max(1, seconds)));
-            CaptureStats stats = session.StopAndSnapshot();
-            Console.WriteLine(
-                $"  frames={stats.Frames} elapsed={stats.ElapsedMs:F1} ms " +
-                $"delivered={stats.DeliveredFps:F2} fps");
-            Console.WriteLine(
-                $"  interval ms p50={stats.P50IntervalMs:F2} " +
-                $"p95={stats.P95IntervalMs:F2} p99={stats.P99IntervalMs:F2} " +
-                $"max={stats.MaxIntervalMs:F2}");
-            Console.WriteLine(
-                $"  callback ms p50={stats.P50CallbackMs:F3} " +
-                $"p95={stats.P95CallbackMs:F3} p99={stats.P99CallbackMs:F3} " +
-                $"max={stats.MaxCallbackMs:F3} " +
-                $"copied={stats.CopiedBytes / (1024d * 1024d):F1} MiB " +
-                $"bandwidth={stats.CopyMiBps:F1} MiB/s");
-            Console.WriteLine(
-                $"  sample-time mismatches={stats.NonMonotonicTimestamps} " +
-                $"discontinuities={stats.Discontinuities}");
+                Console.WriteLine(
+                    $"  negotiated={session.Width}x{session.Height} " +
+                    $"{session.Fps:F3} fps subtype={FormatName(session.NegotiatedSubtype)} " +
+                    $"stride={session.Stride} ringCapacity={session.BufferBytes} bytes");
+                session.Start();
+                Thread.Sleep(TimeSpan.FromSeconds(Math.Max(1, seconds)));
+                CaptureStats stats = session.StopAndSnapshot();
+                Console.WriteLine(
+                    $"  frames={stats.Frames} elapsed={stats.ElapsedMs:F1} ms " +
+                    $"delivered={stats.DeliveredFps:F2} fps");
+                Console.WriteLine(
+                    $"  interval ms p50={stats.P50IntervalMs:F2} " +
+                    $"p95={stats.P95IntervalMs:F2} p99={stats.P99IntervalMs:F2} " +
+                    $"max={stats.MaxIntervalMs:F2}");
+                Console.WriteLine(
+                    $"  callback ms p50={stats.P50CallbackMs:F3} " +
+                    $"p95={stats.P95CallbackMs:F3} p99={stats.P99CallbackMs:F3} " +
+                    $"max={stats.MaxCallbackMs:F3} " +
+                    $"copied={stats.CopiedBytes / (1024d * 1024d):F1} MiB " +
+                    $"bandwidth={stats.CopyMiBps:F1} MiB/s");
+                Console.WriteLine(
+                    $"  sample-time mismatches={stats.NonMonotonicTimestamps} " +
+                    $"discontinuities={stats.Discontinuities}");
+                Console.WriteLine(
+                    $"  RESULT camera=\"{cameraName}\" format={FormatName(session.NegotiatedSubtype)} " +
+                    $"mode={mode} requested={requestedWidth}x{requestedHeight}@" +
+                    $"{requestedFps:F3} negotiated={session.Width}x{session.Height}@" +
+                    $"{session.Fps:F3} delivered={stats.DeliveredFps:F2} " +
+                    $"intervalP95={stats.P95IntervalMs:F2} " +
+                    $"callbackP95={stats.P95CallbackMs:F3} " +
+                    $"copyBandwidthMiBs={stats.CopyMiBps:F1}");
+            }
+            Thread.Sleep(150);
         }
 
         private static string ArgumentValue(string[] args, string name)
@@ -976,6 +1031,17 @@ namespace InkCanvas.Calibration.Tests
             public bool TopDown;
         }
 
+        private sealed class CameraFormatCapability
+        {
+            public Guid SubType;
+            public string FormatName;
+            public int Width;
+            public int Height;
+            public double Fps;
+            public int Stride;
+            public bool TopDown;
+        }
+
         private sealed class CaptureStats
         {
             public long Frames;
@@ -1048,7 +1114,7 @@ namespace InkCanvas.Calibration.Tests
                 string cameraName,
                 int requestedWidth,
                 int requestedHeight,
-                int requestedFps,
+                double requestedFps,
                 Guid subtype,
                 bool bufferCallback,
                 bool copyFrame)
@@ -1313,7 +1379,7 @@ namespace InkCanvas.Calibration.Tests
                 IAMStreamConfig config,
                 int width,
                 int height,
-                int fps,
+                double fps,
                 Guid subtype,
                 out FormatInfo info)
             {
@@ -1384,7 +1450,7 @@ namespace InkCanvas.Calibration.Tests
                 return clone;
             }
 
-            private static void TrySetFrameRate(AMMediaType media, int fps)
+            private static void TrySetFrameRate(AMMediaType media, double fps)
             {
                 if (media == null || fps <= 0)
                     return;

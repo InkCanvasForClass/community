@@ -11,7 +11,7 @@
 .\InkCanvas.VideoPipelineBenchmark.exe
 ```
 
-无参数时默认运行完整套件，并遍历所有非虚拟摄像头。也可只指定一枚摄像头：
+无参数时默认运行完整套件，并遍历全部 DirectShow 视频设备。也可只指定一枚摄像头：
 
 ```powershell
 .\InkCanvas.VideoPipelineBenchmark.exe --camera "USB Video Device"
@@ -29,6 +29,12 @@
 .\InkCanvas.VideoPipelineBenchmark.exe --mode full --camera "Iriun Webcam" --width 3840 --height 2160 --fps 60 --seconds 2
 ```
 
+只穷举摄像头各模式，不跑后面的合成 GPU 矩阵：
+
+```powershell
+.\InkCanvas.VideoPipelineBenchmark.exe --mode full --camera-only
+```
+
 ## 输出
 
 结果同时打印到控制台，并写入 exe 旁边的
@@ -42,6 +48,8 @@
 3. 所有 DirectShow 摄像头格式枚举（含上下翻转标记）；
 4. 真实采集回调矩阵：`SampleCB` 无拷贝、`SampleCB` 环形拷贝、
    `BufferCB` 内部拷贝 + 环形拷贝，统计帧率、间隔抖动、回调和带宽；
+   完整套件会对每枚摄像头枚举出的每个“像素格式 + 分辨率 + 帧率”
+   组合实际启动采集，再对该摄像头负载最重的模式做拷贝对比；
 5. 合成 4K60 呈现矩阵：BGRA 双拷贝、BGRA 单次上传、YUY2 SM4 直绘、
    环形缓冲、后台线程、`UpdateSubresource`、`VideoProcessorBlt`；
 6. Win8+ 分别测试 DComp 与 HWND，Win7 自动只测 HWND，并额外强制
