@@ -2946,6 +2946,16 @@ namespace Ink_Canvas
             a = aCandidate;
             b = bCandidate;
 
+            // A partial but well-covered contour has a shifted point-cloud mean.
+            // Center the fitted ellipse on the midpoint of each robust projected range
+            // instead of assuming that the raw sample mean is the geometric center.
+            double centerU = (uHi + uLo) / 2.0;
+            double centerV = (vHi + vLo) / 2.0;
+            mx += centerU * cos - centerV * sin;
+            my += centerU * sin + centerV * cos;
+            a = (uHi - uLo) / 2.0;
+            b = (vHi - vLo) / 2.0;
+
             // 保证 a 为长半轴
             if (b > a)
             {
@@ -2955,6 +2965,7 @@ namespace Ink_Canvas
                 sin = Math.Sin(thetaRad);
             }
 
+            centroid = new Point(mx, my);
             major0 = new Point(mx - a * cos, my - a * sin);
             major1 = new Point(mx + a * cos, my + a * sin);
             minor0 = new Point(mx + b * sin, my - b * cos);
@@ -3015,11 +3026,17 @@ namespace Ink_Canvas
                     var residual = MeasureEllipseAlgebraicResidual(result.StrokesToRemove, centroid, a, b, thetaRad);
                     if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
                     {
-                        // GeometryRecognition emits round candidates from a closed graph
-                        // contour assembled from the source arcs. The legacy openness
-                        // metric concatenates separate strokes as if pen-up gaps were
-                        // drawn segments, so it incorrectly rejects valid multi-stroke loops.
-                        return residual <= 0.32;
+                        // GeometryRecognition emits round candidates from closed or
+                        // reconstructed near-closed contours. Use the corrected PCA center
+                        // and report the measured residual so future real-ink samples can
+                        // tune this gate from evidence instead of silently dropping a fit.
+                        bool passed = residual <= 0.32;
+                        LogHelper.WriteLogToFile(
+                            $"[GeometryRecognition 2D/Correction] round fit gate: shape={name}, " +
+                            $"residual={residual:P1}, threshold=32.0%, axes={a * 2.0:0.#}x{b * 2.0:0.#}, " +
+                            $"center=({centroid.X:0.#},{centroid.Y:0.#}), passed={passed}.",
+                            LogHelper.LogType.Info);
+                        return passed;
                     }
 
                     var openness = MeasureOpennessRatio(result.StrokesToRemove);
