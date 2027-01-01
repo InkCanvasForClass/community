@@ -220,6 +220,7 @@ namespace Ink_Canvas
         private void inkCanvas_StrokeCollected(object sender, InkCanvasStrokeCollectedEventArgs e)
         {
             if (e?.Stroke == null) return;
+            CompleteWpfNativeWetInkHandoff(e.Stroke);
             // 传统荧光笔允许叠色时 IsHighlighter 为 false，收笔的 DA 仍保留其矩形笔尖。
             var attributes = e.Stroke.DrawingAttributes;
             UInk.UInkConversion.SetLogicalPenKind(e.Stroke, attributes.IsHighlighter || attributes.StylusTip == StylusTip.Rectangle);
@@ -336,8 +337,10 @@ namespace Ink_Canvas
                 bool isHighlighterStroke = penType == 1
                     || e.Stroke?.DrawingAttributes?.IsHighlighter == true
                     || e.Stroke?.DrawingAttributes?.StylusTip == StylusTip.Rectangle;
+                bool isLaserStroke = penType == 2
+                    || e.Stroke?.ContainsPropertyData(InkFadeManager.LaserRenderModeGuid) == true;
 
-                if (Settings.Canvas.DisablePressure || isPauseStraightened || isHighlighterStroke)
+                if (Settings.Canvas.DisablePressure || isPauseStraightened || isHighlighterStroke || isLaserStroke)
                 {
                     var uniformPoints = new StylusPointCollection(e.Stroke.StylusPoints.Count);
                     foreach (StylusPoint point in e.Stroke.StylusPoints)

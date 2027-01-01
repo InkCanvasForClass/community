@@ -2058,6 +2058,7 @@ namespace Ink_Canvas
             ShutdownRawInputStack();
             ShutdownWinRTInkPipeline(disposeOverlay: true);
             ShutdownGpuInkHost();
+            DisposeWpfNativeWetInkHandoff();
             Helpers.InkLiveRender.Shutdown();
 
             // 重启可直接调用 Application.Shutdown，无法依赖取消 Closing。写入线程不等待 UI 续体。

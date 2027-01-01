@@ -424,6 +424,22 @@ namespace Ink_Canvas.Ink.Gpu
             !_disposed ? _engine?.DirectCompositionDevice3 : null;
         internal IDCompositionVisual DirectCompositionWetInkHost =>
             !_disposed ? _engine?.DirectCompositionWetInkHost : null;
+
+        internal GpuDCompHandoffTransaction ArmDirectCompositionHandoff(
+            Action beforeCommit,
+            Action rollback,
+            Action afterCommit = null)
+            => !_disposed
+                ? _engine?.ArmDirectCompositionWetInkHandoff(beforeCommit, rollback, afterCommit)
+                : null;
+
+        internal void CancelDirectCompositionHandoff(GpuDCompHandoffTransaction transaction)
+        {
+            if (!_disposed)
+                _engine?.CancelDirectCompositionWetInkHandoff(transaction);
+            else
+                transaction?.Cancel();
+        }
         internal bool SetDirectCompositionBackground(Color4 color)
         {
             lock (_gpuContextGate)
@@ -3149,11 +3165,14 @@ namespace Ink_Canvas.Ink.Gpu
                 && addedCount > 0 && removedCount == 0)
                 return;
 
+            bool deferTranslucentHandoff = addedCount > 0
+                && HasTranslucentStroke(e.Added);
             if (_batchDepth == 0 && addedCount > 0 && _engine.PixelWidth == 0)
             {
                 FlushNow();
             }
             else if (_batchDepth == 0 && removedCount == 0 && syncAppendEligible
+                && !deferTranslucentHandoff
                 && !_surfaceResizeNeeded && !_fullRedrawNeeded && !_hasDirtyRect
                 && _dirtyStrokes.Count == 0 && _engine.PixelWidth > 0 && _engine.PixelHeight > 0)
             {
@@ -3163,6 +3182,20 @@ namespace Ink_Canvas.Ink.Gpu
             {
                 ScheduleFlush();
             }
+        }
+
+        private static bool HasTranslucentStroke(StrokeCollection strokes)
+        {
+            if (strokes == null)
+                return false;
+            for (int i = 0; i < strokes.Count; i++)
+            {
+                var attributes = strokes[i]?.DrawingAttributes;
+                if (attributes != null
+                    && StrokeVisual.ResolveWetInkRenderColor(attributes).A < 255)
+                    return true;
+            }
+            return false;
         }
 
         private void OnStrokeInvalidated(object sender, EventArgs e)

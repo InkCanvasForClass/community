@@ -407,6 +407,7 @@ namespace Ink_Canvas.Ink.Gpu
         private double _pendingDcompDpiX = 1.0;
         private double _pendingDcompDpiY = 1.0;
         private bool _restoreDcompSelectionAfterNextPresent;
+        private GpuDCompHandoffTransaction _pendingDcompWetInkHandoff;
         private ID3D11RenderTargetView _dcompBackBufferRtv;
         private long _dcompBackBufferRtvGeneration = -1;
         private ID3D11Texture2D _dcompSelectionBaseTexture;
@@ -1450,6 +1451,29 @@ namespace Ink_Canvas.Ink.Gpu
             _restoreDcompSelectionAfterNextPresent = true;
         }
 
+        internal GpuDCompHandoffTransaction ArmDirectCompositionWetInkHandoff(
+            Action beforeCommit,
+            Action rollback,
+            Action afterCommit = null)
+        {
+            if (!UsingDirectComposition || _dcompPresenter == null)
+                return null;
+
+            _pendingDcompWetInkHandoff?.Cancel();
+            var transaction = new GpuDCompHandoffTransaction(beforeCommit, rollback, afterCommit);
+            _pendingDcompWetInkHandoff = transaction;
+            return transaction;
+        }
+
+        internal void CancelDirectCompositionWetInkHandoff(GpuDCompHandoffTransaction transaction)
+        {
+            if (transaction == null)
+                return;
+            if (ReferenceEquals(_pendingDcompWetInkHandoff, transaction))
+                _pendingDcompWetInkHandoff = null;
+            transaction.Cancel();
+        }
+
         internal bool BeginDirectCompositionSelectionPreview(
             BitmapSource baseBitmap,
             WpfRect baseBounds,
@@ -2371,7 +2395,8 @@ namespace Ink_Canvas.Ink.Gpu
             double dpiY,
             bool sourceAlreadyInBackBuffer = false,
             bool forceAtomicHandoff = false,
-            bool allowPresentSkip = false)
+            bool allowPresentSkip = false,
+            GpuDCompHandoffTransaction handoff = null)
         {
             if (UsingDirectComposition)
             {
@@ -2385,7 +2410,8 @@ namespace Ink_Canvas.Ink.Gpu
                     dpiY,
                     sourceAlreadyInBackBuffer,
                     forceAtomicHandoff,
-                    allowPresentSkip) == true;
+                    allowPresentSkip,
+                    handoff) == true;
             }
             if (UsingNativeHwndPresentation && !sourceAlreadyInBackBuffer)
             {
@@ -7287,20 +7313,24 @@ namespace Ink_Canvas.Ink.Gpu
                 Matrix? pendingTransform = _pendingDcompTransformAfterPresent;
                 bool forceAtomicSelectionHandoff =
                     _restoreDcompSelectionAfterNextPresent;
-                if (forceAtomicSelectionHandoff)
+                var wetInkHandoff = _pendingDcompWetInkHandoff;
+                _pendingDcompWetInkHandoff = null;
+                bool forceAtomicHandoff = forceAtomicSelectionHandoff || wetInkHandoff != null;
+                if (forceAtomicHandoff)
                     frameDirty = fullRect;
                 bool presented = PresentWindowFrame(
                     _l2WorkTexture,
                     frameDirty,
                     forceFullFrame: _presentNeedsFullBlit
-                        || forceAtomicSelectionHandoff,
+                        || forceAtomicHandoff,
                     transformAfterPresent: pendingTransform,
                     restoreSelectionAfterPresent:
                         _restoreDcompSelectionAfterNextPresent,
                     dpiX: _pendingDcompDpiX,
                     dpiY: _pendingDcompDpiY,
                     sourceAlreadyInBackBuffer: false,
-                    forceAtomicHandoff: forceAtomicSelectionHandoff);
+                    forceAtomicHandoff: forceAtomicHandoff,
+                    handoff: wetInkHandoff);
                 if (presented)
                 {
                     _pendingDcompTransformAfterPresent = null;
@@ -7314,6 +7344,7 @@ namespace Ink_Canvas.Ink.Gpu
                     return;
                 }
 
+                wetInkHandoff?.Cancel();
                 FallbackFromDirectComposition(
                     ActivePresentationFailure ?? "Present1 returned no frame");
                 dirtyPx = fullRect;

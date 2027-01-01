@@ -78,6 +78,8 @@ namespace Ink_Canvas.Ink.WinRT
         private IDCompositionEffectGroup _opacityEffectGroup;
         private float _visualOpacity = 1.0f;
         private bool _opacityApplied;
+        private bool _atomicHandoffPrepared;
+        private bool _atomicHandoffHidden;
 
         /// <summary>
         /// UI-thread dispatcher captured at EnsureCreated time. Ink-thread callbacks use this
@@ -134,10 +136,53 @@ namespace Ink_Canvas.Ink.WinRT
         public void SetVisualOpacity(float opacity)
         {
             var clamped = float.IsFinite(opacity) ? Math.Clamp(opacity, 0f, 1f) : 1f;
-            if (_opacityApplied && Math.Abs(clamped - _visualOpacity) < 0.002f)
+            if (_opacityApplied && !_atomicHandoffHidden
+                && Math.Abs(clamped - _visualOpacity) < 0.002f)
                 return;
 
             _visualOpacity = clamped;
+            if (_compositionDevice == null || _rootContainerVisual == null)
+                return;
+
+            _atomicHandoffHidden = false;
+            _atomicHandoffPrepared = false;
+            ApplyVisualOpacityCore(_hostedInNativeWindow && !_hostedVisible ? 0f : clamped);
+            _compositionDevice.Commit().CheckError();
+        }
+
+        internal void PrepareAtomicHandoffHideWithoutCommit()
+        {
+            if (!_hostedInNativeWindow || _compositionDevice == null || _rootContainerVisual == null)
+                throw new InvalidOperationException("Atomic wet-ink handoff requires a hosted DComp overlay.");
+
+            _atomicHandoffPrepared = true;
+            ApplyVisualOpacityCore(0f);
+        }
+
+        internal void RollbackAtomicHandoffHide()
+        {
+            if (!_atomicHandoffPrepared)
+                return;
+            _atomicHandoffPrepared = false;
+            ApplyVisualOpacityCore(_hostedVisible ? _visualOpacity : 0f);
+            _compositionDevice?.Commit().CheckError();
+        }
+
+        internal void MarkAtomicHandoffHiddenCommitted()
+        {
+            _atomicHandoffPrepared = false;
+            _atomicHandoffHidden = true;
+            _opacityApplied = true;
+        }
+
+        internal void RestoreWetOverlayAfterHandoff(float opacity)
+        {
+            if (_disposed)
+                return;
+            var clamped = float.IsFinite(opacity) ? Math.Clamp(opacity, 0f, 1f) : 1f;
+            _visualOpacity = clamped;
+            _atomicHandoffPrepared = false;
+            _atomicHandoffHidden = false;
             if (_compositionDevice == null || _rootContainerVisual == null)
                 return;
 
@@ -286,7 +331,7 @@ namespace Ink_Canvas.Ink.WinRT
             if (_hostedInNativeWindow)
             {
                 _hostedVisible = visible;
-                if (_rootContainerVisual == null || _compositionDevice == null)
+                if (_atomicHandoffHidden || _rootContainerVisual == null || _compositionDevice == null)
                     return;
                 try
                 {

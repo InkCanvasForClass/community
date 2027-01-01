@@ -54,7 +54,8 @@ namespace Ink_Canvas.Ink.WinRT
             var isFixedUniform = pauseStraightened
                 || style.IgnorePressure
                 || style.IsHighlighter
-                || style.TipRectangle;
+                || style.TipRectangle
+                || style.IsLaser;
 
             var rawPressures = new float[inkPoints.Count];
             var allZeroPressure = true;
@@ -103,6 +104,7 @@ namespace Ink_Canvas.Ink.WinRT
             }
 
             var applySimulatedBrushTip = !isFixedUniform
+                && !style.IsLaser
                 && inkPoints.Count >= 2
                 && (hardwareSimulatedWidth || (!hasVaryingHardwarePressure && style.UseVelocityBrushTip));
             var ignorePressure = isFixedUniform

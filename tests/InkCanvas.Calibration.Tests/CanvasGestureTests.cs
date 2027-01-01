@@ -170,6 +170,8 @@ namespace InkCanvas.Calibration.Tests
                     SplitPenAndEraserTemporarilyShowHiddenVariantAndSyncEraserTabsAndMenu,
                     LaserPenVisualsMountInScreenChromeAboveDCompDryInkAndStayClickThrough,
                     WinRTHighlighterWetInkUsesDCompOpacityInsteadOfMultiplyAndPreservesOverlap,
+                    HighlighterAndLaserStayFixedWidth,
+                    WetHighlighterOpacityAndWetToDryHandoff,
                     WinRTAndWpfStrokeThicknessMatchAcrossTouchMouseAndHardwareStylus,
                     WinRTEnabledWpfLaserPenUsesSpringModelerSmoothingForTouchAndMouse })
                 {
@@ -8663,6 +8665,286 @@ namespace InkCanvas.Calibration.Tests
                     $"WinRT wet highlighter overlay opacity must match HighlighterAlpha (actual={config.WetOverlayOpacity:F3})");
                 Check(Math.Abs(wetAttrs.Size.Width - 15.0) < 0.01 && Math.Abs(wetAttrs.Size.Height - 30.0) < 0.01,
                     $"WinRT wet highlighter size must scale cleanly by DPI (actual={wetAttrs.Size.Width}x{wetAttrs.Size.Height})");
+            }
+        }
+
+        private static void HighlighterAndLaserStayFixedWidth()
+        {
+            var settings = TranslationSettings();
+            settings.Canvas.EnableInkFade = false;
+            settings.Canvas.DisablePressure = false;
+            settings.Canvas.PointerBrushTipMode = 0;
+            settings.Canvas.PenPressureWidthMode = 0;
+            settings.Canvas.InkStyle = 3;
+            settings.InkToShape.IsInkToShapeEnabled = false;
+            settings.InkToShape.EnableWinRtHandwritingStrokeBeautify = false;
+            using var fixture = new Fixture(settings, InkCanvasEditingMode.Ink, "pen");
+
+            Set(fixture.Window, "penType", 1);
+            fixture.Canvas.DefaultDrawingAttributes = new DrawingAttributes
+            {
+                Color = Color.FromArgb(255, 253, 224, 71),
+                Width = 10,
+                Height = 20,
+                StylusTip = StylusTip.Rectangle,
+                IsHighlighter = true,
+                IgnorePressure = true
+            };
+            Check(!fixture.Window.ShouldUseRealtimeVelocityBrushTipForMouse()
+                  && !(bool)Call(fixture.Window, "ShouldUseRealtimeVelocityBrushTipForTouch"),
+                "Highlighter must never enable velocity brush tip");
+            var highlighterVisual = (StrokeVisual)Call(fixture.Window, "GetStrokeVisual", 9001);
+            Check(highlighterVisual.DrawingAttributes.IgnorePressure,
+                "Highlighter wet StrokeVisual must ignore pressure");
+
+            var highlighterStroke = new Stroke(new StylusPointCollection
+            {
+                new StylusPoint(10, 10, 0.1f),
+                new StylusPoint(50, 10, 0.9f)
+            })
+            {
+                DrawingAttributes = new DrawingAttributes
+                {
+                    Color = Color.FromArgb(255, 253, 224, 71),
+                    Width = 10,
+                    Height = 20,
+                    StylusTip = StylusTip.Rectangle,
+                    IsHighlighter = true,
+                    IgnorePressure = false
+                }
+            };
+            Call(fixture.Window, "ProcessCommittedStroke", highlighterStroke);
+            Check(highlighterStroke.DrawingAttributes.IgnorePressure
+                  && highlighterStroke.StylusPoints.All(p => Math.Abs(p.PressureFactor - 0.5f) < 0.001f),
+                "Committed highlighter must lock uniform width without pen-tip taper");
+
+            Set(fixture.Window, "penType", 2);
+            settings.Canvas.EnableInkFade = true;
+            fixture.Canvas.DefaultDrawingAttributes = new DrawingAttributes
+            {
+                Color = Color.FromArgb(128, 239, 68, 68),
+                Width = 6,
+                Height = 6,
+                StylusTip = StylusTip.Ellipse,
+                IsHighlighter = false,
+                IgnorePressure = true
+            };
+            Check(!fixture.Window.ShouldUseRealtimeVelocityBrushTipForMouse()
+                  && !(bool)Call(fixture.Window, "ShouldUseRealtimeVelocityBrushTipForTouch"),
+                "Laser pen must never enable velocity brush tip");
+            var laserVisual = (StrokeVisual)Call(fixture.Window, "GetStrokeVisual", 9002);
+            Check(laserVisual.IsLaserStroke && laserVisual.DrawingAttributes.IgnorePressure,
+                "Laser wet StrokeVisual must be fixed width");
+            settings.Canvas.EnableInkFade = false;
+
+            var laserStroke = new Stroke(new StylusPointCollection
+            {
+                new StylusPoint(10, 30, 0.15f),
+                new StylusPoint(80, 30, 0.85f)
+            })
+            {
+                DrawingAttributes = new DrawingAttributes
+                {
+                    Color = Color.FromArgb(128, 239, 68, 68),
+                    Width = 6,
+                    Height = 6,
+                    IgnorePressure = false
+                }
+            };
+            laserStroke.AddPropertyData(InkFadeManager.LaserRenderModeGuid, true);
+            Call(fixture.Window, "ProcessCommittedStroke", laserStroke);
+            Check(laserStroke.DrawingAttributes.IgnorePressure
+                  && laserStroke.StylusPoints.All(p => Math.Abs(p.PressureFactor - 0.5f) < 0.001f),
+                "Committed laser stroke must lock uniform width without pen-tip taper");
+
+            var snapshot = fixture.Window.CaptureWinRTStrokeStyleSnapshot();
+            Check(snapshot.IsLaser && snapshot.IgnorePressure && !snapshot.UseVelocityBrushTip,
+                "Laser WinRT style snapshot must stay fixed width even if brush-tip settings are enabled");
+
+            var zeroVaryingPoints = new List<global::Windows.UI.Input.Inking.InkPoint>
+            {
+                new global::Windows.UI.Input.Inking.InkPoint(new global::Windows.Foundation.Point(10, 10), 0.2f, 0, 0, 1_000_000),
+                new global::Windows.UI.Input.Inking.InkPoint(new global::Windows.Foundation.Point(30, 10), 0.8f, 0, 0, 1_008_000),
+                new global::Windows.UI.Input.Inking.InkPoint(new global::Windows.Foundation.Point(60, 10), 0.2f, 0, 0, 1_016_000)
+            };
+            var laserStyle = new Ink_Canvas.Ink.WinRT.WinRTStrokeStyleSnapshot(
+                Color.FromArgb(128, 239, 68, 68), 6, 6,
+                isHighlighter: false, ignorePressure: false, tipRectangle: false,
+                useVelocityBrushTip: true, isLaser: true, penPressureWidthMode: 0);
+            var converted = Ink_Canvas.Ink.WinRT.WinRTStrokeConverter.CreateStroke(
+                zeroVaryingPoints, laserStyle, 1, 1, new Point(0, 0));
+            Check(converted.DrawingAttributes.IgnorePressure
+                  && converted.StylusPoints.All(p => Math.Abs(p.PressureFactor - 0.5f) < 0.001f)
+                  && converted.ContainsPropertyData(InkFadeManager.LaserRenderModeGuid),
+                "WinRT laser dry conversion must not synthesize pressure or taper");
+        }
+
+        private static void WetHighlighterOpacityAndWetToDryHandoff()
+        {
+            var opaqueHighlighter = new DrawingAttributes
+            {
+                Color = Color.FromArgb(255, 253, 224, 71),
+                Width = 10,
+                Height = 20,
+                StylusTip = StylusTip.Rectangle,
+                IsHighlighter = true,
+                IgnorePressure = true
+            };
+            var wetColor = StrokeVisual.ResolveWetInkRenderColor(opaqueHighlighter);
+            Check(wetColor.A == 128,
+                $"Opaque WPF highlighter wet color must match dry 50% opacity (actual A={wetColor.A})");
+            var explicitAlpha = new DrawingAttributes
+            {
+                Color = Color.FromArgb(96, 59, 130, 246),
+                Width = 10,
+                Height = 20,
+                StylusTip = StylusTip.Rectangle,
+                IsHighlighter = true
+            };
+            Check(StrokeVisual.ResolveWetInkRenderColor(explicitAlpha).A == 96,
+                "Configured highlighter alpha must pass through to the wet renderer");
+            var overlapHighlighter = new DrawingAttributes
+            {
+                Color = Color.FromArgb(255, 253, 224, 71),
+                Width = 10,
+                Height = 20,
+                StylusTip = StylusTip.Rectangle,
+                IsHighlighter = false
+            };
+            Check(StrokeVisual.ResolveWetInkRenderColor(overlapHighlighter).A == 255,
+                "Overlap-enabled highlighter (IsHighlighter=false) must stay opaque");
+            Check(StrokeVisual.ResolveWetInkRenderColor(new DrawingAttributes { Color = Colors.Black }).A == 255,
+                "Ordinary opaque pen must keep its color alpha");
+
+            var wetVisualProbe = new StrokeVisual(opaqueHighlighter.Clone());
+            wetVisualProbe.Add(new StylusPoint(10, 20, 0.5f));
+            wetVisualProbe.Add(new StylusPoint(110, 20, 0.5f));
+            var wetDrawing = new DrawingVisual();
+            Call(wetVisualProbe, "DrawSegment", wetDrawing, 0, 2);
+            var wetBitmap = new RenderTargetBitmap(140, 40, 96, 96, PixelFormats.Pbgra32);
+            wetBitmap.Render(wetDrawing);
+            var wetPixels = new byte[140 * 40 * 4];
+            wetBitmap.CopyPixels(wetPixels, 140 * 4, 0);
+            int wetAlpha = wetPixels[(20 * 140 + 60) * 4 + 3];
+            Check(Math.Abs(wetAlpha - 128) <= 2,
+                $"Rendered WPF custom wet highlighter must be translucent before lift (actual A={wetAlpha})");
+
+            var winrtStyle = new Ink_Canvas.Ink.WinRT.WinRTStrokeStyleSnapshot(
+                opaqueHighlighter.Color, 10, 20,
+                isHighlighter: true, ignorePressure: true, tipRectangle: true,
+                useVelocityBrushTip: false, isLaser: false);
+            Check(Math.Abs(Ink_Canvas.Ink.WinRT.WinRTInkConfig.ComputeWetOverlayOpacity(winrtStyle) - 0.5f) < 0.01f,
+                "WinRT wet highlighter overlay opacity must match the dry 50% alpha");
+
+            int before = 0, rollback = 0, after = 0;
+            var transaction = new GpuDCompHandoffTransaction(
+                () => before++,
+                () => rollback++,
+                () => after++);
+            transaction.PrepareForCommit();
+            transaction.MarkCommitted();
+            transaction.Cancel();
+            Check(before == 1 && after == 1 && rollback == 0 && transaction.IsCommitted,
+                "Committed DComp handoff must run before/after callbacks exactly once and never roll back");
+            var canceled = new GpuDCompHandoffTransaction(
+                () => before++,
+                () => rollback++,
+                () => after++);
+            canceled.PrepareForCommit();
+            canceled.Cancel();
+            canceled.Cancel();
+            Check(before == 2 && rollback == 1 && after == 1,
+                "Failed DComp handoff must roll back the prepared visual mutation once");
+
+            var settings = TranslationSettings();
+            settings.Canvas.WetInkBackend = WetInkBackend.WpfInkCanvas;
+            settings.Canvas.UseWinRTInk = false;
+            settings.Input.InputProvider = InkInputProvider.Wpf;
+            settings.Input.UseRawInputStack = false;
+            using var fixture = new Fixture(settings, InkCanvasEditingMode.Ink, "pen");
+            Set(fixture.Window, "penType", 1);
+            fixture.Canvas.DefaultDrawingAttributes = opaqueHighlighter.Clone();
+            var renderer = typeof(WpfInkCanvas)
+                .GetProperty("InternalDynamicRenderer", Members)
+                ?.GetValue(fixture.Canvas);
+            Check(renderer != null, "WPF InkCanvas dynamic renderer must exist");
+            var rootVisual = renderer.GetType().GetProperty("RootVisual")?.GetValue(renderer) as ContainerVisual;
+            Check(rootVisual != null && Math.Abs(rootVisual.Opacity - 1.0) < 0.001,
+                "WPF native dynamic renderer root must start visible");
+
+            var handoffStroke = new Stroke(new StylusPointCollection
+            {
+                new StylusPoint(20, 20, 0.5f),
+                new StylusPoint(120, 20, 0.5f)
+            })
+            {
+                DrawingAttributes = opaqueHighlighter.Clone()
+            };
+            Call(fixture.Window, "CompleteWpfNativeWetInkHandoff", handoffStroke);
+            Check(Math.Abs(rootVisual.Opacity) < 0.001,
+                "WPF native highlighter wet renderer must be hidden synchronously on handoff");
+            Pump();
+            Pump();
+            Check(Math.Abs(rootVisual.Opacity - 1.0) < 0.001,
+                "WPF native wet renderer must restore after the handoff render frame");
+
+            var opaquePenStroke = new Stroke(new StylusPointCollection
+            {
+                new StylusPoint(20, 50, 0.5f),
+                new StylusPoint(120, 50, 0.5f)
+            })
+            {
+                DrawingAttributes = new DrawingAttributes
+                {
+                    Color = Colors.Black,
+                    Width = 4,
+                    Height = 4,
+                    IgnorePressure = true
+                }
+            };
+            Call(fixture.Window, "CompleteWpfNativeWetInkHandoff", opaquePenStroke);
+            Check(Math.Abs(rootVisual.Opacity - 1.0) < 0.001,
+                "Opaque WPF native pen must not trigger translucent wet suppression");
+
+            bool savedDComp = GpuInkD3D11Engine.PreferDirectCompositionPresent;
+            GpuInkCanvasHost gpuHost = null;
+            try
+            {
+                fixture.Canvas.Strokes.Clear();
+                fixture.Canvas.Strokes.Add(new Stroke(
+                    new StylusPointCollection
+                    {
+                        new StylusPoint(20, 30, 0.5f),
+                        new StylusPoint(120, 30, 0.5f)
+                    },
+                    new DrawingAttributes { Color = Colors.Black, Width = 4, Height = 4, IgnorePressure = true }));
+                GpuInkD3D11Engine.PreferDirectCompositionPresent = true;
+                gpuHost = GpuInkCanvasHost.TryAttach(fixture.Canvas);
+                Check(gpuHost != null && gpuHost.IsActive && gpuHost.UsingDirectComposition,
+                    $"GPU transaction test requires DirectComposition (reason={gpuHost?.FallbackReason ?? GpuInkCanvasHost.LastAttachFailureReason})");
+                gpuHost.FlushNow();
+
+                int frameBeforeCommit = 0;
+                int frameAfterCommit = 0;
+                int rolledBack = 0;
+                gpuHost.BeginBatchUpdate();
+                fixture.Canvas.Strokes.Add(handoffStroke);
+                var commitTransaction = gpuHost.ArmDirectCompositionHandoff(
+                    () => frameBeforeCommit++,
+                    () => rolledBack++,
+                    () => frameAfterCommit++);
+                Check(commitTransaction != null, "Hosted DComp must arm a wet-ink handoff transaction");
+                gpuHost.EndBatchUpdate(flushImmediately: true);
+                Check(commitTransaction.IsCommitted
+                      && frameBeforeCommit == 1
+                      && frameAfterCommit == 1
+                      && rolledBack == 0,
+                    "DComp wet-ink handoff must execute before/after callbacks around one committed dry frame");
+            }
+            finally
+            {
+                gpuHost?.Dispose();
+                GpuInkD3D11Engine.PreferDirectCompositionPresent = savedDComp;
             }
         }
 

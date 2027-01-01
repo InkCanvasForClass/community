@@ -165,7 +165,8 @@ namespace Ink_Canvas
             if (Settings?.Canvas == null) return false;
             return Settings.Canvas.PointerBrushTipMode == 0
                 && Settings.Canvas.InkStyle != 2
-                && !Settings.Canvas.DisablePressure;
+                && !Settings.Canvas.DisablePressure
+                && !IsFixedWidthInkToolActive();
         }
 
         private bool ShouldUseRealtimeVelocityBrushTipForTouch()
@@ -185,6 +186,33 @@ namespace Ink_Canvas
                    && drawingShapeMode == 0
                    && !isPalmEraserActive;
         }
+
+        private bool IsFixedWidthInkToolActive()
+            => IsFixedWidthInkToolActive(inkCanvas?.DefaultDrawingAttributes);
+
+        private bool IsFixedWidthInkToolActive(DrawingAttributes attributes)
+        {
+            if (penType == 1 || penType == 2)
+                return true;
+            return attributes != null
+                   && (attributes.IsHighlighter || attributes.StylusTip == StylusTip.Rectangle);
+        }
+
+        private static bool IsFixedWidthDrawingAttributes(DrawingAttributes attributes)
+            => attributes != null
+               && (attributes.IgnorePressure
+                   || attributes.IsHighlighter
+                   || attributes.StylusTip == StylusTip.Rectangle);
+
+        private static bool IsFixedWidthStroke(StrokeVisual strokeVisual)
+            => strokeVisual?.IsLaserStroke == true
+               || IsFixedWidthDrawingAttributes(strokeVisual?.DrawingAttributes);
+
+        private bool IsFixedWidthStroke(Stroke stroke)
+            => stroke != null
+               && (penType == 2
+                   || stroke.ContainsPropertyData(InkFadeManager.LaserRenderModeGuid)
+                   || IsFixedWidthDrawingAttributes(stroke.DrawingAttributes));
 
         /// <summary>
         /// 当前是否由 WPF 自绘管线接管普通笔迹。该判断只看湿墨后端，
@@ -350,9 +378,9 @@ namespace Ink_Canvas
             }
 
             const float modelerOutputDt = 1f / 360f;
-            bool velocityBrushTip = mouseInput
+            bool velocityBrushTip = !IsFixedWidthStroke(strokeVisual) && (mouseInput
                 ? ShouldUseRealtimeVelocityBrushTipForMouse()
-                : ShouldUseRealtimeVelocityBrushTipForTouch();
+                : ShouldUseRealtimeVelocityBrushTipForTouch());
             for (int i = 0; i < added; i++)
             {
                 var smoothed = _rawModelerOutput[i];
@@ -414,9 +442,9 @@ namespace Ink_Canvas
             {
                 var tailPoint = _rawModelerOutput[i];
                 bool appended = false;
-                bool velocityBrushTip = mouseInput
+                bool velocityBrushTip = !IsFixedWidthStroke(strokeVisual) && (mouseInput
                     ? ShouldUseRealtimeVelocityBrushTipForMouse()
-                    : ShouldUseRealtimeVelocityBrushTipForTouch();
+                    : ShouldUseRealtimeVelocityBrushTipForTouch());
                 if (velocityBrushTip)
                 {
                     appended = TryAppendRealtimeVelocityBrushTipPointCore(
@@ -771,6 +799,8 @@ namespace Ink_Canvas
             // 设备不上报压感时（本机触摸屏恒 0.00）取 0.5：0.5 是 WPF 渲染的中性压力，
             // 恒 0 会被压感渲染整体缩细，正是「抬手后粗细变化」的来源之一。
             var safePressure = pressure <= 0f ? 0.5f : (pressure > 1f ? 1f : pressure);
+            if (strokeVisual.DrawingAttributes?.IgnorePressure == true)
+                safePressure = 0.5f;
 
             if (!_realtimeBrushTipStates.TryGetValue(strokeId, out var state))
             {
@@ -1090,9 +1120,9 @@ namespace Ink_Canvas
             bool useMidPointChain = true,
             bool usePositionFilter = true)
         {
-            var allow = strokeId == MouseRealtimeStrokeId
+            var allow = !IsFixedWidthStroke(strokeVisual) && (strokeId == MouseRealtimeStrokeId
                 ? ShouldUseRealtimeVelocityBrushTipForMouse()
-                : ShouldUseRealtimeVelocityBrushTipForTouch();
+                : ShouldUseRealtimeVelocityBrushTipForTouch());
             if (!allow || strokeVisual == null)
                 return false;
             if (!_realtimeBrushTipStates.TryGetValue(strokeId, out var state))
@@ -1123,8 +1153,7 @@ namespace Ink_Canvas
             if (Math.Abs(rawPressure - 0.5f) > 0.02f)
                 state.SawPressureVariation = true;
 
-            var da = strokeVisual.Stroke?.DrawingAttributes ?? inkCanvas.DefaultDrawingAttributes;
-            bool isHighlighter = da.IsHighlighter || da.StylusTip == StylusTip.Rectangle || penType == 1;
+            bool isFixedWidthTool = IsFixedWidthStroke(strokeVisual) || IsFixedWidthInkToolActive();
             var sourceKind = strokeId == MouseRealtimeStrokeId
                 ? StrokeInputSourceKind.Mouse
                 : (state.SawPressureVariation ? StrokeInputSourceKind.Pen : StrokeInputSourceKind.Touch);
@@ -1132,7 +1161,7 @@ namespace Ink_Canvas
             float pressure;
             if (state.WidthEstimator == null)
             {
-                var widthMode = InkeysStrokeWidthEstimator.ResolveMode(Settings, sourceKind, rawPressure, isHighlighter);
+                var widthMode = InkeysStrokeWidthEstimator.ResolveMode(Settings, sourceKind, rawPressure, isFixedWidthTool);
                 state.WidthEstimator = new InkeysStrokeWidthEstimator();
                 state.EstimatorTimeSeconds = 0.0;
                 pressure = state.WidthEstimator.Begin(
@@ -1828,9 +1857,7 @@ namespace Ink_Canvas
                     var stroke = sv?.Stroke;
                     if (stroke != null)
                     {
-                        bool isHighlighter = stroke.DrawingAttributes.IsHighlighter
-                            || stroke.DrawingAttributes.StylusTip == StylusTip.Rectangle;
-                        if (!isHighlighter
+                        if (!IsFixedWidthStroke(stroke)
                             && !stroke.ContainsPropertyData(Ink.WinRT.WinRTStrokeConverter.PauseStraightenedGuid)
                             && _realtimeBrushTipStates.TryGetValue(stylusId, out var rtStylusState))
                         {
@@ -2224,10 +2251,12 @@ namespace Ink_Canvas
             bool isLiveLaser = penType == 2
                 && Settings?.Canvas?.EnableInkFade == true
                 && drawingShapeMode == 0;
+            bool isFixedWidthTool = IsFixedWidthInkToolActive(drawingAttributes);
             // 触摸提升成 Stylus 时，WPF 有时会把 IgnorePressure 置为 true，
             // 导致自绘墨迹的笔宽完全不随压感变化（表现就是"粗细一成不变"）。
-            // 只有用户显式屏蔽压感时才忽略；激光笔保持恒定霓虹光束粗细。
-            drawingAttributes.IgnorePressure = isLiveLaser
+            // 荧光笔和激光笔始终固定笔宽；普通笔按用户压力设置决定。
+            drawingAttributes.IgnorePressure = isFixedWidthTool
+                || isLiveLaser
                 || Settings?.Canvas?.DisablePressure == true
                 || (Settings?.Canvas?.PointerBrushTipMode == 1 && Settings?.Canvas?.PenPressureWidthMode == 2);
 
@@ -3450,9 +3479,8 @@ namespace Ink_Canvas
                 var preCommitStroke = sv?.Stroke;
                 if (preCommitStroke != null)
                 {
-                    bool isHighlighter = preCommitStroke.DrawingAttributes.IsHighlighter
-                        || preCommitStroke.DrawingAttributes.StylusTip == StylusTip.Rectangle;
-                    if (!isHighlighter && !preCommitStroke.ContainsPropertyData(Ink.WinRT.WinRTStrokeConverter.PauseStraightenedGuid))
+                    if (!IsFixedWidthStroke(preCommitStroke)
+                        && !preCommitStroke.ContainsPropertyData(Ink.WinRT.WinRTStrokeConverter.PauseStraightenedGuid))
                     {
                         if (_rawWidthEstimators.TryGetValue(touchId, out var rawEst))
                             rawEst.ApplyTerminalTipTaper(preCommitStroke);

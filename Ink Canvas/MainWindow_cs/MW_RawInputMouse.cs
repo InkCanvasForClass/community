@@ -367,9 +367,9 @@ namespace Ink_Canvas
                     strokeVisual, RealtimeInkInputKind.Mouse);
 
                 var da = inkCanvas.DefaultDrawingAttributes;
-                bool isHighlighter = da.IsHighlighter || da.StylusTip == System.Windows.Ink.StylusTip.Rectangle || penType == 1;
+                bool isFixedWidthTool = IsFixedWidthInkToolActive(da);
                 var widthMode = InkeysStrokeWidthEstimator.ResolveMode(
-                    Settings, StrokeInputSourceKind.Mouse, 0.5f, isHighlighter);
+                    Settings, StrokeInputSourceKind.Mouse, 0.5f, isFixedWidthTool);
                 double startTime = RawTicksToSeconds(ticks);
                 var widthEstimator = new InkeysStrokeWidthEstimator();
                 float startPressure = widthEstimator.Begin(

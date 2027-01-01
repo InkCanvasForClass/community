@@ -2268,12 +2268,12 @@ namespace Ink_Canvas
                     strokeVisual, RealtimeInkInputKind.TouchInterpolated);
 
                 var da = inkCanvas.DefaultDrawingAttributes;
-                bool isHighlighter = da.IsHighlighter || da.StylusTip == StylusTip.Rectangle || penType == 1;
+                bool isFixedWidthTool = IsFixedWidthInkToolActive(da);
                 var widthMode = InkeysStrokeWidthEstimator.ResolveMode(
                     Settings,
                     state.IsPen ? StrokeInputSourceKind.Pen : StrokeInputSourceKind.Touch,
                     pressure,
-                    isHighlighter);
+                    isFixedWidthTool);
                 double startTime = RawTicksToSeconds(ticks);
                 var widthEstimator = new InkeysStrokeWidthEstimator();
                 float startPressure = widthEstimator.Begin(

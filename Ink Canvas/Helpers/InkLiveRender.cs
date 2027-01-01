@@ -40,6 +40,7 @@ namespace Ink_Canvas.Helpers
     internal struct InkLiveStrokeStyle
     {
         public Color Color;
+        public float Opacity;
         public double Width;
         public double Height;
         public bool FitToCurve;
@@ -557,7 +558,7 @@ namespace Ink_Canvas.Helpers
 
             var attributes = new DrawingAttributes
             {
-                Color = style.Color,
+                Color = Color.FromArgb(255, style.Color.R, style.Color.G, style.Color.B),
                 Width = style.Width,
                 Height = style.Height,
                 FitToCurve = style.FitToCurve,
@@ -576,10 +577,18 @@ namespace Ink_Canvas.Helpers
                 Attributes = attributes,
                 StyleColor = style.Color
             };
+            root.Opacity = ClampOpacity(style.Opacity);
             StrokeSlots[strokeKey] = slot;
             _root.Children.Add(root);
             Interlocked.Increment(ref _liveSlots);
             return slot;
+        }
+
+        private static float ClampOpacity(float opacity)
+        {
+            if (!float.IsFinite(opacity))
+                return 1f;
+            return Math.Clamp(opacity, 0f, 1f);
         }
 
         private static void DrawSegmentsToContext(DrawingContext dc, InkLiveSegment[] segments, Color color)
@@ -637,6 +646,8 @@ namespace Ink_Canvas.Helpers
             if (RetiringKeys.Contains(strokeKey)) return;
 
             var slot = EnsureStrokeSlot(strokeKey, style);
+            slot.Root.Opacity = ClampOpacity(style.Opacity);
+            slot.StyleColor = style.Color;
             if (replace)
             {
                 slot.Confirmed.Children.Clear();

@@ -32,6 +32,7 @@ namespace Ink_Canvas.Ink.WinRT
                 ?? (!style.IgnorePressure
                     && !style.IsHighlighter
                     && !style.TipRectangle
+                    && !style.IsLaser
                     && style.PenPressureWidthMode == 0);
         }
 
@@ -80,7 +81,11 @@ namespace Ink_Canvas.Ink.WinRT
                 return true;
 
             var style = config.Style;
-            if (style.IgnorePressure || style.IsHighlighter || style.TipRectangle || !config.AllowHardwarePressure)
+            if (style.IgnorePressure
+                || style.IsHighlighter
+                || style.TipRectangle
+                || style.IsLaser
+                || !config.AllowHardwarePressure)
                 return true;
 
             if (device == PointerDeviceType.Pen)
@@ -99,6 +104,7 @@ namespace Ink_Canvas.Ink.WinRT
             var defaultIgnorePressure = style.IgnorePressure
                 || style.IsHighlighter
                 || style.TipRectangle
+                || style.IsLaser
                 || !AllowHardwarePressure;
             var attributes = new InkDrawingAttributes
             {

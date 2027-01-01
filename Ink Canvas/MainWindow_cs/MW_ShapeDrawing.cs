@@ -2709,9 +2709,7 @@ namespace Ink_Canvas
                     var stroke = sv?.Stroke;
                     if (stroke != null)
                     {
-                        bool isHighlighter = stroke.DrawingAttributes.IsHighlighter
-                            || stroke.DrawingAttributes.StylusTip == StylusTip.Rectangle;
-                        if (!isHighlighter
+                        if (!IsFixedWidthStroke(stroke)
                             && !stroke.ContainsPropertyData(Ink.WinRT.WinRTStrokeConverter.PauseStraightenedGuid)
                             && _realtimeBrushTipStates.TryGetValue(MouseRealtimeStrokeId, out var rtMouseState))
                         {

@@ -550,10 +550,14 @@ namespace Ink_Canvas.Ink.Gpu
             double dpiY,
             bool sourceAlreadyInBackBuffer = false,
             bool forceAtomicHandoff = false,
-            bool allowPresentSkip = false)
+            bool allowPresentSkip = false,
+            GpuDCompHandoffTransaction handoff = null)
         {
             if (!IsActive || (!sourceAlreadyInBackBuffer && source == null))
+            {
+                handoff?.Cancel();
                 return false;
+            }
 
             _lastPresentWasSkipped = false;
             dirtyPx = IntersectRect(dirtyPx, new RawRect(0, 0, _surfaceWidth, _surfaceHeight));
@@ -567,14 +571,15 @@ namespace Ink_Canvas.Ink.Gpu
                     : _appliedTransform;
                 bool transformHandoff = transformAfterPresent.HasValue
                     && !MatrixNearlyEqual(_appliedTransform, requestedTransform);
-                if (transformHandoff || forceAtomicHandoff)
+                if (transformHandoff || forceAtomicHandoff || handoff != null)
                 {
                     return PresentWithAtomicHandoff(
                         source,
                         sourceAlreadyInBackBuffer,
                         transformAfterPresent,
                         dpiX,
-                        dpiY);
+                        dpiY,
+                        handoff);
                 }
 
                 if (!full && (dirtyPx.Right <= dirtyPx.Left || dirtyPx.Bottom <= dirtyPx.Top))
@@ -693,18 +698,23 @@ namespace Ink_Canvas.Ink.Gpu
             bool sourceAlreadyInBackBuffer,
             Matrix? transformAfterPresent,
             double dpiX,
-            double dpiY)
+            double dpiY,
+            GpuDCompHandoffTransaction handoff = null)
         {
             IDXGISwapChain1 stagingChain = null;
             ID3D11Texture2D stagingBuffer = null;
             try
             {
                 if (_surfaceWidth <= 0 || _surfaceHeight <= 0)
+                {
+                    handoff?.Cancel();
                     return false;
+                }
                 if (!TryCreateSwapChain(
                         _surfaceWidth, _surfaceHeight, "handoff",
                         out stagingChain, out stagingBuffer, out string failure))
                 {
+                    handoff?.Cancel();
                     LastFailure = failure;
                     GpuInkZoomDiagnostics.Warning("dcomp-handoff",
                         $"outcome=create-failed size={_surfaceWidth}x{_surfaceHeight} reason={failure}");
@@ -728,6 +738,7 @@ namespace Ink_Canvas.Ink.Gpu
                         $"size={_surfaceWidth}x{_surfaceHeight}");
                     stagingBuffer.Dispose();
                     stagingChain.Dispose();
+                    handoff?.Cancel();
                     return false;
                 }
 
@@ -742,7 +753,9 @@ namespace Ink_Canvas.Ink.Gpu
                 _swapChainNeedsVisualBind = false;
                 if (transformAfterPresent.HasValue)
                     SetTransformCore(transformAfterPresent.Value, dpiX, dpiY);
+                handoff?.PrepareForCommit();
                 _compositionDevice.Commit().CheckError();
+                handoff?.MarkCommitted();
 
                 _swapChain = stagingChain;
                 _backBuffer = stagingBuffer;
@@ -763,6 +776,7 @@ namespace Ink_Canvas.Ink.Gpu
             }
             catch (Exception ex)
             {
+                handoff?.Cancel();
                 stagingBuffer?.Dispose();
                 stagingChain?.Dispose();
                 LastFailure = ex.Message;

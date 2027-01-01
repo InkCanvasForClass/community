@@ -26,15 +26,17 @@ namespace Ink_Canvas.Ink.WinRT
             _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         }
 
-        public void Arm(long key, Action onNextFrame)
+        public void Arm(long key, Action onNextFrame, int framesToWait = FramesToWait)
         {
             if (onNextFrame == null)
                 throw new ArgumentNullException(nameof(onNextFrame));
+            if (framesToWait < 1)
+                throw new ArgumentOutOfRangeException(nameof(framesToWait));
             EnsureNotDisposed();
 
             lock (_sync)
             {
-                _pending[key] = new PendingFence(onNextFrame, FramesToWait);
+                _pending[key] = new PendingFence(onNextFrame, framesToWait);
                 EnsureSubscribed_NoLock();
             }
         }

@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
 using System.Windows.Ink;
 using System.Windows.Input;
@@ -782,6 +783,68 @@ namespace Ink_Canvas.Ink.Gpu
             FullRebuild = fullRebuild;
             ReplacedSyntheticTail = replacedSyntheticTail;
             DeltaDipBounds = deltaDipBounds;
+        }
+    }
+
+    /// <summary>
+    /// One-shot action coupled to a DirectComposition commit. The WinRT wet overlay and the
+    /// D3D11 dry swap-chain share the same composition device in hosted mode, so hiding the
+    /// wet visual and binding the new dry frame can be committed atomically.
+    /// </summary>
+    internal sealed class GpuDCompHandoffTransaction
+    {
+        private const int Pending = 0;
+        private const int Committed = 1;
+        private const int Failed = 2;
+
+        private readonly Action _beforeCommit;
+        private readonly Action _rollback;
+        private readonly Action _afterCommit;
+        private int _state;
+        private bool _prepared;
+
+        internal GpuDCompHandoffTransaction(
+            Action beforeCommit,
+            Action rollback,
+            Action afterCommit = null)
+        {
+            _beforeCommit = beforeCommit ?? throw new ArgumentNullException(nameof(beforeCommit));
+            _rollback = rollback ?? throw new ArgumentNullException(nameof(rollback));
+            _afterCommit = afterCommit;
+        }
+
+        internal bool IsCommitted => Volatile.Read(ref _state) == Committed;
+        internal bool IsPending => Volatile.Read(ref _state) == Pending;
+
+        internal void PrepareForCommit()
+        {
+            if (!IsPending)
+                throw new InvalidOperationException("DirectComposition handoff is no longer pending.");
+
+            // Mark prepared before invoking user code so a partially applied visual mutation is
+            // always rolled back if the callback or Commit fails.
+            _prepared = true;
+            _beforeCommit();
+        }
+
+        internal void MarkCommitted()
+        {
+            if (Interlocked.CompareExchange(ref _state, Committed, Pending) != Pending)
+                return;
+            _prepared = false;
+            try { _afterCommit?.Invoke(); }
+            catch { /* visual state is already committed; never turn success into failure */ }
+        }
+
+        internal void Cancel()
+        {
+            if (Interlocked.CompareExchange(ref _state, Failed, Pending) != Pending)
+                return;
+            if (!_prepared)
+                return;
+            _prepared = false;
+            try { _rollback(); }
+            catch { /* best-effort restore before presenter fallback */ }
         }
     }
 }

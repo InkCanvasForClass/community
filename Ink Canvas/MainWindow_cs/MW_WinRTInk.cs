@@ -1,5 +1,6 @@
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Ink;
+using Ink_Canvas.Ink.Gpu;
 using Ink_Canvas.Ink.WinRT;
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
@@ -1358,9 +1359,10 @@ namespace Ink_Canvas
             var isHighlighterMode = penType == 1
                                     || attrs.IsHighlighter
                                     || attrs.StylusTip == StylusTip.Rectangle;
+            var isFixedWidthMode = isHighlighterMode || penType == 2;
             var tipRectangle = attrs.StylusTip == StylusTip.Rectangle || penType == 1;
             var useVelocity = ShouldUseRealtimeVelocityBrushTip()
-                              && !isHighlighterMode
+                              && !isFixedWidthMode
                               && drawingShapeMode == 0
                               && !isPalmEraserActive;
 
@@ -1369,7 +1371,7 @@ namespace Ink_Canvas
                 Math.Max(0.1, attrs.Width),
                 Math.Max(0.1, attrs.Height),
                 isHighlighter: attrs.IsHighlighter,
-                ignorePressure: Settings.Canvas.DisablePressure || isHighlighterMode,
+                ignorePressure: Settings.Canvas.DisablePressure || isFixedWidthMode,
                 tipRectangle,
                 useVelocityBrushTip: useVelocity,
                 isLaser: penType == 2,
@@ -2030,7 +2032,7 @@ namespace Ink_Canvas
         /// <summary>
         /// Materializes one dry batch on the UI thread: convert InkPoints to WPF Stroke, add it
         /// to the canvas (source of truth — TimeMachine/dirty hooks fire first), post-process,
-        /// wait a render fence, then EndDry on the ink thread and drain the next pending batch.
+        /// then atomically retire the wet stroke with the dry frame and drain the next batch.
         /// </summary>
         private void MaterializeWinRTInkDry(
             IReadOnlyList<IReadOnlyList<global::Windows.UI.Input.Inking.InkPoint>> pointBatches,
@@ -2045,6 +2047,8 @@ namespace Ink_Canvas
             }
 
             var committedStrokes = new List<System.Windows.Ink.Stroke>();
+            GpuDCompHandoffTransaction dcompHandoff = null;
+            bool isTranslucentHandoff = config.WetOverlayOpacity < 0.999f;
             try
             {
                 var strokes = new List<System.Windows.Ink.Stroke>(pointBatches.Count);
@@ -2090,7 +2094,7 @@ namespace Ink_Canvas
 
                 // Dry ink is the single source of truth: add first so StrokesChanged / TimeMachine
                 // / dirty-page hooks fire before post-processing. Batch GPU updates so the final
-                // dry stroke is presented before the wet-ink retirement fence begins counting frames.
+                // dry frame can be committed together with wet-overlay retirement.
                 _gpuInkHost?.BeginBatchUpdate();
                 try
                 {
@@ -2104,18 +2108,87 @@ namespace Ink_Canvas
                         committedStrokes.Add(stroke);
                     }
 
-                    // Keep the wet ink on the overlay until several WPF composition frames paint the
-                    // dry stroke, then retire it (EndDry removes the wet ink). Mirrors the previous
-                    // native pipeline's wet→dry handoff to avoid a dry-missing/wet-gone flash.
                     foreach (var stroke in strokes)
                         ProcessCommittedStroke(stroke);
+
+                    // In hosted native composition the WinRT wet overlay and D3D11 dry surface
+                    // share one DComp device. Arm a one-shot transaction so the dry swap-chain
+                    // bind and wet-opacity hide are committed atomically, with no overlap frame
+                    // and no gap frame regardless of GPU/CPU speed.
+                    if (isTranslucentHandoff
+                        && _gpuInkHost?.UsingDirectComposition == true
+                        && _winRTInkOverlay?.IsHostedInNativeWindow == true)
+                    {
+                        var overlay = _winRTInkOverlay;
+                        dcompHandoff = _gpuInkHost.ArmDirectCompositionHandoff(
+                            overlay.PrepareAtomicHandoffHideWithoutCommit,
+                            overlay.RollbackAtomicHandoffHide,
+                            overlay.MarkAtomicHandoffHiddenCommitted);
+                    }
                 }
                 finally
                 {
                     _gpuInkHost?.EndBatchUpdate(flushImmediately: true);
                 }
 
+                if (dcompHandoff != null && !dcompHandoff.IsCommitted)
+                    _gpuInkHost?.CancelDirectCompositionHandoff(dcompHandoff);
+
                 inkCanvas.InvalidateVisual();
+
+                if (isTranslucentHandoff)
+                {
+                    if (dcompHandoff?.IsCommitted == true)
+                    {
+                        // The shared-DComp commit already swapped the dry surface in and hid the
+                        // wet overlay in one transaction. EndDry can now retire the presenter's
+                        // own wet strokes asynchronously, then restore opacity for the next stroke.
+                        CompleteWinRTInkDry(restoreWetOverlay: true);
+                        return;
+                    }
+
+                    if (_gpuInkHost?.UsingNativeHwndPresentation == true)
+                    {
+                        // Native HWND swap-chain dry frame was presented synchronously above;
+                        // hide the separate wet overlay in the same UI turn and only then queue EndDry.
+                        _winRTInkOverlay?.SetVisualOpacity(0f);
+                        CompleteWinRTInkDry(restoreWetOverlay: true);
+                        return;
+                    }
+
+                    // WPF D3DImage / WriteableBitmap fallback: the dry update lives in the WPF
+                    // visual tree, so retire the wet overlay on the next actual composition frame.
+                    // This is frame-based (not a millisecond delay), so slow devices stay aligned.
+                    var retireWetOnRender = new Action(() =>
+                    {
+                        try
+                        {
+                            _gpuInkHost?.FlushPendingIfNotBatched();
+                            _winRTInkOverlay?.SetVisualOpacity(0f);
+                            CompleteWinRTInkDry(restoreWetOverlay: true);
+                        }
+                        catch (Exception ex)
+                        {
+                            LogHelper.WriteLogToFile(
+                                $"[WinRTInk] WPF fallback handoff failed: {ex}",
+                                LogHelper.LogType.Error);
+                            DisableWinRTInkAfterFailure(ex, notify: true);
+                        }
+                    });
+                    if (_winRTInkFrameFence != null)
+                    {
+                        var highlighterDryId = ++_winRTInkDryId;
+                        _winRTInkFrameFence.Arm(
+                            highlighterDryId,
+                            retireWetOnRender,
+                            framesToWait: 1);
+                    }
+                    else
+                    {
+                        retireWetOnRender();
+                    }
+                    return;
+                }
 
                 var dryId = ++_winRTInkDryId;
                 _winRTInkFrameFence?.Arm(dryId, () =>
@@ -2150,6 +2223,7 @@ namespace Ink_Canvas
                         LogHelper.WriteLogToFile($"[WinRTInk] 墨迹转干提交失败后回滚移除已提交笔画失败: {removeEx.Message}", LogHelper.LogType.Info);
                     }
                 }
+                dcompHandoff?.Cancel();
                 CompleteWinRTInkDry();
                 DisableWinRTInkAfterFailure(ex, notify: true);
             }
@@ -2159,7 +2233,7 @@ namespace Ink_Canvas
         /// Ends the current dry batch on the ink thread, then drains the next pending batch.
         /// Must be called exactly once per BeginDry.
         /// </summary>
-        private void CompleteWinRTInkDry()
+        private void CompleteWinRTInkDry(bool restoreWetOverlay = false)
         {
             if (_winRTInkDryEndQueued)
                 return;
@@ -2178,9 +2252,7 @@ namespace Ink_Canvas
                         {
                             try
                             {
-                                _winRTInkDryEndQueued = false;
-                                _winRTInkDryInProgress = false;
-                                DrainWinRTInkPendingDry();
+                                FinishWinRTInkDryBatch(restoreWetOverlay);
                             }
                             catch (Exception ex)
                             {
@@ -2202,10 +2274,29 @@ namespace Ink_Canvas
             }
             else
             {
-                _winRTInkDryEndQueued = false;
-                _winRTInkDryInProgress = false;
-                DrainWinRTInkPendingDry();
+                FinishWinRTInkDryBatch(restoreWetOverlay);
             }
+        }
+
+        private void FinishWinRTInkDryBatch(bool restoreWetOverlay)
+        {
+            _winRTInkDryEndQueued = false;
+            _winRTInkDryInProgress = false;
+            if (restoreWetOverlay)
+            {
+                try
+                {
+                    _winRTInkOverlay?.RestoreWetOverlayAfterHandoff(
+                        _winRTInkConfig?.WetOverlayOpacity ?? 1f);
+                }
+                catch (Exception ex)
+                {
+                    LogHelper.WriteLogToFile(
+                        $"[WinRTInk] Restore wet overlay after handoff failed: {ex.Message}",
+                        LogHelper.LogType.Warning);
+                }
+            }
+            DrainWinRTInkPendingDry();
         }
 
         private void DisableWinRTInkAfterFailure(Exception ex, bool notify)

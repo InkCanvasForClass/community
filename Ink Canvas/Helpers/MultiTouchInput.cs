@@ -114,6 +114,7 @@ namespace Ink_Canvas.Helpers
         /// 设置或获取显示的笔迹
         /// </summary>
         public Stroke Stroke { set; get; }
+        internal DrawingAttributes DrawingAttributes => Stroke?.DrawingAttributes ?? _drawingAttributes;
 
         /// <summary>
         /// 标记当前实时采集的是激光笔笔迹：不在常规 WPF VisualCanvas / InkLiveRender /
@@ -219,6 +220,23 @@ namespace Ink_Canvas.Helpers
             return 0.25 + 1.5 * clamped;
         }
 
+        /// <summary>
+        /// WPF InkCanvas highlighter uses 50% opacity when the configured color is opaque,
+        /// while every other color alpha is used as-is. The custom wet renderer must use the
+        /// exact same effective color or the stroke visibly pops on pointer-up.
+        /// </summary>
+        internal static Color ResolveWetInkRenderColor(DrawingAttributes drawingAttributes)
+        {
+            if (drawingAttributes == null)
+                return Colors.Transparent;
+
+            Color color = drawingAttributes.Color;
+            if (!drawingAttributes.IsHighlighter || color.A < 255)
+                return color;
+
+            return Color.FromArgb(128, color.R, color.G, color.B);
+        }
+
         private SolidColorBrush GetBrush(Color color)
         {
             if (_brushCache.TryGetValue(color, out var brush))
@@ -294,9 +312,11 @@ namespace Ink_Canvas.Helpers
                 };
             }
 
+            var wetColor = ResolveWetInkRenderColor(drawingAttributes);
             var style = new InkLiveStrokeStyle
             {
-                Color = drawingAttributes.Color,
+                Color = ToOpaqueRgb(wetColor),
+                Opacity = wetColor.A / 255f,
                 Width = drawingAttributes.Width,
                 Height = drawingAttributes.Height,
                 FitToCurve = drawingAttributes.FitToCurve,
@@ -323,6 +343,7 @@ namespace Ink_Canvas.Helpers
             var points = Stroke.StylusPoints;
             var drawingAttributes = Stroke.DrawingAttributes;
             var ignorePressure = drawingAttributes.IgnorePressure;
+            var wetColor = ResolveWetInkRenderColor(drawingAttributes);
 
             {
                 if (endIndex - startIndex >= 2)
@@ -337,7 +358,7 @@ namespace Ink_Canvas.Helpers
                         var startPoint = new Point(points[i].X, points[i].Y);
                         var endPoint = new Point(points[nextPointIndex].X, points[nextPointIndex].Y);
                         var thickness = Math.Max(0.35, drawingAttributes.Width * (previousScale + nextScale) / 2.0);
-                        dc.DrawLine(GetPen(drawingAttributes.Color, thickness), startPoint, endPoint);
+                        dc.DrawLine(GetPen(wetColor, thickness), startPoint, endPoint);
                         previousScale = nextScale;
                     }
                 }
@@ -345,7 +366,7 @@ namespace Ink_Canvas.Helpers
                 {
                     var point = points[startIndex];
                     var s = PressureToVisualScale(point.PressureFactor, ignorePressure);
-                    dc.DrawEllipse(GetBrush(drawingAttributes.Color), null, new Point(point.X, point.Y),
+                    dc.DrawEllipse(GetBrush(wetColor), null, new Point(point.X, point.Y),
                         drawingAttributes.Width * s / 2, drawingAttributes.Height * s / 2);
                 }
             }
@@ -550,6 +571,7 @@ namespace Ink_Canvas.Helpers
             if (Stroke == null || _visualCanvas == null || IsLaserStroke) return;
 
             var drawingAttributes = Stroke.DrawingAttributes;
+            var wetColor = ResolveWetInkRenderColor(drawingAttributes);
             if (InkLiveRender.Enabled && InkLiveRender.IsReady)
             {
                 if (_predictionPoints.Count < 2)
@@ -576,7 +598,7 @@ namespace Ink_Canvas.Helpers
                         IsDot = false
                     };
                 }
-                InkLiveRender.SubmitPrediction(this, segments, drawingAttributes.Color);
+                InkLiveRender.SubmitPrediction(this, segments, ToOpaqueRgb(wetColor));
                 return;
             }
 
@@ -594,7 +616,7 @@ namespace Ink_Canvas.Helpers
                     ? PressureToVisualScale(Stroke.StylusPoints[Stroke.StylusPoints.Count - 1].PressureFactor, ignorePressure)
                     : 1.0;
                 double thickness = Math.Max(0.35, drawingAttributes.Width * endScale);
-                var pen = GetPen(drawingAttributes.Color, thickness);
+                var pen = GetPen(wetColor, thickness);
                 for (int i = 0; i < _predictionPoints.Count - 1; i++)
                     dc.DrawLine(pen, _predictionPoints[i], _predictionPoints[i + 1]);
             }
@@ -612,5 +634,7 @@ namespace Ink_Canvas.Helpers
 
         private readonly DrawingAttributes _drawingAttributes;
 
+        private static Color ToOpaqueRgb(Color color)
+            => Color.FromArgb(255, color.R, color.G, color.B);
     }
 }
