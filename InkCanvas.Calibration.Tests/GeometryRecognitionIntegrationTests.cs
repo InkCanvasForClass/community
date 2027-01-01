@@ -16,6 +16,7 @@ namespace InkCanvas.Calibration.Tests
             WpfAdapterKeepsOriginalStrokeMapping();
             GeometryRecognitionShapeKindsAreAdvertised();
             GeometryRecognitionReplacesTwoDimensionalSquare();
+            GeometryRecognitionNormalizesSplitEdgeSquare();
             GeometryRecognitionSelectsTheCandidateContainingTheActiveStroke();
             GeometryRecognitionRecognizesThreeDimensionalCuboid();
         }
@@ -66,6 +67,25 @@ namespace InkCanvas.Calibration.Tests
                 "A composite 2D candidate must retain the just-completed source stroke");
             Require(result.HotPoints.Count == 4,
                 "A quadrilateral candidate must expose exactly four normalized corner points");
+        }
+
+        private static void GeometryRecognitionNormalizesSplitEdgeSquare()
+        {
+            var strokes = CreateSplitSquare();
+            var activeStroke = strokes[strokes.Count - 1];
+            var result = WaitWithDispatcher(GeometryRecognitionWpfBackend.Recognize2DAsync(
+                strokes, activeStroke));
+
+            Require(result.IsSuccess, "GeometryRecognition must recognize a square made from eight independent edge segments");
+            Require(result.ShapeName == "Square" || result.ShapeName == "Rectangle" ||
+                    result.ShapeName == "Quadrilateral",
+                "A split-edge polygon must map to the supported quadrilateral correction contract");
+            Require(result.HotPoints.Count == 4,
+                "Collinear graph vertices along split sides must collapse to four semantic corners");
+            Require(result.StrokesToRemove.Count == 8,
+                "The composite square must preserve all eight original source strokes");
+            Require(result.StrokesToRemove.Contains(activeStroke),
+                "The split-edge candidate must include the active source stroke");
         }
 
         private static void GeometryRecognitionSelectsTheCandidateContainingTheActiveStroke()
@@ -131,6 +151,29 @@ namespace InkCanvas.Calibration.Tests
             };
             for (int i = 0; i < corners.Length; i++)
                 result.Add(Line(corners[i], corners[(i + 1) % corners.Length]));
+            return result;
+        }
+
+        private static StrokeCollection CreateSplitSquare()
+        {
+            var result = new StrokeCollection();
+            Point[] corners =
+            {
+                new Point(100, 100),
+                new Point(220, 100),
+                new Point(220, 220),
+                new Point(100, 220)
+            };
+
+            for (int i = 0; i < corners.Length; i++)
+            {
+                Point start = corners[i];
+                Point end = corners[(i + 1) % corners.Length];
+                Point midpoint = new Point((start.X + end.X) / 2.0, (start.Y + end.Y) / 2.0);
+                result.Add(Line(start, midpoint));
+                result.Add(Line(midpoint, end));
+            }
+
             return result;
         }
 
