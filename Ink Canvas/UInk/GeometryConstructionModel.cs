@@ -159,8 +159,8 @@ namespace Ink_Canvas.UInk
         {
             Vector x = xEnd - origin;
             Vector y = yEnd - origin;
-            AddAxis(paths, origin, x, x.Length, x.Length * 0.45, Perpendicular(UnitVector(y, new Vector(0, -1))), ticks);
-            AddAxis(paths, origin, y, y.Length, y.Length * 0.45, Perpendicular(UnitVector(x, new Vector(1, 0))), ticks);
+            AddAxis(paths, origin, x, x.Length, x.Length * 0.45, Perpendicular(UnitVector(x, new Vector(1, 0))), ticks);
+            AddAxis(paths, origin, y, y.Length, y.Length * 0.45, Perpendicular(UnitVector(y, new Vector(0, -1))), ticks);
         }
 
         private static void BuildCoordinate3D(List<GeometryConstructionPath> paths, Point origin,
@@ -169,9 +169,9 @@ namespace Ink_Canvas.UInk
             Vector x = xEnd - origin;
             Vector y = yEnd - origin;
             Vector z = zEnd - origin;
-            AddAxis(paths, origin, x, x.Length, x.Length * 0.28, Perpendicular(UnitVector(y, new Vector(0, 1))), ticks);
-            AddAxis(paths, origin, y, y.Length, y.Length * 0.28, Perpendicular(UnitVector(x, new Vector(1, 0))), ticks);
-            AddAxis(paths, origin, z, z.Length, z.Length * 0.28, Perpendicular(UnitVector(x, new Vector(1, 0))), ticks);
+            AddAxis(paths, origin, x, x.Length, x.Length * 0.28, Perpendicular(UnitVector(x, new Vector(1, 0))), ticks);
+            AddAxis(paths, origin, y, y.Length, y.Length * 0.28, Perpendicular(UnitVector(y, new Vector(0, 1))), ticks);
+            AddAxis(paths, origin, z, z.Length, z.Length * 0.28, Perpendicular(UnitVector(z, new Vector(0, -1))), ticks);
         }
 
         private static void BuildFunction(List<GeometryConstructionPath> paths, GeometryConstructionKind kind,
