@@ -516,6 +516,13 @@ namespace Ink_Canvas.Properties
             dict["Geometry_DrawParabola2"] = ("GeometryStrings", "DrawParabola2");
             dict["Geometry_DrawParabolaWithFocal"] = ("GeometryStrings", "DrawParabolaWithFocal");
             dict["Geometry_DrawParallelLines"] = ("GeometryStrings", "DrawParallelLines");
+            dict["Geometry_DrawSine"] = ("GeometryStrings", "DrawSine");
+            dict["Geometry_DrawCosine"] = ("GeometryStrings", "DrawCosine");
+            dict["Geometry_DrawTangent"] = ("GeometryStrings", "DrawTangent");
+            dict["Geometry_DrawSphere"] = ("GeometryStrings", "DrawSphere");
+            dict["Geometry_DrawFrustum"] = ("GeometryStrings", "DrawFrustum");
+            dict["Geometry_DrawPrism"] = ("GeometryStrings", "DrawPrism");
+            dict["Geometry_DrawPyramid"] = ("GeometryStrings", "DrawPyramid");
             dict["Geometry_DrawSquare"] = ("GeometryStrings", "DrawSquare");
             dict["Geometry_Title"] = ("GeometryStrings", "Title");
             dict["Gesture_AllowRotateScale"] = ("GestureStrings", "Gesture_AllowRotateScale");

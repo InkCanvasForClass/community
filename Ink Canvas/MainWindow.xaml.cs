@@ -2,6 +2,7 @@ using Ink_Canvas.Controls;
 using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Models;
+using Ink_Canvas.UInk;
 using Ink_Canvas.Properties;
 using Ink_Canvas.Windows;
 using Ink_Canvas.Windows.SettingsViews;
@@ -265,24 +266,38 @@ namespace Ink_Canvas
             content.DrawRectangleCenterBtn.ButtonMouseUp += BtnDrawRectangleCenter_Click;
             content.DrawCircleBtn.ButtonMouseUp += BtnDrawCircle_Click;
             content.DrawDashedCircleBtn.ButtonMouseUp += BtnDrawDashedCircle_Click;
-            content.DrawEllipseCenterBtn.ButtonMouseUp += BtnDrawCenterEllipse_Click;
-            content.DrawEllipseCenterWithFocalPointBtn.ButtonMouseUp += BtnDrawCenterEllipseWithFocalPoint_Click;
-            content.DrawCuboidBtn.ButtonMouseUp += BtnDrawCuboid_Click;
+            WireParametricGeometryButton(content.DrawEllipseCenterBtn, GeometryConstructionKind.Ellipse);
+            WireParametricGeometryButton(content.DrawEllipseCenterWithFocalPointBtn, GeometryConstructionKind.Ellipse);
+            WireParametricGeometryButton(content.DrawCuboidBtn, GeometryConstructionKind.Box);
             content.DrawRectangleBtn.ButtonMouseUp += BtnDrawRectangle_Click;
-            content.DrawCylinderBtn.ButtonMouseUp += BtnDrawCylinder_Click;
-            content.DrawConeBtn.ButtonMouseUp += BtnDrawCone_Click;
-            content.DrawCoordinate1Btn.ButtonMouseUp += BtnDrawCoordinate1_Click;
-            content.DrawCoordinate2Btn.ButtonMouseUp += BtnDrawCoordinate2_Click;
-            content.DrawCoordinate3Btn.ButtonMouseUp += BtnDrawCoordinate3_Click;
-            content.DrawCoordinate4Btn.ButtonMouseUp += BtnDrawCoordinate4_Click;
-            content.DrawCoordinate5Btn.ButtonMouseUp += BtnDrawCoordinate5_Click;
-            content.DrawHyperbolaBtn.ButtonMouseUp += BtnDrawHyperbola_Click;
-            content.DrawHyperbolaWithFocalPointBtn.ButtonMouseUp += BtnDrawHyperbolaWithFocalPoint_Click;
-            content.DrawParabola1Btn.ButtonMouseUp += BtnDrawParabola1_Click;
-            content.DrawParabolaWithFocalPointBtn.ButtonMouseUp += BtnDrawParabolaWithFocalPoint_Click;
-            content.DrawParabola2Btn.ButtonMouseUp += BtnDrawParabola2_Click;
+            WireParametricGeometryButton(content.DrawCylinderBtn, GeometryConstructionKind.Cylinder);
+            WireParametricGeometryButton(content.DrawConeBtn, GeometryConstructionKind.Cone);
+            WireParametricGeometryButton(content.DrawCoordinate1Btn, GeometryConstructionKind.Coordinate2D, 11);
+            WireParametricGeometryButton(content.DrawCoordinate2Btn, GeometryConstructionKind.Coordinate2D, 12);
+            WireParametricGeometryButton(content.DrawCoordinate3Btn, GeometryConstructionKind.Coordinate2D, 13);
+            WireParametricGeometryButton(content.DrawCoordinate4Btn, GeometryConstructionKind.Coordinate2D, 14);
+            WireParametricGeometryButton(content.DrawCoordinate5Btn, GeometryConstructionKind.Coordinate3D, 17);
+            WireParametricGeometryButton(content.DrawHyperbolaBtn, GeometryConstructionKind.Hyperbola);
+            WireParametricGeometryButton(content.DrawHyperbolaWithFocalPointBtn, GeometryConstructionKind.Hyperbola);
+            WireParametricGeometryButton(content.DrawParabola1Btn, GeometryConstructionKind.Parabola, 20);
+            WireParametricGeometryButton(content.DrawParabolaWithFocalPointBtn, GeometryConstructionKind.Parabola, 22);
+            WireParametricGeometryButton(content.DrawParabola2Btn, GeometryConstructionKind.Parabola, 21);
+            WireParametricGeometryButton(content.DrawSineBtn, GeometryConstructionKind.Sine);
+            WireParametricGeometryButton(content.DrawCosineBtn, GeometryConstructionKind.Cosine);
+            WireParametricGeometryButton(content.DrawTangentBtn, GeometryConstructionKind.Tangent);
+            WireParametricGeometryButton(content.DrawSphereBtn, GeometryConstructionKind.Sphere);
+            WireParametricGeometryButton(content.DrawFrustumBtn, GeometryConstructionKind.Frustum);
+            WireParametricGeometryButton(content.DrawPrismBtn, GeometryConstructionKind.Prism);
+            WireParametricGeometryButton(content.DrawPyramidBtn, GeometryConstructionKind.Pyramid);
             content.CloseButtonControl.Click += CloseBordertools_Click;
             content.ShowCircleCenterToggle.Toggled += ToggleSwitchShowCircleCenter_Toggled;
+        }
+
+        private void WireParametricGeometryButton(
+            GeometryButton button, GeometryConstructionKind kind, int variant = 0)
+        {
+            if (button == null) return;
+            button.ButtonMouseUp += (sender, e) => BeginGeometryConstruction(kind, variant);
         }
 
         private bool _penPaletteEventsWired;
@@ -434,22 +449,29 @@ namespace Ink_Canvas
             content.DrawRectangleCenterBtn.ButtonMouseUp += BtnDrawRectangleCenter_Click;
             content.DrawCircleBtn.ButtonMouseUp += BtnDrawCircle_Click;
             content.DrawDashedCircleBtn.ButtonMouseUp += BtnDrawDashedCircle_Click;
-            content.DrawEllipseCenterBtn.ButtonMouseUp += BtnDrawCenterEllipse_Click;
-            content.DrawEllipseCenterWithFocalPointBtn.ButtonMouseUp += BtnDrawCenterEllipseWithFocalPoint_Click;
-            content.DrawCuboidBtn.ButtonMouseUp += BtnDrawCuboid_Click;
+            WireParametricGeometryButton(content.DrawEllipseCenterBtn, GeometryConstructionKind.Ellipse);
+            WireParametricGeometryButton(content.DrawEllipseCenterWithFocalPointBtn, GeometryConstructionKind.Ellipse);
+            WireParametricGeometryButton(content.DrawCuboidBtn, GeometryConstructionKind.Box);
             content.DrawRectangleBtn.ButtonMouseUp += BtnDrawRectangle_Click;
-            content.DrawCylinderBtn.ButtonMouseUp += BtnDrawCylinder_Click;
-            content.DrawConeBtn.ButtonMouseUp += BtnDrawCone_Click;
-            content.DrawCoordinate1Btn.ButtonMouseUp += BtnDrawCoordinate1_Click;
-            content.DrawCoordinate2Btn.ButtonMouseUp += BtnDrawCoordinate2_Click;
-            content.DrawCoordinate3Btn.ButtonMouseUp += BtnDrawCoordinate3_Click;
-            content.DrawCoordinate4Btn.ButtonMouseUp += BtnDrawCoordinate4_Click;
-            content.DrawCoordinate5Btn.ButtonMouseUp += BtnDrawCoordinate5_Click;
-            content.DrawHyperbolaBtn.ButtonMouseUp += BtnDrawHyperbola_Click;
-            content.DrawHyperbolaWithFocalPointBtn.ButtonMouseUp += BtnDrawHyperbolaWithFocalPoint_Click;
-            content.DrawParabola1Btn.ButtonMouseUp += BtnDrawParabola1_Click;
-            content.DrawParabolaWithFocalPointBtn.ButtonMouseUp += BtnDrawParabolaWithFocalPoint_Click;
-            content.DrawParabola2Btn.ButtonMouseUp += BtnDrawParabola2_Click;
+            WireParametricGeometryButton(content.DrawCylinderBtn, GeometryConstructionKind.Cylinder);
+            WireParametricGeometryButton(content.DrawConeBtn, GeometryConstructionKind.Cone);
+            WireParametricGeometryButton(content.DrawCoordinate1Btn, GeometryConstructionKind.Coordinate2D, 11);
+            WireParametricGeometryButton(content.DrawCoordinate2Btn, GeometryConstructionKind.Coordinate2D, 12);
+            WireParametricGeometryButton(content.DrawCoordinate3Btn, GeometryConstructionKind.Coordinate2D, 13);
+            WireParametricGeometryButton(content.DrawCoordinate4Btn, GeometryConstructionKind.Coordinate2D, 14);
+            WireParametricGeometryButton(content.DrawCoordinate5Btn, GeometryConstructionKind.Coordinate3D, 17);
+            WireParametricGeometryButton(content.DrawHyperbolaBtn, GeometryConstructionKind.Hyperbola);
+            WireParametricGeometryButton(content.DrawHyperbolaWithFocalPointBtn, GeometryConstructionKind.Hyperbola);
+            WireParametricGeometryButton(content.DrawParabola1Btn, GeometryConstructionKind.Parabola, 20);
+            WireParametricGeometryButton(content.DrawParabolaWithFocalPointBtn, GeometryConstructionKind.Parabola, 22);
+            WireParametricGeometryButton(content.DrawParabola2Btn, GeometryConstructionKind.Parabola, 21);
+            WireParametricGeometryButton(content.DrawSineBtn, GeometryConstructionKind.Sine);
+            WireParametricGeometryButton(content.DrawCosineBtn, GeometryConstructionKind.Cosine);
+            WireParametricGeometryButton(content.DrawTangentBtn, GeometryConstructionKind.Tangent);
+            WireParametricGeometryButton(content.DrawSphereBtn, GeometryConstructionKind.Sphere);
+            WireParametricGeometryButton(content.DrawFrustumBtn, GeometryConstructionKind.Frustum);
+            WireParametricGeometryButton(content.DrawPrismBtn, GeometryConstructionKind.Prism);
+            WireParametricGeometryButton(content.DrawPyramidBtn, GeometryConstructionKind.Pyramid);
             content.CloseButtonControl.Click += CloseBordertools_Click;
             content.ShowCircleCenterToggle.Toggled += ToggleSwitchShowCircleCenter_Toggled;
         }

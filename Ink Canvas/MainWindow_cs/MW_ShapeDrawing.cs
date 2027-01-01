@@ -1,4 +1,5 @@
 using Ink_Canvas.Helpers;
+using Ink_Canvas.UInk;
 using iNKORE.UI.WPF.Modern.Common.IconKeys;
 using iNKORE.UI.WPF.Modern.Controls;
 using System;
@@ -1243,6 +1244,49 @@ namespace Ink_Canvas
             var strokes = new StrokeCollection();
             switch (drawingShapeMode)
             {
+                case 26:
+                {
+                    _currentCommitType = CommitReason.ShapeDrawing;
+                    if (Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift))
+                    {
+                        Vector offset = endP - iniP;
+                        if (offset.Length > 0.001)
+                        {
+                            double angle = Math.Atan2(offset.Y, offset.X);
+                            double snap = Math.PI / 12;
+                            angle = Math.Round(angle / snap) * snap;
+                            endP = iniP + new Vector(Math.Cos(angle), Math.Sin(angle)) * offset.Length;
+                        }
+                    }
+                    var descriptor = GeometryConstructionDescriptor.FromDrag(_activeGeometryConstructionKind, iniP, endP, _activeGeometryConstructionVariant);
+                    if (descriptor == null)
+                    {
+                        if (lastTempStrokeCollection != null)
+                            inkCanvas.Strokes.Remove(lastTempStrokeCollection);
+                        lastTempStrokeCollection = null;
+                        _pendingGeometryConstructionDescriptor = null;
+                        return;
+                    }
+                    strokes = GeometryConstructionStroke.Build(descriptor, inkCanvas.DefaultDrawingAttributes);
+                    if (strokes.Count == 0)
+                    {
+                        if (lastTempStrokeCollection != null)
+                            inkCanvas.Strokes.Remove(lastTempStrokeCollection);
+                        lastTempStrokeCollection = null;
+                        _pendingGeometryConstructionDescriptor = null;
+                        return;
+                    }
+                    try
+                    {
+                        inkCanvas.Strokes.Remove(lastTempStrokeCollection);
+                    }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+
+                    lastTempStrokeCollection = strokes;
+                    _pendingGeometryConstructionDescriptor = descriptor;
+                    inkCanvas.Strokes.Add(strokes);
+                    break;
+                }
                 case 1:
                     _currentCommitType = CommitReason.ShapeDrawing;
                     stroke = GenerateLineStroke(iniP, endP);
@@ -2173,7 +2217,20 @@ namespace Ink_Canvas
                 if (lastTempStrokeCollection != null && lastTempStrokeCollection.Count > 0)
                     collection = lastTempStrokeCollection;
                 else if (lastTempStroke != null) collection = new StrokeCollection { lastTempStroke };
-                if (collection != null) CommitDrawnShape(timeMachine, collection, completedMode);
+                if (collection != null)
+                {
+                    if (completedMode == 26 && _pendingGeometryConstructionDescriptor != null)
+                    {
+                        var descriptor = _pendingGeometryConstructionDescriptor.Clone();
+                        CommitDrawnShape(timeMachine, collection, 0);
+                        CompleteGeometryConstructionCreation(collection, descriptor);
+                        _pendingGeometryConstructionDescriptor = null;
+                    }
+                    else
+                    {
+                        CommitDrawnShape(timeMachine, collection, completedMode);
+                    }
+                }
             }
 
             lastTempStroke = null;
@@ -2316,5 +2373,6 @@ namespace Ink_Canvas
                 SetCursorBasedOnEditingMode(inkCanvas);
             }
         }
+
     }
 }

@@ -117,4 +117,25 @@
   <data name="Title" xml:space="preserve">
     <value>几何绘图</value>
   </data>
+  <data name="DrawSine" xml:space="preserve">
+    <value>正弦函数</value>
+  </data>
+  <data name="DrawCosine" xml:space="preserve">
+    <value>余弦函数</value>
+  </data>
+  <data name="DrawTangent" xml:space="preserve">
+    <value>正切函数</value>
+  </data>
+  <data name="DrawSphere" xml:space="preserve">
+    <value>球体</value>
+  </data>
+  <data name="DrawFrustum" xml:space="preserve">
+    <value>圆台</value>
+  </data>
+  <data name="DrawPrism" xml:space="preserve">
+    <value>棱柱</value>
+  </data>
+  <data name="DrawPyramid" xml:space="preserve">
+    <value>棱锥</value>
+  </data>
 </root>
