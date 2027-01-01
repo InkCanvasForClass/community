@@ -283,8 +283,32 @@ namespace Ink_Canvas
             content.DrawParabola2Btn.ButtonMouseUp += BtnDrawParabola2_Click;
             content.CloseButtonControl.Click += CloseBordertools_Click;
             content.ShowCircleCenterToggle.Toggled += ToggleSwitchShowCircleCenter_Toggled;
-            if (content.OpenGeometryConstructionButton != null)
-                content.OpenGeometryConstructionButton.Click += OpenGeometryConstruction_Click;
+            WireGeometryConstructionMenu(content);
+        }
+
+        private void WireGeometryConstructionMenu(ShapeDrawPopupContent content)
+        {
+            if (content?.OpenGeometryConstructionButton == null || content.GeometryConstructionToolMenu == null) return;
+
+            content.OpenGeometryConstructionButton.Click += (sender, e) =>
+            {
+                var menu = content.GeometryConstructionToolMenu;
+                menu.PlacementTarget = content.OpenGeometryConstructionButton;
+                menu.Placement = PlacementMode.Bottom;
+                menu.IsOpen = true;
+            };
+
+            foreach (var item in content.GeometryConstructionToolMenu.Items.OfType<MenuItem>())
+            {
+                item.Click += GeometryConstructionToolMenuItem_Click;
+            }
+        }
+
+        private void GeometryConstructionToolMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not MenuItem item || item.Tag == null) return;
+            if (Enum.TryParse(item.Tag.ToString(), out GeometryConstructionKind kind))
+                BeginGeometryConstruction(kind);
         }
 
         private bool _penPaletteEventsWired;
@@ -454,8 +478,7 @@ namespace Ink_Canvas
             content.DrawParabola2Btn.ButtonMouseUp += BtnDrawParabola2_Click;
             content.CloseButtonControl.Click += CloseBordertools_Click;
             content.ShowCircleCenterToggle.Toggled += ToggleSwitchShowCircleCenter_Toggled;
-            if (content.OpenGeometryConstructionButton != null)
-                content.OpenGeometryConstructionButton.Click += OpenGeometryConstruction_Click;
+            WireGeometryConstructionMenu(content);
         }
 
         private bool _boothPopupEventsWired;
