@@ -1259,9 +1259,23 @@ namespace Ink_Canvas
                         }
                     }
                     var descriptor = GeometryConstructionDescriptor.FromDrag(_activeGeometryConstructionKind, iniP, endP);
-                    if (descriptor == null) return;
+                    if (descriptor == null)
+                    {
+                        if (lastTempStrokeCollection != null)
+                            inkCanvas.Strokes.Remove(lastTempStrokeCollection);
+                        lastTempStrokeCollection = null;
+                        _pendingGeometryConstructionDescriptor = null;
+                        return;
+                    }
                     strokes = GeometryConstructionStroke.Build(descriptor, inkCanvas.DefaultDrawingAttributes);
-                    if (strokes.Count == 0) return;
+                    if (strokes.Count == 0)
+                    {
+                        if (lastTempStrokeCollection != null)
+                            inkCanvas.Strokes.Remove(lastTempStrokeCollection);
+                        lastTempStrokeCollection = null;
+                        _pendingGeometryConstructionDescriptor = null;
+                        return;
+                    }
                     try
                     {
                         inkCanvas.Strokes.Remove(lastTempStrokeCollection);
