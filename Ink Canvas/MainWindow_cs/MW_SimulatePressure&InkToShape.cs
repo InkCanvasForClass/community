@@ -1003,10 +1003,29 @@ namespace Ink_Canvas
                                             inkCanvas.Dispatcher,
                                             strokeReco.Contains(geometryActiveStroke) ? geometryActiveStroke : null).ConfigureAwait(true)
                                         : await InkRecognizeHelper.RecognizeShapeUnifiedAsync(strokeReco, shapeMode).ConfigureAwait(true);
+                                    bool isGeometryCorrectionCandidate =
+                                        shapeMode == ShapeRecognitionEngineMode.GeometryRecognition &&
+                                        (newResult.ShapeName == "Triangle" ||
+                                         newResult.ShapeName == "Circle" ||
+                                         newResult.ShapeName == "Ellipse" ||
+                                         newResult.ShapeName == "Rectangle" ||
+                                         newResult.ShapeName == "Diamond" ||
+                                         newResult.ShapeName == "Parallelogram" ||
+                                         newResult.ShapeName == "Square" ||
+                                         newResult.ShapeName == "Trapezoid" ||
+                                         newResult.ShapeName == "Quadrilateral");
+
                                     if (newResult.IsSuccess &&
-                                        (newResult.ShapeName == "Circle" || newResult.ShapeName == "Ellipse"))
+                                        (isGeometryCorrectionCandidate ||
+                                         newResult.ShapeName == "Circle" ||
+                                         newResult.ShapeName == "Ellipse"))
                                     {
                                         result = newResult;
+                                        if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
+                                            LogHelper.WriteLogToFile(
+                                                $"[GeometryRecognition 2D/Correction] accepted minimal suffix context: strokes={strokeReco.Count}, " +
+                                                $"shape={newResult.ShapeName}, hotPoints={newResult.HotPoints?.Count ?? 0}.",
+                                                LogHelper.LogType.Info);
                                         break;
                                     }
                                 }
