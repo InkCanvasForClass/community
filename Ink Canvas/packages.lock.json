@@ -564,13 +564,13 @@
         "type": "Direct",
         "requested": "[0.2.0, )",
         "resolved": "0.2.0",
-        "contentHash": "Ym6vbSCkpizTrWQQrdje9IePhWoF2RrP5EEt+ZQEHz1nhSX0hUXV/iqzzmf8GU2l29XOvLLiY7jzPqlhAOx8Og=="
+        "contentHash": "Jzoz0D7t4yxvhvMu/YZ6PHgTQhJnF+5buBzsN6KLnDKJvD1uCYgHhRT7nm6nEaRzr6qODj4awKENiapmRNRDiw=="
       },
       "GeometryRecognition.Wpf": {
         "type": "Direct",
         "requested": "[0.2.0, )",
         "resolved": "0.2.0",
-        "contentHash": "fheNTFW6bN7OU0sVQgPAw9+/gkZzfUdK0LYl+d/6qcdxqE/ndbDp3ikGxZx5AFDvsuL1RLmkOyvRoVzajZ54LA==",
+        "contentHash": "CuedBbUxQtl8rurRePbXzC6JypKhwjgulwYkvObvUh9OfQm4i2c6eeiLZpf6vEPfpdMrWungE/Gmsr+HWXbamA==",
         "dependencies": {
           "GeometryRecognition": "0.2.0"
         }

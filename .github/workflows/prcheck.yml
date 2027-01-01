@@ -91,23 +91,8 @@ jobs:
         uses: actions/setup-dotnet@v5
 
       - name: Restore Package
-        shell: pwsh
-        run: |
-          # Generate the application's lock from the real solution graph to avoid
-          # carrying stale/missing hashes when a new package is added.
-          $lockPath = "Ink Canvas/packages.lock.json"
-          $backupPath = Join-Path $env:RUNNER_TEMP "packages.lock.original.json"
-          Copy-Item $lockPath $backupPath -Force
-          Remove-Item $lockPath -Force
-          dotnet restore "Ink Canvas.sln"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        run: dotnet restore "Ink Canvas.sln" --locked-mode
 
-          $lock = Get-Content $lockPath -Raw | ConvertFrom-Json -AsHashtable
-          $deps = $lock.dependencies["net6.0-windows10.0.19041"]
-          Write-Host "Generated GeometryRecognition entry: $($deps['GeometryRecognition'] | ConvertTo-Json -Compress)"
-          Write-Host "Generated GeometryRecognition.Wpf entry: $($deps['GeometryRecognition.Wpf'] | ConvertTo-Json -Compress)"
-
-          dotnet restore "Ink Canvas.sln" --locked-mode
       - name: Install VSTO Runtime
         shell: pwsh
         run: |
