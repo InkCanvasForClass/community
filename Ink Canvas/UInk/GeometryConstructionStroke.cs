@@ -21,6 +21,7 @@ namespace Ink_Canvas.UInk
         public GeometryConstructionKind Kind { get; set; }
         public double[] Handles { get; set; } = Array.Empty<double>();
         public int PolygonSides { get; set; } = 6;
+        public int CoordinateVariant { get; set; } = 11;
         public bool ShowTicks { get; set; } = true;
 
         internal Point[] GetHandlePoints()
@@ -43,6 +44,7 @@ namespace Ink_Canvas.UInk
                 Kind = Kind,
                 Handles = Handles == null ? Array.Empty<double>() : (double[])Handles.Clone(),
                 PolygonSides = PolygonSides,
+                CoordinateVariant = CoordinateVariant,
                 ShowTicks = ShowTicks
             };
         }
@@ -114,7 +116,7 @@ namespace Ink_Canvas.UInk
         }
 
         internal static GeometryConstructionDescriptor FromDrag(
-            GeometryConstructionKind kind, Point start, Point end)
+            GeometryConstructionKind kind, Point start, Point end, int coordinateVariant = 11)
         {
             if (!IsFinite(start.X) || !IsFinite(start.Y) ||
                 !IsFinite(end.X) || !IsFinite(end.Y) ||
@@ -193,6 +195,7 @@ namespace Ink_Canvas.UInk
                 Kind = kind,
                 Handles = points.SelectMany(point => new[] { point.X, point.Y }).ToArray(),
                 PolygonSides = 6,
+                CoordinateVariant = coordinateVariant,
                 ShowTicks = true
             };
         }
@@ -218,7 +221,7 @@ namespace Ink_Canvas.UInk
 
             var handles = descriptor.GetHandlePoints();
             var paths = GeometryConstructionModel.Build(descriptor.Kind, handles,
-                descriptor.PolygonSides, descriptor.ShowTicks);
+                descriptor.PolygonSides, descriptor.ShowTicks, descriptor.CoordinateVariant);
             string serialized = PropertyPrefix + JsonSerializer.Serialize(descriptor);
 
             foreach (var path in paths)
