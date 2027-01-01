@@ -8,6 +8,7 @@ using System.Windows.Ink;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using WpfCanvas = System.Windows.Controls.Canvas;
 using Ink_Canvas.UInk;
 
 namespace Ink_Canvas
@@ -222,8 +223,8 @@ namespace Ink_Canvas
             for (int i = 0; i < count; i++)
             {
                 Point position = inkCanvas.TranslatePoint(points[i], GeometryConstructionHandleOverlay);
-                Canvas.SetLeft(_geometryConstructionHandleThumbs[i], position.X - 10);
-                Canvas.SetTop(_geometryConstructionHandleThumbs[i], position.Y - 10);
+                WpfCanvas.SetLeft(_geometryConstructionHandleThumbs[i], position.X - 10);
+                WpfCanvas.SetTop(_geometryConstructionHandleThumbs[i], position.Y - 10);
             }
         }
 
