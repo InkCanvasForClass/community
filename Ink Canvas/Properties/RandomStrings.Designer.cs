@@ -72,6 +72,8 @@ namespace Ink_Canvas.Properties
 
         public static string Random_OnceMaxStudents => ResourceManager.GetString(nameof(Random_OnceMaxStudents), _resourceCulture);
 
+        public static string Random_TotalStudents => ResourceManager.GetString(nameof(Random_TotalStudents), _resourceCulture);
+
         public static string Random_ShowEditNamesButton => ResourceManager.GetString(nameof(Random_ShowEditNamesButton), _resourceCulture);
 
         public static string Random_Title => ResourceManager.GetString(nameof(Random_Title), _resourceCulture);

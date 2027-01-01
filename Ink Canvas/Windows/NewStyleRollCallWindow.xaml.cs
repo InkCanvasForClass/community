@@ -187,6 +187,7 @@ namespace Ink_Canvas
 
         // 设置相关
         private Settings settings;
+        private int TotalStudents => RollCallNumberPool.GetTotalStudents(settings ?? MainWindow.Settings);
         private int autoCloseWaitTime = 2500; // 自动关闭等待时间（毫秒）
 
         // 点名模式
@@ -226,7 +227,7 @@ namespace Ink_Canvas
         {
             if (isSingleDrawMode)
             {
-                // 单次抽模式：使用60个数字
+                // 单次抽模式
                 MainResultDisplay.Text = Properties.RandomStrings.Random_RollCall_ReadyToDraw;
                 StatusDisplay.Text = Properties.RandomStrings.Random_RollCall_SingleDrawMode;
                 CountDisplay.Text = "1";
@@ -1122,29 +1123,9 @@ namespace Ink_Canvas
 
             // 获取老点名UI的设置
             int maxPeopleLimit = settings?.RandSettings?.RandWindowOnceMaxStudents ?? 10;
-
-            if (isSingleDrawMode)
-            {
-                // 单次抽模式：最多选择60个数字，但受设置限制
-                int maxCount = Math.Min(maxPeopleLimit, 60);
-                currentCount = Math.Min(currentCount + 1, maxCount);
-            }
-            else
-            {
-                // 普通点名模式：根据是否有名单决定上限
-                int maxCount;
-                if (nameList.Count == 0)
-                {
-                    // 没有名单时，使用60个数字
-                    maxCount = Math.Min(maxPeopleLimit, 60);
-                }
-                else
-                {
-                    // 有名单时，使用名单人数
-                    maxCount = Math.Min(maxPeopleLimit, nameList.Count);
-                }
-                currentCount = Math.Min(currentCount + 1, maxCount);
-            }
+            int availableCount = nameList.Count > 0 ? nameList.Count : TotalStudents;
+            int maxCount = Math.Min(maxPeopleLimit, availableCount);
+            currentCount = Math.Min(currentCount + 1, maxCount);
 
             UpdateCountDisplay();
         }
@@ -1558,10 +1539,10 @@ namespace Ink_Canvas
             }
             else
             {
-                // 普通点名模式：检查名单或使用60个数字
+                // 普通点名模式：检查名单或使用无名单学号池
                 if (nameList.Count == 0)
                 {
-                    // 没有导入名单时，使用60个数字
+                    // 没有导入名单时，使用配置的学号池
                     StartRollCallWithNumbers();
                 }
                 else
@@ -1680,6 +1661,7 @@ namespace Ink_Canvas
         {
             const int animationTimes = 100; // 动画次数
             const int sleepTime = 5; // 每次动画间隔（毫秒）
+            int totalStudents = TotalStudents;
 
             new System.Threading.Thread(() =>
             {
@@ -1694,7 +1676,7 @@ namespace Ink_Canvas
                 for (int i = 0; i < animationTimes; i++)
                 {
                     // 随机选择一个数字进行动画显示
-                    int randomNumber = new Random().Next(1, 61); // 1-60
+                    int randomNumber = RollCallNumberPool.NextRandomNumber(new Random(), totalStudents);
 
                     Application.Current.Dispatcher.Invoke(() =>
                     {
@@ -1709,7 +1691,7 @@ namespace Ink_Canvas
                 Application.Current.Dispatcher.Invoke(() =>
                 {
                     // 根据选择的模式进行不同的抽选逻辑
-                    var numberList = Enumerable.Range(1, 60).Select(n => n.ToString()).ToList();
+                    var numberList = RollCallNumberPool.Create(totalStudents);
                     var selectedNumbers = SelectNamesByMode(numberList, currentCount);
 
                     // 更新历史记录
@@ -1766,7 +1748,7 @@ namespace Ink_Canvas
                 }
                 else
                 {
-                    // 没有名单时，从1-60数字中抽选
+                    // 没有名单时，从配置的学号池中抽选
                     StartSingleDrawNumberAnimation(animationTimes, sleepTime);
                 }
             }).Start();
@@ -1851,6 +1833,7 @@ namespace Ink_Canvas
         private void StartSingleDrawNumberAnimation(int animationTimes, int sleepTime)
         {
             List<int> usedNumbers = new List<int>();
+            int totalStudents = TotalStudents;
 
             for (int i = 0; i < animationTimes; i++)
             {
@@ -1858,7 +1841,7 @@ namespace Ink_Canvas
                 int randomNumber;
                 do
                 {
-                    randomNumber = singleDrawRandom.Next(1, 61); // 1-60
+                    randomNumber = RollCallNumberPool.NextRandomNumber(singleDrawRandom, totalStudents);
                 } while (usedNumbers.Count > 0 && usedNumbers[usedNumbers.Count - 1] == randomNumber);
 
                 usedNumbers.Add(randomNumber);
@@ -1875,7 +1858,7 @@ namespace Ink_Canvas
             Application.Current.Dispatcher.Invoke(() =>
             {
                 // 根据选择的模式进行不同的抽选逻辑
-                var numberList = Enumerable.Range(1, 60).Select(n => n.ToString()).ToList();
+                var numberList = RollCallNumberPool.Create(totalStudents);
                 var selectedNumbers = SelectNamesByMode(numberList, currentCount);
 
                 // 更新历史记录
@@ -1935,15 +1918,16 @@ namespace Ink_Canvas
         {
             var selectedNumbers = new List<string>();
             var usedNumbers = new List<int>();
+            int totalStudents = TotalStudents;
 
-            for (int i = 0; i < count && usedNumbers.Count < 60; i++)
+            for (int i = 0; i < count && usedNumbers.Count < totalStudents; i++)
             {
-                int randomNumber = singleDrawRandom.Next(1, 61); // 1-60
+                int randomNumber = RollCallNumberPool.NextRandomNumber(singleDrawRandom, totalStudents);
 
                 // 避免重复选择
                 while (usedNumbers.Contains(randomNumber))
                 {
-                    randomNumber = singleDrawRandom.Next(1, 61);
+                    randomNumber = RollCallNumberPool.NextRandomNumber(singleDrawRandom, totalStudents);
                 }
 
                 usedNumbers.Add(randomNumber);
