@@ -24,6 +24,9 @@ namespace InkCanvas.Calibration.Tests
             GeometryRecognitionRecognizesSingleStrokeTriangleWithPenLiftGap();
             GeometryRecognitionRecognizesSingleStrokeCircle();
             GeometryRecognitionRecognizesRotatedSingleStrokeEllipse();
+            GeometryRecognitionRecognizesOpenSingleStrokeCircleWithLargePenLiftGap();
+            GeometryRecognitionRecognizesOpenSingleStrokeEllipseWithLargePenLiftGap();
+            GeometryRecognitionRecognizesTwoStrokeCircleFromSeparatedArcs();
             GeometryRecognitionRecognizesThreeDimensionalCuboid();
         }
 
@@ -231,6 +234,52 @@ namespace InkCanvas.Calibration.Tests
                 "The ellipse candidate must preserve its WPF source-stroke mapping");
         }
 
+        private static void GeometryRecognitionRecognizesOpenSingleStrokeCircleWithLargePenLiftGap()
+        {
+            var stroke = CreateRoundArcStroke(82, 82, 0, 0, 300 * Math.PI / 180.0, 180);
+            var result = WaitWithDispatcher(GeometryRecognitionWpfBackend.Recognize2DAsync(
+                new StrokeCollection { stroke }, Dispatcher.CurrentDispatcher, stroke));
+
+            Require(result.IsSuccess && result.ShapeName == "Circle",
+                "A circle with a visible but small missing arc must still be recognized and corrected");
+            Require(result.StrokesToRemove.Count == 1 && result.StrokesToRemove.Contains(stroke),
+                "An open circle fallback must preserve its exact WPF source stroke");
+            Require(Math.Abs(result.ShapeWidth - result.ShapeHeight) < 0.01,
+                "An open circle fallback must expose a circular correction size");
+        }
+
+        private static void GeometryRecognitionRecognizesOpenSingleStrokeEllipseWithLargePenLiftGap()
+        {
+            var stroke = CreateRoundArcStroke(118, 62, Math.PI / 5.0,
+                0, 310 * Math.PI / 180.0, 200);
+            var result = WaitWithDispatcher(GeometryRecognitionWpfBackend.Recognize2DAsync(
+                new StrokeCollection { stroke }, Dispatcher.CurrentDispatcher, stroke));
+
+            Require(result.IsSuccess && result.ShapeName == "Ellipse",
+                "A rotated ellipse with a small missing arc must still be recognized and corrected");
+            Require(result.HotPoints.Count == 4 && result.ShapeWidth > result.ShapeHeight,
+                "An open ellipse fallback must expose ordered major/minor axis endpoints");
+            Require(result.StrokesToRemove.Count == 1 && result.StrokesToRemove.Contains(stroke),
+                "An open ellipse fallback must preserve its exact WPF source stroke");
+        }
+
+        private static void GeometryRecognitionRecognizesTwoStrokeCircleFromSeparatedArcs()
+        {
+            var first = CreateRoundArcStroke(82, 82, 0,
+                0, 176 * Math.PI / 180.0, 110);
+            var second = CreateRoundArcStroke(82, 82, 0,
+                184 * Math.PI / 180.0, 2 * Math.PI, 110);
+            var strokes = new StrokeCollection { first, second };
+            var result = WaitWithDispatcher(GeometryRecognitionWpfBackend.Recognize2DAsync(
+                strokes, Dispatcher.CurrentDispatcher, second));
+
+            Require(result.IsSuccess && result.ShapeName == "Circle",
+                "Two independent open arcs with small endpoint gaps must combine into one circle");
+            Require(result.StrokesToRemove.Count == 2 &&
+                    result.StrokesToRemove.Contains(first) && result.StrokesToRemove.Contains(second),
+                "A multi-stroke circle must preserve both original source strokes");
+        }
+
         private static void GeometryRecognitionRecognizesThreeDimensionalCuboid()
         {
             var strokes = CreateCuboid();
@@ -392,6 +441,32 @@ namespace InkCanvas.Calibration.Tests
             for (int i = 0; i <= sampleCount; i++)
             {
                 double angle = 2.0 * Math.PI * i / sampleCount;
+                double x = majorRadius * Math.Cos(angle);
+                double y = minorRadius * Math.Sin(angle);
+                points.Add(new StylusPoint(
+                    centerX + x * cos - y * sin,
+                    centerY + x * sin + y * cos,
+                    0.5f));
+            }
+            return new Stroke(points);
+        }
+
+        private static Stroke CreateRoundArcStroke(
+            double majorRadius,
+            double minorRadius,
+            double rotation,
+            double startAngle,
+            double endAngle,
+            int sampleCount)
+        {
+            var points = new StylusPointCollection();
+            double centerX = 250;
+            double centerY = 180;
+            double cos = Math.Cos(rotation);
+            double sin = Math.Sin(rotation);
+            for (int i = 0; i <= sampleCount; i++)
+            {
+                double angle = startAngle + (endAngle - startAngle) * i / sampleCount;
                 double x = majorRadius * Math.Cos(angle);
                 double y = minorRadius * Math.Sin(angle);
                 points.Add(new StylusPoint(
