@@ -98,6 +98,24 @@ namespace InkCanvas.Calibration.Tests.UInk
                     c.Equal(definition.ObjectId, restoredDefinition.ObjectId,
                         item.Kind + " retains its selectable identity after UInk roundtrip");
 
+                if (item.Kind == GeometryConstructionKind.Coordinate2D)
+                {
+                    var saved = UInkReader.Read(SnapshotBytes(objectStrokes));
+                    var persistedInk = saved.Document.Canvases.Single().Blocks.OfType<UInkInk>().FirstOrDefault();
+                    c.That(persistedInk?.Extra != null &&
+                           persistedInk.Extra.ContainsKey(GeometryConstructionStroke.ExtraKey),
+                        "history snapshot preserves editable construction metadata in a saved UInk page");
+                    if (persistedInk != null)
+                    {
+                        var reopenedStroke = UInkConversion.InkToStroke(persistedInk);
+                        c.That(GeometryConstructionStroke.TryRead(reopenedStroke, out var reopenedDefinition),
+                            "saved UInk page reopens as an editable construction");
+                        if (reopenedDefinition != null)
+                            c.Equal(definition.ObjectId, reopenedDefinition.ObjectId,
+                                "saved UInk page preserves the construction's object identity");
+                    }
+                }
+
                 foreach (Stroke member in objectStrokes)
                 {
                     c.That(GeometryConstructionStroke.TryRead(member, out var memberDefinition),
