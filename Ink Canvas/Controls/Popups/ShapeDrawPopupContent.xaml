@@ -34,6 +34,9 @@ mc:Ignorable="d">
                     <controls:GeometryButton x:Name="ImageDrawParabola1" IconSource="{DynamicResource DrawShapeImageSource.Parabola}" Label="{x:Static props:GeometryStrings.DrawParabola}" />
                     <controls:GeometryButton x:Name="ImageDrawParabolaWithFocalPoint" IconSource="{DynamicResource DrawShapeImageSource.ParabolaWithFocalPoint}" IconRotation="90" Label="{x:Static props:GeometryStrings.DrawParabolaWithFocal}" />
                     <controls:GeometryButton x:Name="ImageDrawParabola2" IconSource="{DynamicResource DrawShapeImageSource.Parabola}" IconRotation="90" Label="{x:Static props:GeometryStrings.DrawParabola2}" />
+                    <controls:GeometryButton x:Name="ImageDrawTangent" IconSource="{DynamicResource DrawShapeImageSource.Tangent}" Label="{x:Static props:GeometryStrings.DrawTangent}" />
+                </ikw:SimpleStackPanel>
+                <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="6">
                     <controls:GeometryButton x:Name="ImageDrawSine" IconSource="{DynamicResource DrawShapeImageSource.Sine}" Label="{x:Static props:GeometryStrings.DrawSine}" />
                     <controls:GeometryButton x:Name="ImageDrawCosine" IconSource="{DynamicResource DrawShapeImageSource.Cosine}" Label="{x:Static props:GeometryStrings.DrawCosine}" />
                     <controls:GeometryButton x:Name="ImageDrawTangent" IconSource="{DynamicResource DrawShapeImageSource.Tangent}" Label="{x:Static props:GeometryStrings.DrawTangent}" />
@@ -43,9 +46,6 @@ mc:Ignorable="d">
                     <controls:GeometryButton x:Name="BoardImageDrawRectangle" IconSource="{DynamicResource GeoIconRectangle}" Label="{x:Static props:GeometryStrings.DrawSquare}" />
                     <controls:GeometryButton x:Name="BoardImageDrawCylinder" IconSource="{DynamicResource GeoIconCylinder}" Label="{x:Static props:GeometryStrings.DrawCylinder}" />
                     <controls:GeometryButton x:Name="BoardImageDrawCone" IconSource="{DynamicResource GeoIconCone}" Label="{x:Static props:GeometryStrings.DrawCone}" />
-                    <controls:GeometryButton x:Name="BoardImageDrawSphere" IconSource="{DynamicResource DrawShapeImageSource.Sphere}" Label="{x:Static props:GeometryStrings.DrawSphere}" />
-                    <controls:GeometryButton x:Name="BoardImageDrawFrustum" IconSource="{DynamicResource DrawShapeImageSource.Frustum}" Label="{x:Static props:GeometryStrings.DrawFrustum}" />
-                    <controls:GeometryButton x:Name="BoardImageDrawPrism" IconSource="{DynamicResource DrawShapeImageSource.Prism}" Label="{x:Static props:GeometryStrings.DrawPrism}" />
                     <controls:GeometryButton x:Name="BoardImageDrawPyramid" IconSource="{DynamicResource DrawShapeImageSource.Pyramid}" Label="{x:Static props:GeometryStrings.DrawPyramid}" />
                     <ikw:SimpleStackPanel x:Name="CircleCenterRow" Orientation="Horizontal" Height="38" Spacing="8"
                                           
@@ -57,6 +57,12 @@ mc:Ignorable="d">
                         <ui:ToggleSwitch x:Name="ToggleSwitchShowCircleCenter"
                                          MinWidth="0" OnContent="" OffContent="" />
                     </ikw:SimpleStackPanel>
+                </ikw:SimpleStackPanel>
+                <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="6">
+                    <controls:GeometryButton x:Name="BoardImageDrawSphere" IconSource="{DynamicResource DrawShapeImageSource.Sphere}" Label="{x:Static props:GeometryStrings.DrawSphere}" />
+                    <controls:GeometryButton x:Name="BoardImageDrawFrustum" IconSource="{DynamicResource DrawShapeImageSource.Frustum}" Label="{x:Static props:GeometryStrings.DrawFrustum}" />
+                    <controls:GeometryButton x:Name="BoardImageDrawPrism" IconSource="{DynamicResource DrawShapeImageSource.Prism}" Label="{x:Static props:GeometryStrings.DrawPrism}" />
+                    <controls:GeometryButton x:Name="BoardImageDrawPyramid" IconSource="{DynamicResource DrawShapeImageSource.Pyramid}" Label="{x:Static props:GeometryStrings.DrawPyramid}" />
                 </ikw:SimpleStackPanel>
                 
             </ikw:SimpleStackPanel>
