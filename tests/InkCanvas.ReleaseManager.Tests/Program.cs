@@ -803,6 +803,14 @@ namespace InkCanvas.ReleaseManager.Tests
 
         private static void TestTelemetryTraceAggregation()
         {
+            DateTimeOffset day = new DateTimeOffset(
+                2026,
+                12,
+                31,
+                0,
+                0,
+                0,
+                TimeSpan.Zero);
             TelemetryTraceAggregate aggregate = TelemetryTraceAggregator.Aggregate(new[]
             {
                 new DeveloperTelemetryTraceRecord
@@ -810,60 +818,92 @@ namespace InkCanvas.ReleaseManager.Tests
                     Version = "1.8.1.12",
                     Channel = "Release",
                     DeviceId = "dev-a",
-                    OperatingSystem = "Windows11"
+                    OperatingSystem = "Windows11",
+                    Timestamp = day
                 },
                 new DeveloperTelemetryTraceRecord
                 {
                     Version = "1.8.1.12",
                     Channel = "Release",
                     DeviceId = "dev-a",
-                    OperatingSystem = "Windows 11"
+                    OperatingSystem = "Windows 11",
+                    Timestamp = day.AddDays(1)
                 },
                 new DeveloperTelemetryTraceRecord
                 {
                     Version = "1.8.1.12",
                     Channel = "Release",
                     DeviceId = "dev-b",
-                    OperatingSystem = "Windows 11"
+                    OperatingSystem = "Windows 11",
+                    Timestamp = day.AddDays(1)
                 },
                 new DeveloperTelemetryTraceRecord
                 {
                     Version = "1.8.1.14-beta1",
                     Channel = "Beta",
                     DeviceId = "dev-a",
-                    OperatingSystem = "Windows 11"
+                    OperatingSystem = "Windows 11",
+                    Timestamp = day.AddDays(2)
                 },
                 new DeveloperTelemetryTraceRecord
                 {
                     Version = "1.8.1.13-preview1",
                     Channel = "Preview",
                     DeviceId = "dev-a",
-                    OperatingSystem = "Windows10"
+                    OperatingSystem = "Windows10",
+                    Timestamp = day.AddDays(3)
                 },
                 new DeveloperTelemetryTraceRecord
                 {
                     Version = "1.8.1.13-preview1",
                     Channel = "Preview",
                     DeviceId = string.Empty,
-                    OperatingSystem = "Windows 10"
+                    OperatingSystem = "Windows 10",
+                    Timestamp = day.AddDays(3)
+                },
+                new DeveloperTelemetryTraceRecord
+                {
+                    Version = "1.8.1.12",
+                    Channel = "Release",
+                    DeviceId = "dev-c",
+                    OperatingSystem = "Windows 10",
+                    Timestamp = day
+                },
+                new DeveloperTelemetryTraceRecord
+                {
+                    Version = "1.8.1.14-beta1",
+                    Channel = "Beta",
+                    DeviceId = "dev-c",
+                    OperatingSystem = "Windows 10",
+                    Timestamp = day.AddDays(2).AddHours(-12)
                 }
             });
 
-            Check(aggregate.ReportCount == 6 && aggregate.UniqueDeviceCount == 2,
+            Check(aggregate.ReportCount == 8 && aggregate.UniqueDeviceCount == 3,
                 "aggregate reports must stay separate from deduplicated device counts");
-            Check(aggregate.Channels["stable"].UniqueDeviceCount == 2 &&
-                  aggregate.Channels["stable"].ReportCount == 3 &&
-                  aggregate.Channels["beta"].UniqueDeviceCount == 1 &&
-                  aggregate.Channels["preview"].UniqueDeviceCount == 1 &&
+            Check(aggregate.Channels["stable"].ReportCount == 4 &&
+                  aggregate.Channels["beta"].ReportCount == 2 &&
                   aggregate.Channels["preview"].ReportCount == 2,
-                "channel groups should deduplicate devices independently");
+                "channel report counts should include every report");
+            Check(aggregate.GetLatestChannelDeviceCount("stable") == 1 &&
+                  aggregate.GetLatestChannelDeviceCount("beta") == 1 &&
+                  aggregate.GetLatestChannelDeviceCount("preview") == 1,
+                "channel headcounts should assign each device to its latest trace channel");
+            TelemetryChannelSwitchSummary channelSwitches =
+                aggregate.GetChannelSwitchSummary();
+            Check(channelSwitches.SwitcherCount == 2 &&
+                  channelSwitches.LatestTransitions["stable>beta"] == 1 &&
+                  channelSwitches.LatestTransitions["beta>preview"] == 1,
+                "channel switching should count devices and their latest transition");
             Check(aggregate.OperatingSystems["Windows 11"].UniqueDeviceCount == 2 &&
                   aggregate.OperatingSystems["Windows 11"].ReportCount == 4 &&
-                  aggregate.OperatingSystems["Windows 10"].UniqueDeviceCount == 1 &&
-                  aggregate.OperatingSystems["Windows 10"].ReportCount == 2,
+                  aggregate.OperatingSystems["Windows 10"].UniqueDeviceCount == 2 &&
+                  aggregate.OperatingSystems["Windows 10"].ReportCount == 4,
                 "Windows groups should normalize spacing and deduplicate devices");
-            Check(aggregate.Versions["1.8.1.12"].UniqueDeviceCount == 2 &&
-                  aggregate.Versions["1.8.1.12"].ReportCount == 3 &&
+            Check(aggregate.Versions["1.8.1.12"].UniqueDeviceCount == 3 &&
+                  aggregate.Versions["1.8.1.12"].ReportCount == 4 &&
+                  aggregate.Versions["1.8.1.14-beta1"].UniqueDeviceCount == 2 &&
+                  aggregate.Versions["1.8.1.14-beta1"].ReportCount == 2 &&
                   aggregate.Versions["1.8.1.13-preview1"].UniqueDeviceCount == 1 &&
                   aggregate.Versions["1.8.1.13-preview1"].ReportCount == 2,
                 "version groups should deduplicate repeated reports from one device");
@@ -1268,6 +1308,14 @@ namespace InkCanvas.ReleaseManager.Tests
                   state.TelemetryStats.OsDistribution.All(item =>
                       item.HasUniqueDeviceData && item.UniqueDeviceCount > 0),
                 "demo should include telemetry stats");
+            Check(state.TelemetryStats.ChannelDistribution.Sum(item =>
+                      item.UniqueDeviceCount) ==
+                  state.TelemetryStats.UniqueDevices &&
+                  state.TelemetryStats.ChannelSwitcherCount == 37 &&
+                  state.TelemetryStats.ChannelTransitions.Sum(item =>
+                      (int)item.NumericValue) ==
+                  state.TelemetryStats.ChannelSwitcherCount,
+                "demo channel headcounts should partition users and switchers should have transitions");
             Check(state.TelemetryIssues.Count > 0 && state.RecentTelemetry.Count > 0,
                 "demo should include issue clusters and recent telemetry");
             Check(state.TelemetryIssues.All(issue =>

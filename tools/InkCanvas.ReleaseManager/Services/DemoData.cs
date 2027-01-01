@@ -256,9 +256,18 @@ namespace InkCanvas.ReleaseManager.Services
                 },
                 ChannelDistribution = new List<TelemetryDistributionItem>
                 {
-                    new TelemetryDistributionItem { Label = "Release", Channel = "stable", ValueText = "833", NumericValue = 833, UniqueDeviceCount = 1520, HasUniqueDeviceData = true, SharePercent = 40 },
-                    new TelemetryDistributionItem { Label = "Beta", Channel = "beta", ValueText = "478", NumericValue = 478, UniqueDeviceCount = 1080, HasUniqueDeviceData = true, SharePercent = 29 },
-                    new TelemetryDistributionItem { Label = "Preview", Channel = "preview", ValueText = "136", NumericValue = 136, UniqueDeviceCount = 1180, HasUniqueDeviceData = true, SharePercent = 31 }
+                    new TelemetryDistributionItem { Label = "Release", Channel = "stable", ValueText = "833", NumericValue = 833, UniqueDeviceCount = 1421, HasUniqueDeviceData = true, SharePercent = 43 },
+                    new TelemetryDistributionItem { Label = "Beta", Channel = "beta", ValueText = "478", NumericValue = 478, UniqueDeviceCount = 950, HasUniqueDeviceData = true, SharePercent = 29 },
+                    new TelemetryDistributionItem { Label = "Preview", Channel = "preview", ValueText = "136", NumericValue = 136, UniqueDeviceCount = 900, HasUniqueDeviceData = true, SharePercent = 28 }
+                },
+                ChannelSwitcherCount = 37,
+                ChannelTransitions = new List<TelemetryDistributionItem>
+                {
+                    new TelemetryDistributionItem { Label = "stable>beta", NumericValue = 14, ValueText = "14" },
+                    new TelemetryDistributionItem { Label = "stable>preview", NumericValue = 9, ValueText = "9" },
+                    new TelemetryDistributionItem { Label = "beta>preview", NumericValue = 7, ValueText = "7" },
+                    new TelemetryDistributionItem { Label = "preview>stable", NumericValue = 4, ValueText = "4" },
+                    new TelemetryDistributionItem { Label = "beta>stable", NumericValue = 3, ValueText = "3" }
                 },
                 EnvironmentDistribution = new List<TelemetryDistributionItem>
                 {

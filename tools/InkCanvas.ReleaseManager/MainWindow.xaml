@@ -2043,6 +2043,53 @@
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
 
+                                    <Grid Margin="0,12,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{loc:Loc Telemetry_ChannelSwitchTitle}"
+                                                   Style="{StaticResource SectionTitleText}" />
+                                        <TextBlock Grid.Column="1"
+                                                   Text="{Binding ChannelSwitcherCountText}"
+                                                   Margin="12,0,0,0"
+                                                   VerticalAlignment="Center"
+                                                   Style="{StaticResource MutedText}" />
+                                    </Grid>
+                                    <ItemsControl ItemsSource="{Binding ChannelSwitchDistribution}"
+                                                  Margin="0,8,0,0"
+                                                  Visibility="{Binding HasChannelSwitches, Converter={StaticResource BoolToVisibility}}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{StaticResource SurfaceAltBrush}"
+                                                        BorderBrush="{StaticResource BorderBrushSoft}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="4"
+                                                        Padding="8,4"
+                                                        Margin="0,0,7,7">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding Label}"
+                                                                   FontSize="11.5" />
+                                                        <TextBlock Text="{Binding ValueText}"
+                                                                   Margin="8,0,0,0"
+                                                                   FontSize="11.5"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{Binding Channel, Converter={StaticResource ToneBrush}, ConverterParameter=Foreground}" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock Text="{loc:Loc Telemetry_ChannelNoSwitches}"
+                                               Margin="0,6,0,0"
+                                               Style="{StaticResource MutedText}"
+                                               Visibility="{Binding HasChannelSwitches, Converter={StaticResource InverseBoolToVisibility}}" />
+
                                     <Border Height="1"
                                             Margin="0,16,0,16"
                                             Background="{StaticResource BorderBrushSoft}" />

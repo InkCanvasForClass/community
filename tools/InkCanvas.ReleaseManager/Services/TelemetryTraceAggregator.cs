@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using InkCanvas.ReleaseManager.Models;
 
 namespace InkCanvas.ReleaseManager.Services
@@ -23,8 +24,27 @@ namespace InkCanvas.ReleaseManager.Services
 
     internal sealed class TelemetryTraceAggregate
     {
+        private sealed class ChannelEvent
+        {
+            public DateTimeOffset Timestamp { get; set; }
+            public long Sequence { get; set; }
+            public string Channel { get; set; } = "unknown";
+        }
+
+        private sealed class LatestDeviceChannel
+        {
+            public DateTimeOffset Timestamp { get; set; }
+            public long Sequence { get; set; }
+            public string Channel { get; set; } = "unknown";
+        }
+
         private readonly HashSet<string> _deviceIds =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, LatestDeviceChannel> _latestChannels =
+            new Dictionary<string, LatestDeviceChannel>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, List<ChannelEvent>> _channelEvents =
+            new Dictionary<string, List<ChannelEvent>>(StringComparer.OrdinalIgnoreCase);
+        private long _recordSequence;
 
         public long ReportCount { get; internal set; }
         public int UniqueDeviceCount => _deviceIds.Count;
@@ -39,14 +59,105 @@ namespace InkCanvas.ReleaseManager.Services
             string version,
             string channel,
             string operatingSystem,
-            string deviceId)
+            string deviceId,
+            DateTimeOffset? timestamp)
         {
             ReportCount++;
-            if (!string.IsNullOrWhiteSpace(deviceId))
-                _deviceIds.Add(deviceId.Trim());
+            string normalizedDeviceId = string.IsNullOrWhiteSpace(deviceId)
+                ? string.Empty
+                : deviceId.Trim();
+            if (normalizedDeviceId.Length > 0)
+            {
+                _deviceIds.Add(normalizedDeviceId);
+                DateTimeOffset recordTime = (timestamp ?? DateTimeOffset.MinValue)
+                    .ToUniversalTime();
+                long sequence = ++_recordSequence;
+                if (IsKnownChannel(channel))
+                {
+                    if (!_channelEvents.TryGetValue(
+                            normalizedDeviceId,
+                            out List<ChannelEvent> events))
+                    {
+                        events = new List<ChannelEvent>();
+                        _channelEvents[normalizedDeviceId] = events;
+                    }
+                    events.Add(new ChannelEvent
+                    {
+                        Timestamp = recordTime,
+                        Sequence = sequence,
+                        Channel = channel
+                    });
+                }
+                if (!_latestChannels.TryGetValue(
+                        normalizedDeviceId,
+                        out LatestDeviceChannel latest) ||
+                    recordTime > latest.Timestamp ||
+                    (recordTime == latest.Timestamp && sequence > latest.Sequence))
+                {
+                    _latestChannels[normalizedDeviceId] = new LatestDeviceChannel
+                    {
+                        Timestamp = recordTime,
+                        Sequence = sequence,
+                        Channel = channel
+                    };
+                }
+            }
             AddToGroup(Versions, version, deviceId);
             AddToGroup(Channels, channel, deviceId);
             AddToGroup(OperatingSystems, operatingSystem, deviceId);
+        }
+
+        internal int GetLatestChannelDeviceCount(string channel)
+        {
+            int count = 0;
+            foreach (LatestDeviceChannel latest in _latestChannels.Values)
+            {
+                if (string.Equals(
+                        latest.Channel,
+                        channel,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        internal TelemetryChannelSwitchSummary GetChannelSwitchSummary()
+        {
+            var transitions = new Dictionary<string, int>(
+                StringComparer.OrdinalIgnoreCase);
+            int switchers = 0;
+            foreach (List<ChannelEvent> events in _channelEvents.Values)
+            {
+                var distinctChannels = new List<string>();
+                foreach (ChannelEvent item in events
+                             .OrderBy(item => item.Timestamp)
+                             .ThenBy(item => item.Sequence))
+                {
+                    if (distinctChannels.Count == 0 ||
+                        !string.Equals(
+                            distinctChannels[distinctChannels.Count - 1],
+                            item.Channel,
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        distinctChannels.Add(item.Channel);
+                    }
+                }
+                if (distinctChannels.Count < 2)
+                    continue;
+                switchers++;
+                string key = distinctChannels[distinctChannels.Count - 2] +
+                             ">" +
+                             distinctChannels[distinctChannels.Count - 1];
+                transitions.TryGetValue(key, out int count);
+                transitions[key] = count + 1;
+            }
+            return new TelemetryChannelSwitchSummary
+            {
+                SwitcherCount = switchers,
+                LatestTransitions = transitions
+            };
         }
 
         private static void AddToGroup(
@@ -61,6 +172,18 @@ namespace InkCanvas.ReleaseManager.Services
             }
             group.Add(deviceId);
         }
+
+        private static bool IsKnownChannel(string channel)
+        {
+            return channel == "stable" || channel == "beta" || channel == "preview";
+        }
+    }
+
+    internal sealed class TelemetryChannelSwitchSummary
+    {
+        public int SwitcherCount { get; set; }
+        public Dictionary<string, int> LatestTransitions { get; set; } =
+            new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
     }
 
     internal static class TelemetryTraceAggregator
@@ -79,7 +202,8 @@ namespace InkCanvas.ReleaseManager.Services
                     version,
                     NormalizeChannel(record.Channel, record.Version),
                     NormalizeOperatingSystem(record.OperatingSystem),
-                    NormalizeDeviceId(record.DeviceId));
+                    NormalizeDeviceId(record.DeviceId),
+                    record.Timestamp);
             }
             return aggregate;
         }

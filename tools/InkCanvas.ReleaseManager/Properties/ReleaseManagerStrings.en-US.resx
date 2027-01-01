@@ -356,6 +356,9 @@
   <data name="PlatformLogin_WaitingBrowser" xml:space="preserve"><value>Waiting for browser sign-in to the developer platform…</value></data>
   <data name="Telemetry_AffectedUsers" xml:space="preserve"><value>{0} users affected</value></data>
   <data name="Telemetry_ChannelDistribution" xml:space="preserve"><value>Users by channel</value></data>
+  <data name="Telemetry_ChannelNoSwitches" xml:space="preserve"><value>No devices have switched channels.</value></data>
+  <data name="Telemetry_ChannelSwitcherCount" xml:space="preserve"><value>{0} devices switched channels</value></data>
+  <data name="Telemetry_ChannelSwitchTitle" xml:space="preserve"><value>Channel switching</value></data>
   <data name="Telemetry_Connect" xml:space="preserve"><value>Connect developer platform</value></data>
   <data name="Telemetry_ConnectedAccount" xml:space="preserve"><value>Developer platform account</value></data>
   <data name="Telemetry_ConnectHint" xml:space="preserve"><value>Sign in to read software telemetry and issue clusters</value></data>
@@ -363,7 +366,7 @@
   <data name="Telemetry_DetailContent" xml:space="preserve"><value>Full content</value></data>
   <data name="Telemetry_Details" xml:space="preserve"><value>Details</value></data>
   <data name="Telemetry_DetailTitle" xml:space="preserve"><value>Report details</value></data>
-  <data name="Telemetry_DeviceDedupNote" xml:space="preserve"><value>Deduplicated by device ID in trace reports. A device that switches channels, versions, or Windows releases is counted in each group.</value></data>
+  <data name="Telemetry_DeviceDedupNote" xml:space="preserve"><value>Deduplicated by device ID in trace reports. Channel headcounts assign each device to its latest trace channel; version and Windows groups can overlap after migrations.</value></data>
   <data name="Telemetry_Disconnect" xml:space="preserve"><value>Disconnect</value></data>
   <data name="Telemetry_DisconnectedMessage" xml:space="preserve"><value>Announcements are public. Telemetry statistics, issue clusters, and recent reports require a developer platform access token.</value></data>
   <data name="Telemetry_DisconnectedStatus" xml:space="preserve"><value>Developer platform is not connected.</value></data>

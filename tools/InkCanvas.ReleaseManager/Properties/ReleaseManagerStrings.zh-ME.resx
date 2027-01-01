@@ -356,6 +356,9 @@
   <data name="PlatformLogin_WaitingBrowser" xml:space="preserve"><value>等待浏览器完成开发者平台登录…</value></data>
   <data name="Telemetry_AffectedUsers" xml:space="preserve"><value>影响 {0} 用户</value></data>
   <data name="Telemetry_ChannelDistribution" xml:space="preserve"><value>版本通道人数</value></data>
+  <data name="Telemetry_ChannelNoSwitches" xml:space="preserve"><value>暂无设备在通道间切换。</value></data>
+  <data name="Telemetry_ChannelSwitcherCount" xml:space="preserve"><value>切换过通道的设备：{0} 台</value></data>
+  <data name="Telemetry_ChannelSwitchTitle" xml:space="preserve"><value>通道切换人数</value></data>
   <data name="Telemetry_Connect" xml:space="preserve"><value>连接开发者平台</value></data>
   <data name="Telemetry_ConnectedAccount" xml:space="preserve"><value>开发者平台账号</value></data>
   <data name="Telemetry_ConnectHint" xml:space="preserve"><value>登录后读取软件遥测与异常聚类</value></data>
@@ -363,7 +366,7 @@
   <data name="Telemetry_DetailContent" xml:space="preserve"><value>完整内容</value></data>
   <data name="Telemetry_Details" xml:space="preserve"><value>详情</value></data>
   <data name="Telemetry_DetailTitle" xml:space="preserve"><value>上报详情</value></data>
-  <data name="Telemetry_DeviceDedupNote" xml:space="preserve"><value>按 trace 上报中的设备 ID 去重；同一设备切换通道、版本或 Windows 版本后会分别计入。</value></data>
+  <data name="Telemetry_DeviceDedupNote" xml:space="preserve"><value>按 trace 上报中的设备 ID 去重；通道人数按每台设备最新一条 trace 的通道归类，版本和 Windows 版本可能因迁移跨项计入。</value></data>
   <data name="Telemetry_Disconnect" xml:space="preserve"><value>断开连接</value></data>
   <data name="Telemetry_DisconnectedMessage" xml:space="preserve"><value>公告无需登录即可读取；遥测统计、异常聚类和最近上报需要开发者平台账号的访问令牌。</value></data>
   <data name="Telemetry_DisconnectedStatus" xml:space="preserve"><value>尚未连接开发者平台。</value></data>

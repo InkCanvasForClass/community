@@ -62,6 +62,9 @@ namespace InkCanvas.ReleaseManager.Models
             new List<TelemetryDistributionItem>();
         public List<TelemetryDistributionItem> ChannelDistribution { get; set; } =
             new List<TelemetryDistributionItem>();
+        public int ChannelSwitcherCount { get; set; }
+        public List<TelemetryDistributionItem> ChannelTransitions { get; set; } =
+            new List<TelemetryDistributionItem>();
         public List<TelemetryDistributionItem> EnvironmentDistribution { get; set; } =
             new List<TelemetryDistributionItem>();
         public List<TelemetryDistributionItem> OsDistribution { get; set; } =

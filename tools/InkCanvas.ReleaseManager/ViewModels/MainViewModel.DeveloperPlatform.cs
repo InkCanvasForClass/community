@@ -40,6 +40,8 @@ namespace InkCanvas.ReleaseManager.ViewModels
         private string _telemetryTotalText = "0";
         private string _telemetryUniqueDevicesText = "0";
         private string _telemetryIssueCountText = "0";
+        private string _channelSwitcherCountText = string.Empty;
+        private bool _hasChannelSwitches;
         private readonly List<TelemetryDataRowViewModel> _allRecentTelemetry =
             new List<TelemetryDataRowViewModel>();
         private string _recentTelemetryDeviceFilter = string.Empty;
@@ -75,6 +77,8 @@ namespace InkCanvas.ReleaseManager.ViewModels
         public ObservableCollection<TelemetryDistributionItem> VersionDistribution { get; } =
             new ObservableCollection<TelemetryDistributionItem>();
         public ObservableCollection<TelemetryDistributionItem> ChannelDistribution { get; } =
+            new ObservableCollection<TelemetryDistributionItem>();
+        public ObservableCollection<TelemetryDistributionItem> ChannelSwitchDistribution { get; } =
             new ObservableCollection<TelemetryDistributionItem>();
         public ObservableCollection<TelemetryDistributionItem> EnvironmentDistribution { get; } =
             new ObservableCollection<TelemetryDistributionItem>();
@@ -171,6 +175,18 @@ namespace InkCanvas.ReleaseManager.ViewModels
         {
             get => _telemetryIssueCountText;
             private set => SetProperty(ref _telemetryIssueCountText, value ?? "0");
+        }
+
+        public string ChannelSwitcherCountText
+        {
+            get => _channelSwitcherCountText;
+            private set => SetProperty(ref _channelSwitcherCountText, value ?? string.Empty);
+        }
+
+        public bool HasChannelSwitches
+        {
+            get => _hasChannelSwitches;
+            private set => SetProperty(ref _hasChannelSwitches, value);
         }
 
         public string RecentTelemetryDeviceFilter
@@ -790,7 +806,8 @@ namespace InkCanvas.ReleaseManager.ViewModels
                     Version = entry.Version,
                     Channel = entry.Channel,
                     DeviceId = entry.DeviceId,
-                    OperatingSystem = entry.OperatingSystem
+                    OperatingSystem = entry.OperatingSystem,
+                    Timestamp = entry.Timestamp
                 });
             }
             TelemetryTraceAggregate aggregate =
@@ -933,6 +950,7 @@ namespace InkCanvas.ReleaseManager.ViewModels
 
             VersionDistribution.Clear();
             ChannelDistribution.Clear();
+            ChannelSwitchDistribution.Clear();
             EnvironmentDistribution.Clear();
             OsDistribution.Clear();
             var normalizedVersions =
@@ -1053,21 +1071,24 @@ namespace InkCanvas.ReleaseManager.ViewModels
                         Label = FormatTelemetryChannelLabel(channel),
                         Channel = channel,
                         NumericValue = group?.ReportCount ?? 0,
-                        UniqueDeviceCount = group?.UniqueDeviceCount ?? 0,
+                        UniqueDeviceCount =
+                            traceAggregate.GetLatestChannelDeviceCount(channel),
                         HasUniqueDeviceData = true
                     };
                 }
+                int unknownLatestCount =
+                    traceAggregate.GetLatestChannelDeviceCount("unknown");
                 if (traceAggregate.Channels.TryGetValue(
                         "unknown",
                         out TelemetryDeviceGroup unknownChannel) &&
-                    (unknownChannel.ReportCount > 0 || unknownChannel.UniqueDeviceCount > 0))
+                    (unknownChannel.ReportCount > 0 || unknownLatestCount > 0))
                 {
                     channelItems["unknown"] = new TelemetryDistributionItem
                     {
                         Label = FormatTelemetryChannelLabel("unknown"),
                         Channel = "unknown",
                         NumericValue = unknownChannel.ReportCount,
-                        UniqueDeviceCount = unknownChannel.UniqueDeviceCount,
+                        UniqueDeviceCount = unknownLatestCount,
                         HasUniqueDeviceData = true
                     };
                 }
@@ -1128,6 +1149,39 @@ namespace InkCanvas.ReleaseManager.ViewModels
                     : 0;
                 ChannelDistribution.Add(item);
             }
+
+            TelemetryChannelSwitchSummary switchSummary =
+                traceAggregate?.GetChannelSwitchSummary();
+            int switcherCount = switchSummary?.SwitcherCount ??
+                                stats?.ChannelSwitcherCount ??
+                                0;
+            IEnumerable<KeyValuePair<string, int>> transitionCounts =
+                switchSummary != null
+                    ? switchSummary.LatestTransitions
+                    : (stats?.ChannelTransitions ??
+                       new List<TelemetryDistributionItem>())
+                    .Select(item => new KeyValuePair<string, int>(
+                        item.Label,
+                        (int)Math.Max(0, Math.Round(item.NumericValue))));
+            foreach (KeyValuePair<string, int> pair in transitionCounts
+                         .Where(pair => pair.Value > 0)
+                         .OrderByDescending(pair => pair.Value)
+                         .ThenBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                ChannelSwitchDistribution.Add(new TelemetryDistributionItem
+                {
+                    Label = FormatTelemetryChannelSwitchLabel(pair.Key),
+                    ValueText = Loc.Format(
+                        "Telemetry_UniqueDevicesShort",
+                        pair.Value.ToString("N0", CultureInfo.InvariantCulture)),
+                    NumericValue = pair.Value,
+                    Channel = ResolveChannelTransitionTarget(pair.Key)
+                });
+            }
+            HasChannelSwitches = ChannelSwitchDistribution.Count > 0;
+            ChannelSwitcherCountText = Loc.Format(
+                "Telemetry_ChannelSwitcherCount",
+                switcherCount.ToString("N0", CultureInfo.InvariantCulture));
 
             var osItems =
                 new Dictionary<string, TelemetryDistributionItem>(StringComparer.OrdinalIgnoreCase);
@@ -1590,6 +1644,26 @@ namespace InkCanvas.ReleaseManager.ViewModels
             };
         }
 
+        private static string FormatTelemetryChannelSwitchLabel(string transition)
+        {
+            string[] parts = (transition ?? string.Empty).Split(
+                '>',
+                StringSplitOptions.RemoveEmptyEntries);
+            return parts.Length == 2
+                ? FormatTelemetryChannelLabel(parts[0]) +
+                  " \u2192 " +
+                  FormatTelemetryChannelLabel(parts[1])
+                : transition ?? string.Empty;
+        }
+
+        private static string ResolveChannelTransitionTarget(string transition)
+        {
+            string[] parts = (transition ?? string.Empty).Split(
+                '>',
+                StringSplitOptions.RemoveEmptyEntries);
+            return parts.Length == 2 ? parts[1] : "unknown";
+        }
+
         private static string ResolveTelemetryDisplayVersion(
             TelemetryVersionMapping mapping,
             List<string> normalizationNotes)
@@ -1659,6 +1733,7 @@ namespace InkCanvas.ReleaseManager.ViewModels
             _useFullHistoryMetrics = false;
             VersionDistribution.Clear();
             ChannelDistribution.Clear();
+            ChannelSwitchDistribution.Clear();
             EnvironmentDistribution.Clear();
             OsDistribution.Clear();
             TelemetryIssues.Clear();
@@ -1691,6 +1766,8 @@ namespace InkCanvas.ReleaseManager.ViewModels
             TelemetryRawTotalText = string.Empty;
             TelemetryCacheStatusText = string.Empty;
             TelemetryTotalMetricLabel = Loc.Get("Telemetry_MetricTotal");
+            ChannelSwitcherCountText = string.Empty;
+            HasChannelSwitches = false;
             RecentTelemetryCountText = Loc.Format("Telemetry_RecentCount", 0, 0, 0, 0);
         }
 
