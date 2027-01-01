@@ -119,13 +119,9 @@ namespace Ink_Canvas
             if (GeometryConstructionHandleOverlay == null || inkCanvas == null) return;
 
             GeometryConstructionDescriptor descriptor = knownDescriptor;
-            if (descriptor == null && selectedStrokes != null)
+            if (descriptor == null && selectedStrokes != null && selectedStrokes.Count > 0)
             {
-                foreach (Stroke stroke in selectedStrokes)
-                {
-                    if (GeometryConstructionStroke.TryRead(stroke, out descriptor))
-                        break;
-                }
+                selectedStrokes = ResolveGeometryConstructionSelection(selectedStrokes, out descriptor);
             }
 
             if (descriptor == null)
@@ -163,22 +159,21 @@ namespace Ink_Canvas
 
         private Thumb CreateGeometryConstructionThumb(int index, GeometryConstructionKind kind)
         {
-            var thumb = new Thumb
+            var ellipse = new FrameworkElementFactory(typeof(Ellipse));
+            ellipse.SetValue(Shape.FillProperty, Brushes.White);
+            ellipse.SetValue(Shape.StrokeProperty, new SolidColorBrush(Color.FromRgb(0x16, 0x78, 0xD3)));
+            ellipse.SetValue(Shape.StrokeThicknessProperty, 2.5d);
+            var template = new ControlTemplate(typeof(Thumb)) { VisualTree = ellipse };
+
+            return new Thumb
             {
                 Width = 20,
                 Height = 20,
                 Cursor = Cursors.SizeAll,
                 Focusable = true,
                 ToolTip = GetGeometryConstructionHandleName(kind, index),
-                Template = new ControlTemplate(typeof(Thumb))
+                Template = template
             };
-
-            var ellipse = new FrameworkElementFactory(typeof(Ellipse));
-            ellipse.SetValue(Shape.FillProperty, Brushes.White);
-            ellipse.SetValue(Shape.StrokeProperty, new SolidColorBrush(Color.FromRgb(0x16, 0x78, 0xD3)));
-            ellipse.SetValue(Shape.StrokeThicknessProperty, 2.5d);
-            thumb.Template.VisualTree = ellipse;
-            return thumb;
         }
 
         private static string GetGeometryConstructionHandleName(GeometryConstructionKind kind, int index)
