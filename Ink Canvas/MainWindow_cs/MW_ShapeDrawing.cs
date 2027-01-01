@@ -1,5 +1,4 @@
 using Ink_Canvas.Helpers;
-using Ink_Canvas.Windows;
 using iNKORE.UI.WPF.Modern.Common.IconKeys;
 using iNKORE.UI.WPF.Modern.Controls;
 using System;
@@ -1244,6 +1243,24 @@ namespace Ink_Canvas
             var strokes = new StrokeCollection();
             switch (drawingShapeMode)
             {
+                case 26:
+                {
+                    _currentCommitType = CommitReason.ShapeDrawing;
+                    var descriptor = GeometryConstructionDescriptor.FromDrag(_activeGeometryConstructionKind, iniP, endP);
+                    if (descriptor == null) return;
+                    strokes = GeometryConstructionStroke.Build(descriptor, inkCanvas.DefaultDrawingAttributes);
+                    if (strokes.Count == 0) return;
+                    try
+                    {
+                        inkCanvas.Strokes.Remove(lastTempStrokeCollection);
+                    }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+
+                    lastTempStrokeCollection = strokes;
+                    _pendingGeometryConstructionDescriptor = descriptor;
+                    inkCanvas.Strokes.Add(strokes);
+                    break;
+                }
                 case 1:
                     _currentCommitType = CommitReason.ShapeDrawing;
                     stroke = GenerateLineStroke(iniP, endP);
@@ -2174,7 +2191,20 @@ namespace Ink_Canvas
                 if (lastTempStrokeCollection != null && lastTempStrokeCollection.Count > 0)
                     collection = lastTempStrokeCollection;
                 else if (lastTempStroke != null) collection = new StrokeCollection { lastTempStroke };
-                if (collection != null) CommitDrawnShape(timeMachine, collection, completedMode);
+                if (collection != null)
+                {
+                    if (completedMode == 26 && _pendingGeometryConstructionDescriptor != null)
+                    {
+                        var descriptor = _pendingGeometryConstructionDescriptor.Clone();
+                        CommitDrawnShape(timeMachine, collection, 0);
+                        CompleteGeometryConstructionCreation(collection, descriptor);
+                        _pendingGeometryConstructionDescriptor = null;
+                    }
+                    else
+                    {
+                        CommitDrawnShape(timeMachine, collection, completedMode);
+                    }
+                }
             }
 
             lastTempStroke = null;
@@ -2316,25 +2346,6 @@ namespace Ink_Canvas
             {
                 SetCursorBasedOnEditingMode(inkCanvas);
             }
-        }
-        private void OpenGeometryConstruction_Click(object sender, RoutedEventArgs e)
-        {
-            if (TryBlockFrozenPageMutation("参数化几何构图")) return;
-            if (inkCanvas == null) return;
-
-            var editor = new GeometryConstructionWindow(
-                inkCanvas.DefaultDrawingAttributes,
-                inkCanvas.ActualWidth,
-                inkCanvas.ActualHeight,
-                strokes =>
-                {
-                    if (strokes == null || strokes.Count == 0) return;
-                    UInk.IccShapeDescriptor.Commit(strokes, 0);
-                    inkCanvas.Strokes.Add(strokes);
-                    CommitDrawnShape(timeMachine, strokes);
-                });
-            editor.Owner = this;
-            editor.ShowDialog();
         }
 
     }
