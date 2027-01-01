@@ -43,6 +43,8 @@ namespace Ink_Canvas.Helpers
                 if (mode == ShapeRecognitionEngineMode.GeometryRecognition)
                 {
                     GeometryRecognitionWpfBackend.Warmup();
+                    if (WinRtHandwritingRecognizer.IsApiAvailable)
+                        WinRtHandwritingRecognizer.Warmup();
                     return;
                 }
 

@@ -35,7 +35,7 @@ namespace Ink_Canvas.Helpers
         public static bool ResolveUseWinRtForHandwriting(ShapeRecognitionEngineMode mode)
         {
             if (mode == ShapeRecognitionEngineMode.GeometryRecognition)
-                return OSVersion.GetOperatingSystem() >= OSVersionExtension.OperatingSystem.Windows10;
+                return WinRtHandwritingRecognizer.IsApiAvailable;
             return ResolveUseWinRt(mode);
         }
 

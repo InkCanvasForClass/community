@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Ink;
 using System.Windows.Media;
+using System.Windows.Threading;
 using GeometryRecognition;
 using GeometryRecognition.Wpf;
 using GeoPoint2 = GeometryRecognition.Point2;
@@ -14,8 +15,8 @@ namespace Ink_Canvas.Helpers
 {
     /// <summary>
     /// WPF InkCanvas integration for GeometryRecognition 0.2.0.
-    /// WPF Freezable objects are captured on the caller's thread; only immutable
-    /// GeometryRecognition values cross to the worker thread.
+    /// All WPF Freezable access and source remapping is marshalled to the
+    /// originating Stroke Dispatcher; only immutable values cross to workers.
     /// </summary>
     internal static class GeometryRecognitionWpfBackend
     {
@@ -31,10 +32,11 @@ namespace Ink_Canvas.Helpers
             if (sourceStrokes == null || sourceStrokes.Count == 0)
                 return InkShapeRecognitionResult.Empty;
 
-            var snapshot = WpfInkStrokeAdapter.Capture(sourceStrokes);
+            var dispatcher = GetOwningDispatcher(sourceStrokes);
+            var snapshot = InvokeOnDispatcher(dispatcher, () => WpfInkStrokeAdapter.Capture(sourceStrokes));
             var recognizer = new GeometryRecognizer(CreateOptions(recognize2D: true, recognize3D: false));
             var recognition = recognizer.Recognize(snapshot.Strokes);
-            return Map2DResult(snapshot, recognition);
+            return InvokeOnDispatcher(dispatcher, () => Map2DResult(snapshot, recognition));
         }
 
         public static async Task<InkShapeRecognitionResult> Recognize2DAsync(StrokeCollection sourceStrokes)
@@ -42,12 +44,13 @@ namespace Ink_Canvas.Helpers
             if (sourceStrokes == null || sourceStrokes.Count == 0)
                 return InkShapeRecognitionResult.Empty;
 
-            var snapshot = WpfInkStrokeAdapter.Capture(sourceStrokes);
+            var dispatcher = GetOwningDispatcher(sourceStrokes);
+            var snapshot = InvokeOnDispatcher(dispatcher, () => WpfInkStrokeAdapter.Capture(sourceStrokes));
             var recognition = await Task.Run(() =>
                 new GeometryRecognizer(CreateOptions(recognize2D: true, recognize3D: false))
-                    .Recognize(snapshot.Strokes)).ConfigureAwait(true);
+                    .Recognize(snapshot.Strokes)).ConfigureAwait(false);
 
-            return Map2DResult(snapshot, recognition);
+            return InvokeOnDispatcher(dispatcher, () => Map2DResult(snapshot, recognition));
         }
 
         public static async Task<InkGeometryRecognitionResult> Recognize3DAsync(
@@ -61,14 +64,38 @@ namespace Ink_Canvas.Helpers
             if (sourceStrokes == null || sourceStrokes.Count == 0 || activeStroke == null)
                 return InkGeometryRecognitionResult.Empty;
 
-            var snapshot = WpfInkStrokeAdapter.Capture(sourceStrokes);
+            var dispatcher = GetOwningDispatcher(sourceStrokes);
+            var snapshot = InvokeOnDispatcher(dispatcher, () => WpfInkStrokeAdapter.Capture(sourceStrokes));
             if (!snapshot.TryGetStrokeId(activeStroke, out string activeStrokeId))
                 return InkGeometryRecognitionResult.Empty;
 
             var recognition = await Task.Run(() =>
                 new GeometryRecognizer(CreateOptions(recognize2D: false, recognize3D: true))
-                    .Recognize(snapshot.Strokes)).ConfigureAwait(true);
+                    .Recognize(snapshot.Strokes)).ConfigureAwait(false);
 
+            return InvokeOnDispatcher(dispatcher, () => Map3DResult(
+                sourceStrokes.Count,
+                activeStroke,
+                activeStrokeId,
+                snapshot,
+                recognition,
+                enableCuboid,
+                enableSquarePyramid,
+                enableTriangularPrism,
+                enableTetrahedron));
+        }
+
+        private static InkGeometryRecognitionResult Map3DResult(
+            int contextStrokeCount,
+            Stroke activeStroke,
+            string activeStrokeId,
+            WpfInkStrokeSnapshot snapshot,
+            RecognitionResult recognition,
+            bool enableCuboid,
+            bool enableSquarePyramid,
+            bool enableTriangularPrism,
+            bool enableTetrahedron)
+        {
             var candidate = recognition.Candidates.FirstOrDefault(shape =>
                 shape.Dimension == GeometryDimension.ThreeD &&
                 shape.Confidence >= MinimumConfidence &&
@@ -132,11 +159,21 @@ namespace Ink_Canvas.Helpers
             return new InkGeometryRecognitionResult(
                 solidType,
                 candidate.Confidence,
-                sourceStrokes.Count,
+                contextStrokeCount,
                 strokesToRemove,
                 segments,
                 minimumConfidence: MinimumConfidence,
                 backendName: "GeometryRecognition 0.2.0");
+        }
+
+        private static Dispatcher GetOwningDispatcher(StrokeCollection sourceStrokes)
+        {
+            return sourceStrokes[0].Dispatcher;
+        }
+
+        private static T InvokeOnDispatcher<T>(Dispatcher dispatcher, Func<T> action)
+        {
+            return dispatcher.CheckAccess() ? action() : dispatcher.Invoke(action);
         }
 
         private static RecognitionOptions CreateOptions(bool recognize2D, bool recognize3D)
