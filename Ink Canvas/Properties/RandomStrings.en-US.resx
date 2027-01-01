@@ -98,6 +98,9 @@
   <data name="Random_OnceMaxStudents" xml:space="preserve">
     <value>Max students per single draw</value>
   </data>
+  <data name="Random_TotalStudents" xml:space="preserve">
+    <value>Total students for roll call</value>
+  </data>
   <data name="Random_ShowEditNamesButton" xml:space="preserve">
     <value>Show button to edit name list</value>
   </data>
@@ -204,7 +207,7 @@
     <value>Ready to draw...</value>
   </data>
   <data name="Random_RollCall_SingleDrawMode" xml:space="preserve">
-    <value>Single draw mode - 60 numbers</value>
+    <value>Single draw mode</value>
   </data>
   <data name="Random_RollCall_NameListCountFormat" xml:space="preserve">
     <value>Name list count: {0}</value>

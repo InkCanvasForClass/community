@@ -81,6 +81,7 @@ namespace InkCanvas.Calibration.Tests
                 AutoStartMigrationRetriesAfterWriteFailure, AutoStartMigrationPreservesInvalidConfig,
                 AutoStartMigrationCreatesMissingConfig, AutoStartMigrationReadsCurrentConfig,
                 AutoStartMigrationHandlesMissingStartup, BackgroundPatternSettingRoundTrips,
+                RandomDrawSettingsTests.RunAll,
                 BoardRoamingTests.RunAll, InkWetInkRoutingTests.RunAll, CanvasGestureTests.RunAll,
                 ToolbarLibraryDefaults, ToolPenEraserGroupModes, ShapeToolButtonFeedbackMovesAndClears,
                 ChickenSoupMigrationDoesNotAddMottosWhenCustomSchemeSelectedOrPresetsEmpty,
@@ -100,7 +101,7 @@ namespace InkCanvas.Calibration.Tests
             if (Array.IndexOf(args, "--toolbar-edge-only") >= 0) tests = new Action[] { InkeysMotionMathTests.RunAll, FloatingBarEdgeFlip };
             if (Array.IndexOf(args, "--motion-only") >= 0) tests = new Action[] { SpringSolverTests.RunAll, InkeysMotionMathTests.RunAll, PopupCurveTests.RunAll, PopupTimingTests.RunAll };
             if (Array.IndexOf(args, "--stroke-file-only") >= 0) tests = new Action[] { StrokeFileOpenTests.RunAll };
-            if (Array.IndexOf(args, "--pages-only") >= 0) tests = new Action[] { PageConstruction, VideoBoothToolbarDefaults, ToolbarLibraryDefaults, ToolPenEraserGroupModes, ShapeToolButtonFeedbackMovesAndClears, ToolbarGroupLayoutDirection, SettingsWindowNavigationState };
+            if (Array.IndexOf(args, "--pages-only") >= 0) tests = new Action[] { PageConstruction, RandomDrawSettingsTests.RunAll, VideoBoothToolbarDefaults, ToolbarLibraryDefaults, ToolPenEraserGroupModes, ShapeToolButtonFeedbackMovesAndClears, ToolbarGroupLayoutDirection, SettingsWindowNavigationState };
             if (Array.IndexOf(args, "--settings-window-ui") >= 0) return ShowSettingsWindow(app);
             if (Array.IndexOf(args, "--settings-window-ui-light") >= 0)
             {
@@ -132,6 +133,7 @@ namespace InkCanvas.Calibration.Tests
             if (Array.IndexOf(args, "--ink-routing-only") >= 0) tests = new Action[] { InkWetInkRoutingTests.RunAll };
             if (Array.IndexOf(args, "--cache-only") >= 0) tests = new Action[] { InkResourceCacheTests.RunAll };
             if (Array.IndexOf(args, "--hotkey-only") >= 0) tests = new Action[] { HotkeyRegistrationTests.RunAll };
+            if (Array.IndexOf(args, "--rollcall-only") >= 0) tests = new Action[] { RandomDrawSettingsTests.RunAll };
             if (Array.IndexOf(args, "--window-chrome-only") >= 0)
                 tests = new Action[] {
                     HandyWindowChromeKeepsNativeAnimationStyles,

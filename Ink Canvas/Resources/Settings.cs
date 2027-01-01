@@ -2528,12 +2528,29 @@ namespace Ink_Canvas
 
     public class RandSettings
     {
+        public const int DefaultTotalStudents = 60;
+        public const int MinTotalStudents = 10;
+        public const int MaxTotalStudents = 200;
+
+        private int _totalStudents = DefaultTotalStudents;
+
+        public static int NormalizeTotalStudents(int totalStudents)
+        {
+            return Math.Clamp(totalStudents, MinTotalStudents, MaxTotalStudents);
+        }
+
         [JsonProperty("displayRandWindowNamesInputBtn")]
         public bool DisplayRandWindowNamesInputBtn { get; set; }
         [JsonProperty("randWindowOnceCloseLatency")]
         public double RandWindowOnceCloseLatency { get; set; } = 2.5;
         [JsonProperty("randWindowOnceMaxStudents")]
         public int RandWindowOnceMaxStudents { get; set; } = 10;
+        [JsonProperty("totalStudents")]
+        public int TotalStudents
+        {
+            get => _totalStudents;
+            set => _totalStudents = NormalizeTotalStudents(value);
+        }
         [JsonProperty("showRandomAndSingleDraw")]
         public bool ShowRandomAndSingleDraw { get; set; } = true;
         [JsonProperty("directCallCiRand")]

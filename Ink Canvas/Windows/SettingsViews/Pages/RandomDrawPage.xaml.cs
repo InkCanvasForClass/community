@@ -4,6 +4,7 @@ using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using MessageBox = System.Windows.MessageBox;
 using SettingsPageBase = Ink_Canvas.Windows.SettingsViews.Handy.SettingsPage;
@@ -51,6 +52,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
 
         private void Page_Unloaded(object sender, RoutedEventArgs e)
         {
+            ApplyTotalStudentsSetting();
             _isLoaded = false;
         }
 
@@ -62,6 +64,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             ToggleSwitchDisplayRandWindowNamesInputBtn.IsOn = settings.RandSettings.DisplayRandWindowNamesInputBtn;
             RandWindowOnceCloseLatencySlider.Value = settings.RandSettings.RandWindowOnceCloseLatency;
             RandWindowOnceMaxStudentsSlider.Value = settings.RandSettings.RandWindowOnceMaxStudents;
+            ComboBoxTotalStudents.Text = settings.RandSettings.TotalStudents.ToString();
             ToggleSwitchShowRandomAndSingleDraw.IsOn = settings.RandSettings.ShowRandomAndSingleDraw;
             ToggleSwitchEnableQuickDraw.IsOn = settings.RandSettings.EnableQuickDraw;
             ToggleSwitchQuickDrawExternalCaller.IsOn = settings.RandSettings.QuickDrawExternalCaller;
@@ -124,6 +127,65 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             UpdateSliderText(RandWindowOnceMaxStudentsSlider, RandWindowOnceMaxStudentsText, "{0:0}");
             if (!_isLoaded) return;
             SettingsManager.Settings.RandSettings.RandWindowOnceMaxStudents = (int)RandWindowOnceMaxStudentsSlider.Value;
+            SettingsManager.SaveSettingsToFile();
+        }
+
+        private void ComboBoxTotalStudents_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_isLoaded) return;
+            if (sender is ComboBox comboBox && comboBox.SelectedItem is ComboBoxItem item)
+            {
+                comboBox.Text = item.Content?.ToString() ?? comboBox.Text;
+                ApplyTotalStudentsSetting();
+            }
+        }
+
+        private void ComboBoxTotalStudents_LostFocus(object sender, RoutedEventArgs e)
+        {
+            ApplyTotalStudentsSetting();
+        }
+
+        private void ComboBoxTotalStudents_DropDownClosed(object sender, EventArgs e)
+        {
+            ApplyTotalStudentsSetting();
+        }
+
+        private void ComboBoxTotalStudents_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (!_isLoaded || sender is not ComboBox comboBox || comboBox.IsDropDownOpen) return;
+
+            if (e.Key == Key.Enter)
+            {
+                ApplyTotalStudentsSetting();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape && SettingsManager.Settings?.RandSettings != null)
+            {
+                comboBox.Text = SettingsManager.Settings.RandSettings.TotalStudents.ToString();
+                e.Handled = true;
+            }
+        }
+
+        private void ApplyTotalStudentsSetting()
+        {
+            if (!_isLoaded) return;
+            var randSettings = SettingsManager.Settings?.RandSettings;
+            if (randSettings == null || ComboBoxTotalStudents == null) return;
+
+            if (!int.TryParse(ComboBoxTotalStudents.Text?.Trim(), out int totalStudents))
+            {
+                totalStudents = randSettings.TotalStudents;
+            }
+            totalStudents = RandSettings.NormalizeTotalStudents(totalStudents);
+
+            string normalizedText = totalStudents.ToString();
+            if (!string.Equals(ComboBoxTotalStudents.Text, normalizedText, StringComparison.Ordinal))
+            {
+                ComboBoxTotalStudents.Text = normalizedText;
+            }
+            if (randSettings.TotalStudents == totalStudents) return;
+
+            randSettings.TotalStudents = totalStudents;
             SettingsManager.SaveSettingsToFile();
         }
 
