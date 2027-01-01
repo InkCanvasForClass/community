@@ -1385,7 +1385,15 @@ namespace Ink_Canvas
                                 }
                             }
                         }
-                        catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                        catch (Exception ex)
+                        {
+                            if (ShapeRecognitionRouter.FromSettingsInt(Settings.InkToShape.ShapeRecognitionEngine) ==
+                                ShapeRecognitionEngineMode.GeometryRecognition)
+                                LogHelper.WriteLogToFile(
+                                    "[GeometryRecognition 2D/Correction] replacement pipeline exception: " + ex,
+                                    LogHelper.LogType.Error);
+                            System.Diagnostics.Debug.WriteLine(ex);
+                        }
                         finally
                         {
                             InkToShapeSerial.Release();
