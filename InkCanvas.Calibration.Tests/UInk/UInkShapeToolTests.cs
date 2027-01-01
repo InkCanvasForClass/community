@@ -71,6 +71,60 @@ namespace InkCanvas.Calibration.Tests.UInk
             c.That(sinePaths.Count > 3, "sine construction includes both axes and a curve");
             c.That(sinePaths[3].Points[1].Y < center.Y, "positive function Y axis points upward");
 
+            foreach (var item in cases)
+            {
+                var definition = GeometryConstructionDescriptor.FromDrag(
+                    item.Kind, new Point(120, 130), new Point(260, 230));
+                c.That(definition != null, item.Kind + " can start from an in-canvas drag");
+                if (definition == null) continue;
+
+                var objectStrokes = GeometryConstructionStroke.Build(definition, Pen());
+                c.That(objectStrokes.Count > 0, item.Kind + " creates a selectable stroke group");
+                if (objectStrokes.Count == 0) continue;
+
+                c.That(GeometryConstructionStroke.TryRead(objectStrokes[0], out var stored),
+                    item.Kind + " stores editable parameter metadata");
+                if (stored == null) continue;
+                c.Equal(item.Kind, stored.Kind, item.Kind + " preserves construction kind");
+                c.Equal(definition.ObjectId, stored.ObjectId, item.Kind + " preserves stable object identity");
+
+                foreach (Stroke member in objectStrokes)
+                {
+                    c.That(GeometryConstructionStroke.TryRead(member, out var memberDefinition),
+                        item.Kind + " member can resolve its parent object");
+                    if (memberDefinition != null)
+                        c.Equal(definition.ObjectId, memberDefinition.ObjectId,
+                            item.Kind + " members share the same parent object ID");
+                }
+
+                var editedDefinition = stored.Clone();
+                Point[] definitionPoints = editedDefinition.GetHandlePoints();
+                int editedHandle = definitionPoints.Length - 1;
+                Point previousHandle = definitionPoints[editedHandle];
+                editedDefinition.SetHandle(editedHandle,
+                    new Point(previousHandle.X + 18, previousHandle.Y + 12));
+                var editedStrokes = GeometryConstructionStroke.Build(editedDefinition, Pen());
+                c.That(editedStrokes.Count > 0, item.Kind + " regenerates after editing a definition point");
+                if (editedStrokes.Count > 0)
+                {
+                    c.That(GeometryConstructionStroke.TryRead(editedStrokes[0], out var editedMetadata),
+                        item.Kind + " retains metadata after regeneration");
+                    if (editedMetadata != null)
+                        c.Equal(definition.ObjectId, editedMetadata.ObjectId,
+                            item.Kind + " keeps the same selectable object after regeneration");
+
+                    var editHistory = new TimeMachine();
+                    editHistory.CommitStrokeUserInputHistory(objectStrokes);
+                    editHistory.CommitStrokeShapeHistory(objectStrokes, editedStrokes);
+                    c.Equal(2, editHistory.GetAppliedHistorySnapshot().Length,
+                        item.Kind + " control-point edit is one additional undoable replacement");
+                    var undone = editHistory.Undo();
+                    c.That(undone != null && undone.ReplacedStroke != null &&
+                           undone.ReplacedStroke.Count == objectStrokes.Count,
+                        item.Kind + " undo restores the entire compound construction");
+                }
+            }
+
             var combined = new StrokeCollection();
             foreach (var item in cases)
             {
