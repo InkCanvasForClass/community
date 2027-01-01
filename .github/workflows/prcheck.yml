@@ -26,6 +26,10 @@ jobs:
           dotnet-version: |
             6.0.x
             10.0.x
+      - name: Regenerate lockfile for GeometryRecognition 0.3.0
+        if: github.event_name == 'pull_request' && github.head_ref == 'feat/net6-geometryrecognition-0.3.0'
+        run: dotnet restore "Ink Canvas/InkCanvasForClass.csproj" --force-evaluate
+
       - name: Run geometry semantic regressions
         run: dotnet run --project InkCanvas.Calibration.Tests/InkCanvas.Calibration.Tests.csproj -c Debug -p:Platform=x64 -- --geometry-only
 
