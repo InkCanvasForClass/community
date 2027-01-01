@@ -30,6 +30,7 @@ namespace Ink_Canvas.Controls
         public GeometryButton DrawParabolaWithFocalPointBtn => ImageDrawParabolaWithFocalPoint;
         public GeometryButton DrawParabola2Btn => ImageDrawParabola2;
 
+        public SettingsSwitch AutoSelectDrawnShapeToggle => ToggleSwitchAutoSelectDrawnShape;
         public SettingsSwitch ShowCircleCenterToggle => ToggleSwitchShowCircleCenter;
 
         public Button CloseButtonControl => Shell?.CloseButtonControl;

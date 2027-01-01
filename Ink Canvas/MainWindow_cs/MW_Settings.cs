@@ -1365,6 +1365,7 @@ namespace Ink_Canvas
             Settings.Canvas.LineEndpointSnappingThreshold = 15;
             Settings.Canvas.UsingWhiteboard = false;
             Settings.Canvas.HyperbolaAsymptoteOption = 0;
+            Settings.Canvas.AutoSelectDrawnShape = false;
             Settings.Appearance.ToolbarIconStyle = 2;
             Settings.ToolbarOriginalIconDefaultMigrated = true;
 

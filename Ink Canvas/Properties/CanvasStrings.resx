@@ -51,6 +51,9 @@
   <data name="Canvas_AutoRestoreTimePoints" xml:space="preserve">
     <value>自动恢复时间点 (HH:mm，可多个，用 ; 分隔)</value>
   </data>
+  <data name="Canvas_AutoSelectDrawnShape" xml:space="preserve">
+    <value>绘制图形后自动选中</value>
+  </data>
   <data name="Canvas_BrushAutoRestore" xml:space="preserve">
     <value>启用画笔自动恢复</value>
   </data>

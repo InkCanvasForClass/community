@@ -181,6 +181,7 @@ namespace Ink_Canvas.Windows.SettingsViews
             new Entry("Ink_Canvas.Windows.SettingsViews.Pages.CanvasPage", "", "Ink_Canvas.Properties.FloatingBarStrings", "Canvas_AnnotationDotHint_Settings_Preview", new string[] {  }, new KeywordRef[] {  }),
             new Entry("Ink_Canvas.Windows.SettingsViews.Pages.CanvasPage", "", "Ink_Canvas.Properties.CanvasStrings", "Canvas_KeepAsymptote", new string[] {  }, new KeywordRef[] { new KeywordRef("Ink_Canvas.Properties.CanvasStrings", "Canvas_Yes"), new KeywordRef("Ink_Canvas.Properties.CanvasStrings", "Canvas_No"), new KeywordRef("Ink_Canvas.Properties.CanvasStrings", "Canvas_AskEachTime") }),
             new Entry("Ink_Canvas.Windows.SettingsViews.Pages.CanvasPage", "", "Ink_Canvas.Properties.CanvasStrings", "Canvas_ShowCircleCenter", new string[] {  }, new KeywordRef[] {  }),
+            new Entry("Ink_Canvas.Windows.SettingsViews.Pages.CanvasPage", "", "Ink_Canvas.Properties.CanvasStrings", "Canvas_AutoSelectDrawnShape", new string[] {  }, new KeywordRef[] {  }),
             new Entry("Ink_Canvas.Windows.SettingsViews.Pages.CanvasPage", "", "Ink_Canvas.Properties.CanvasStrings", "Canvas_ShowCoordinateUnitMarks", new string[] {  }, new KeywordRef[] {  }),
             new Entry("Ink_Canvas.Windows.SettingsViews.Pages.CanvasPage", "点击几何后立即进入图形状态", "", "", new string[] {  }, new KeywordRef[] {  }),
             new Entry("Ink_Canvas.Windows.SettingsViews.Pages.CanvasPage", "启用平滑（WPF/RawInput）", "", "", new string[] {  }, new KeywordRef[] {  }),

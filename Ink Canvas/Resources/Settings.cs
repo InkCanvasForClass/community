@@ -853,6 +853,8 @@ namespace Ink_Canvas
         public bool ClearCanvasAlsoClearImages { get; set; } = true;
         [JsonProperty("showCircleCenter")]
         public bool ShowCircleCenter { get; set; }
+        [JsonProperty("autoSelectDrawnShape")]
+        public bool AutoSelectDrawnShape { get; set; } = false;
         [JsonProperty("showCoordinateUnitMarks")]
         public bool ShowCoordinateUnitMarks { get; set; }
         [JsonProperty("enableInkFade")]
