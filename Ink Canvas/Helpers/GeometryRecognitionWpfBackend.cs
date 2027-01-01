@@ -608,7 +608,6 @@ namespace Ink_Canvas.Helpers
                 first.Points.Count < 2 || second.Points.Count < 2)
                 return false;
 
-            double maximumDistance = tolerance * tolerance;
             double minimumRayDot = Math.Cos(20.0 * Math.PI / 180.0);
             for (int firstEnd = 0; firstEnd < 2; firstEnd++)
             {
@@ -664,7 +663,7 @@ namespace Ink_Canvas.Helpers
             if (points == null || points.Count == 0 || output == null)
                 return;
 
-            if (output.Count == 0)
+            if (output.Count == 0 || (output[output.Count - 1] - points[0]).Length > 1e-6)
                 output.Add(points[0]);
 
             double carried = 0;
