@@ -293,6 +293,13 @@ namespace Ink_Canvas
             content.ShowCircleCenterToggle.Toggled += ToggleSwitchShowCircleCenter_Toggled;
         }
 
+        private void WireParametricGeometryButton(
+            GeometryButton button, GeometryConstructionKind kind, int variant = 0)
+        {
+            if (button == null) return;
+            button.ButtonMouseUp += (sender, e) => BeginGeometryConstruction(kind, variant);
+        }
+
         private bool _penPaletteEventsWired;
         private bool _eraserPopupEventsWired;
         private bool _gesturePopupEventsWired;
