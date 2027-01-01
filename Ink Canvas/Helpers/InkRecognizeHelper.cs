@@ -17,6 +17,9 @@ namespace Ink_Canvas.Helpers
             if (strokes == null || strokes.Count == 0)
                 return InkShapeRecognitionResult.Empty;
 
+            if (mode == ShapeRecognitionEngineMode.GeometryRecognition)
+                return GeometryRecognitionWpfBackend.Recognize2D(strokes);
+
             if (ShapeRecognitionRouter.ResolveUseWinRt(mode))
                 return InkShapeRecognitionResult.Empty;
 
@@ -37,6 +40,12 @@ namespace Ink_Canvas.Helpers
         {
             try
             {
+                if (mode == ShapeRecognitionEngineMode.GeometryRecognition)
+                {
+                    GeometryRecognitionWpfBackend.Warmup();
+                    return;
+                }
+
                 if (ShapeRecognitionRouter.ResolveUseWinRt(mode))
                 {
                     WinRtInkShapeRecognizer.Warmup();

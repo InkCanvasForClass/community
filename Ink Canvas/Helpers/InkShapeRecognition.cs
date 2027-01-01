@@ -5,12 +5,14 @@ using System.Windows.Media;
 
 namespace Ink_Canvas.Helpers
 {
-    /// <summary>墨迹形状识别后端：自动 / IACore / WinRT。</summary>
+    /// <summary>墨迹形状识别后端：自动 / IACore / WinRT / GeometryRecognition。</summary>
     public enum ShapeRecognitionEngineMode
     {
         Auto = 0,
         IACore = 1,
         WinRT = 2,
+        /// <summary>GeometryRecognition 0.2.0：统一识别二维图形和三维线框。</summary>
+        GeometryRecognition = 3,
     }
 
     public static class ShapeRecognitionRouter
@@ -20,14 +22,32 @@ namespace Ink_Canvas.Helpers
         /// </summary>
         public static bool ResolveUseWinRt(ShapeRecognitionEngineMode mode)
         {
+            if (mode == ShapeRecognitionEngineMode.GeometryRecognition) return false;
             if (mode == ShapeRecognitionEngineMode.WinRT) return true;
             if (mode == ShapeRecognitionEngineMode.IACore) return false;
             return OSVersion.GetOperatingSystem() >= OSVersionExtension.OperatingSystem.Windows10;
         }
 
+        /// <summary>
+        /// GeometryRecognition is a shape engine, not a handwriting-text engine.
+        /// For handwriting text, retain the existing WinRT-first behavior and fall back to IACore.
+        /// </summary>
+        public static bool ResolveUseWinRtForHandwriting(ShapeRecognitionEngineMode mode)
+        {
+            if (mode == ShapeRecognitionEngineMode.GeometryRecognition)
+                return OSVersion.GetOperatingSystem() >= OSVersionExtension.OperatingSystem.Windows10;
+            return ResolveUseWinRt(mode);
+        }
+
+        public static bool ResolveUseIacoreForShape(ShapeRecognitionEngineMode mode)
+        {
+            return mode != ShapeRecognitionEngineMode.GeometryRecognition && !ResolveUseWinRt(mode);
+        }
+
         public static bool ShouldRunShapeRecognition(bool inkToShapeEnabled, ShapeRecognitionEngineMode mode)
         {
             if (!inkToShapeEnabled) return false;
+            if (mode == ShapeRecognitionEngineMode.GeometryRecognition) return true;
             if (ResolveUseWinRt(mode))
                 return OSVersion.GetOperatingSystem() >= OSVersionExtension.OperatingSystem.Windows10;
             return true;
@@ -37,6 +57,7 @@ namespace Ink_Canvas.Helpers
         {
             if (value == (int)ShapeRecognitionEngineMode.IACore) return ShapeRecognitionEngineMode.IACore;
             if (value == (int)ShapeRecognitionEngineMode.WinRT) return ShapeRecognitionEngineMode.WinRT;
+            if (value == (int)ShapeRecognitionEngineMode.GeometryRecognition) return ShapeRecognitionEngineMode.GeometryRecognition;
             return ShapeRecognitionEngineMode.Auto;
         }
     }

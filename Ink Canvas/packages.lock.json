@@ -559,6 +559,19 @@
       },
       "inkcanvas.pptagent.contracts": {
         "type": "Project"
+      },
+      "GeometryRecognition": {
+        "type": "Direct",
+        "requested": "[0.2.0, )",
+        "resolved": "0.2.0"
+      },
+      "GeometryRecognition.Wpf": {
+        "type": "Direct",
+        "requested": "[0.2.0, )",
+        "resolved": "0.2.0",
+        "dependencies": {
+          "GeometryRecognition": "0.2.0"
+        }
       }
     },
     "net6.0-windows10.0.19041/win-arm64": {
