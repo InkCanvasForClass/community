@@ -61,7 +61,7 @@ namespace InkCanvas.Calibration.Tests
             if (Array.IndexOf(args, "--update-only") >= 0)
                 tests = new Action[] { AutoUpdateSelectionTests.RunAll, UpdatePolicyTests.RunAll };
             if (Array.IndexOf(args, "--geometry-only") >= 0)
-                tests = new Action[] { InkGeometrySemanticTests.RunAll, HandDrawnGeometryDatasetTests.RunAll };
+                tests = new Action[] { InkGeometrySemanticTests.RunAll, GeometryRecognitionIntegrationTests.RunAll, HandDrawnGeometryDatasetTests.RunAll };
             int gestureConfigIndex = Array.IndexOf(args, "--gesture-config");
             if (gestureConfigIndex >= 0)
             {
