@@ -292,6 +292,25 @@ namespace InkCanvas.Calibration.Tests
                     "Native composition layout must be reported after attach");
                 Check(engine.UsingDirectComposition || engine.UsingNativeHwndPresentation,
                     "Native composition presenter must be active after attach");
+                Check(engine.EnsureSurfaceSize(320, 180),
+                    "Initial native composition surface must be available");
+                long pinnedPresenterInstance =
+                    engine.DirectCompositionPresenterInstance;
+                IntPtr pinnedTarget = engine.DirectCompositionTargetHandle;
+                IntPtr pinnedWetInkVisual =
+                    engine.DirectCompositionWetInkHost?.NativePointer ?? IntPtr.Zero;
+
+                engine.ReleaseIdleSurfaces(keepDCompPresenter: true);
+                Check(engine.UsingDirectComposition
+                      && engine.PixelWidth == 0
+                      && engine.DirectCompositionTargetHandle == pinnedTarget
+                      && engine.DirectCompositionPresenterInstance
+                          == pinnedPresenterInstance
+                      && (engine.DirectCompositionWetInkHost?.NativePointer
+                          ?? IntPtr.Zero) == pinnedWetInkVisual,
+                    "Pinned DComp presenter must survive empty-surface release for hosted WinRT");
+                Check(engine.EnsureSurfaceSize(320, 180),
+                    "Pinned DComp presenter must resize for the next stroke");
 
                 engine.ReleaseIdleSurfaces();
                 Check(engine.UsingNativeCompositionLayout,

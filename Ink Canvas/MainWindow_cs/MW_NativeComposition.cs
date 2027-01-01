@@ -87,6 +87,8 @@ namespace Ink_Canvas
         private void SyncNativeCompositionWindow()
         {
             _nativeCompositionWindow?.SyncToOwner(this);
+            if (_nativeCompositionActive)
+                EnsureChromeWindowZOrderStack();
         }
 
         private bool ActivateNativeCompositionAfterGpuAttach()
@@ -109,6 +111,7 @@ namespace Ink_Canvas
             UpdateNativeCompositionBackground();
             StartNativeBackgroundWatch();
             SyncNativeCompositionWindow();
+            EnsureChromeWindowZOrderStack();
             LogHelper.WriteLogToFile(
                 $"[NativeComposition] 已启用: target=0x{_nativeCompositionWindow.Handle.ToInt64():X} " +
                 $"backend={(_gpuInkHost.UsingDirectComposition ? "dcomp" : "hwnd-swapchain")}",

@@ -888,6 +888,8 @@ namespace Ink_Canvas.Windows
             if (!IsAboveVisiblePeer(toolbar, _owner?.DrawingCursorWindowInstance)) return false;
             if (!IsAboveVisiblePeer(toolbar, _owner?.LeftSidePanelChromeWindowInstance)) return false;
             if (!IsAboveVisiblePeer(toolbar, _owner?.RightSidePanelChromeWindowInstance)) return false;
+            if (!WindowTopmostManager.IsAboveAllMainWindowUnderlays(toolbar))
+                return false;
             return true;
         }
 
@@ -918,6 +920,13 @@ namespace Ink_Canvas.Windows
             }
 
             Consider(FindTopmostTransparentOverlay(owner));
+            foreach (IntPtr underlay in WindowTopmostManager.GetMainWindowUnderlayHandles())
+            {
+                if (underlay == IntPtr.Zero) continue;
+                var underlayHwnd = new HWND(underlay);
+                if (PInvoke.IsWindow(underlayHwnd) && PInvoke.IsWindowVisible(underlayHwnd))
+                    Consider(underlayHwnd);
+            }
             ConsiderWindow(_owner?.ScreenChromeWindowInstance);
             ConsiderWindow(_owner?.DrawingCursorWindowInstance);
             ConsiderWindow(_owner?.LeftSidePanelChromeWindowInstance);

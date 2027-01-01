@@ -114,6 +114,8 @@ namespace Ink_Canvas.Ink.WinRT
         public IntPtr OverlayHandle =>
             _hostedInNativeWindow ? _hostedNativeHwnd : _overlayHwnd;
 
+        internal bool IsHostedInNativeWindow => _hostedInNativeWindow;
+
         public IDCompositionVisual RootVisual => _compositionVisual;
 
         public IDCompositionDevice CompositionDevice => _compositionDevice;

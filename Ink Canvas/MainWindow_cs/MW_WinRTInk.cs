@@ -142,7 +142,7 @@ namespace Ink_Canvas
                 var route = ResolveCurrentInkWetInkRoute();
                 if (!route.UsesWinRtInk)
                 {
-                    ShutdownWinRTInkPipeline(disposeOverlay: IsWinRtInkRequested);
+                    ShutdownWinRTInkPipeline(disposeOverlay: true);
 
                     bool restoreRawInput = _rawInputSuspendedByActiveWinRt;
                     _rawInputSuspendedByActiveWinRt = false;
@@ -215,6 +215,7 @@ namespace Ink_Canvas
             _nativeCompositionWindow.SetCaptureWholeClient(true);
             SetNativeInkWholeWindowHitThrough();
             _winRtMainOverlayHitThroughForced = true;
+            EnsureChromeWindowZOrderStack();
         }
 
         internal void TryStartWinRTInkPipeline()
@@ -309,14 +310,22 @@ namespace Ink_Canvas
                             OnWinRTInkPalmPointerRelease(pointerId)));
                     });
 
+                IntPtr nativeHwnd = _nativeCompositionWindow?.Handle ?? IntPtr.Zero;
+                bool canHostInNativeWindow =
+                    _nativeCompositionActive
+                    && nativeHwnd != IntPtr.Zero
+                    && _gpuInkHost?.DirectCompositionDevice != null
+                    && _gpuInkHost.DirectCompositionDevice3 != null
+                    && _gpuInkHost.DirectCompositionWetInkHost != null;
+                if (_winRTInkOverlay != null
+                    && _winRTInkOverlay.IsHostedInNativeWindow != canHostInNativeWindow)
+                {
+                    DisposeWinRTInkOverlay();
+                }
+
                 if (_winRTInkOverlay == null)
                 {
-                    IntPtr nativeHwnd = _nativeCompositionWindow?.Handle ?? IntPtr.Zero;
-                    if (_nativeCompositionActive
-                        && nativeHwnd != IntPtr.Zero
-                        && _gpuInkHost?.DirectCompositionDevice != null
-                        && _gpuInkHost.DirectCompositionDevice3 != null
-                        && _gpuInkHost.DirectCompositionWetInkHost != null)
+                    if (canHostInNativeWindow)
                     {
                         _gpuInkHost.EnsureDirectCompositionRootAttached();
                         _winRTInkOverlay = new WetInkOverlayWindow(
@@ -334,6 +343,8 @@ namespace Ink_Canvas
                         _winRTInkOverlay = new WetInkOverlayWindow(hwnd, IsCanvasPoint);
                     }
                 }
+                _gpuInkHost?.SetDirectCompositionPresenterKeepAlive(
+                    _winRTInkOverlay.IsHostedInNativeWindow);
                 _winRTInkHost = new WinRTInkHost(_winRTInkOverlay, _winRTInkInputGate);
                 _winRTInkHost.OnDryAvailable = OnWinRTInkDryAvailable;
                 _winRTInkHost.OnDryFailed = ex => DisableWinRTInkAfterFailure(ex, notify: true);
@@ -357,6 +368,7 @@ namespace Ink_Canvas
                     // WinRT 输入门控，画布落入 InkPresenter，工具栏由转发器回送主窗。
                     _nativeCompositionWindow.SetCanvasHitTest(null, false);
                     _nativeCompositionWindow.SetCaptureWholeClient(true);
+                    EnsureChromeWindowZOrderStack();
                 }
 
                 WireWinRTInkGeometryListeners();
@@ -396,6 +408,7 @@ namespace Ink_Canvas
 
         private void DisposeWinRTInkOverlay()
         {
+            _gpuInkHost?.SetDirectCompositionPresenterKeepAlive(false);
             var overlay = _winRTInkOverlay;
             _winRTInkOverlay = null;
             if (overlay != null)
@@ -420,6 +433,7 @@ namespace Ink_Canvas
             }
             _nativeCompositionWindow?.SetCaptureWholeClient(false);
             _nativeCompositionWindow?.SetCanvasHitTest(null, false);
+            EnsureChromeWindowZOrderStack();
             if (!_winRTInkStarted && _winRTInkHost == null)
             {
                 if (disposeOverlay) DisposeWinRTInkOverlay();

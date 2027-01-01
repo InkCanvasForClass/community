@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -259,6 +260,7 @@ namespace Ink_Canvas.Ink.Gpu
         private RawRect _dcompExactPreviewDirtyPx;
         private RawRect _dcompExactPreviewLastBoundsPx;
         private bool _dcompLiveOverlayActive;
+        private int _pinDirectCompositionPresenter;
         private bool _liveEraserOverlayActive;
         private readonly Dictionary<Stroke, GpuLiveStrokeCacheState> _dcompLiveStrokeCache = new();
         private readonly List<GpuLiveStrokeRenderItem> _dcompLiveRenderItems = new();
@@ -678,6 +680,19 @@ namespace Ink_Canvas.Ink.Gpu
             WithGpuContext(() => _engine.ClearDirectCompositionLiveOverlay());
             NotifyPresentationStateIfChanged();
         }
+
+        /// <summary>
+        /// Hosted WinRT InkPresenter holds DirectComposition visuals created from this
+        /// host's device/root visual. Keep the presenter alive across empty-surface release
+        /// so clearing the canvas cannot invalidate the shared DComp objects under WinRT.
+        /// </summary>
+        internal void SetDirectCompositionPresenterKeepAlive(bool keep)
+        {
+            Volatile.Write(ref _pinDirectCompositionPresenter, keep ? 1 : 0);
+        }
+
+        private bool IsDirectCompositionPresenterPinned =>
+            Volatile.Read(ref _pinDirectCompositionPresenter) != 0;
 
         internal bool HasActiveLiveOverlay =>
             _dcompLiveOverlayActive || _liveEraserOverlayActive || _engine?.HasActiveLiveOverlay == true;
@@ -2185,7 +2200,8 @@ namespace Ink_Canvas.Ink.Gpu
             _strokeCache.Clear();
             ClearPendingAppend();
             ClearGpuVisual();
-            _engine.ReleaseIdleSurfaces();
+            _engine.ReleaseIdleSurfaces(
+                keepDCompPresenter: IsDirectCompositionPresenterPinned);
             _surfaceResizeNeeded = true;
             _fullRedrawNeeded = true;
             }
@@ -4581,7 +4597,8 @@ namespace Ink_Canvas.Ink.Gpu
             if (_disposed || _inkCanvas.Strokes?.Count > 0 || _engine.PixelWidth == 0) return;
             ClearGpuVisual();
             lock (_gpuContextGate)
-                _engine.ReleaseIdleSurfaces();
+                _engine.ReleaseIdleSurfaces(
+                    keepDCompPresenter: IsDirectCompositionPresenterPinned);
             _surfaceResizeNeeded = true;
             _fullRedrawNeeded = true;
         }

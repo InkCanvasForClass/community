@@ -2962,11 +2962,15 @@ namespace Ink_Canvas.Ink.Gpu
             catch { }
         }
 
-        internal void ReleaseIdleSurfaces()
+        internal void ReleaseIdleSurfaces(
+            bool keepDCompPresenter = false,
+            bool keepHwndPresenter = false)
         {
             if (_disposed) return;
             ReleaseSceneCache();
-            ReleaseSizeDependentResources();
+            ReleaseSizeDependentResources(
+                keepDCompPresenter: keepDCompPresenter,
+                keepHwndPresenter: keepHwndPresenter);
         }
 
         private void EnsureWriteableBitmapAndStaging(int pixelWidth, int pixelHeight)

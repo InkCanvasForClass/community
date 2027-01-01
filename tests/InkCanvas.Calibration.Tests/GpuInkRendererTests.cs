@@ -1526,6 +1526,51 @@ namespace InkCanvas.Calibration.Tests
                       && host.Engine.DirectCompositionPresenterInstance != oldPresenterInstance,
                     "Drawing after clear must lazily recreate the DComp presenter");
 
+                host.SetDirectCompositionPresenterKeepAlive(true);
+                try
+                {
+                    long pinnedPresenterInstance =
+                        host.Engine.DirectCompositionPresenterInstance;
+                    IntPtr pinnedWetInkVisual =
+                        host.Engine.DirectCompositionWetInkHost?.NativePointer
+                        ?? IntPtr.Zero;
+                    inkCanvas.Strokes.Clear();
+                    host.FlushNow();
+                    host.ReleaseEmptySurfaceNow();
+                    Check(host.UsingDirectComposition
+                          && host.Engine.PixelWidth == 0
+                          && host.Engine.DirectCompositionTargetHandle == mainWindowHandle
+                          && host.Engine.DirectCompositionPresenterInstance
+                              == pinnedPresenterInstance
+                          && (host.Engine.DirectCompositionWetInkHost?.NativePointer
+                              ?? IntPtr.Zero) == pinnedWetInkVisual,
+                        "A pinned DComp presenter must survive clear so hosted WinRT keeps its shared visual host");
+
+                    inkCanvas.Strokes.Add(new Stroke(
+                        new StylusPointCollection
+                        {
+                            new StylusPoint(60, 90, 0.5f),
+                            new StylusPoint(180, 90, 0.5f)
+                        },
+                        new DrawingAttributes
+                        {
+                            Color = Colors.Red,
+                            Width = 10,
+                            Height = 10,
+                            IgnorePressure = true
+                        }));
+                    host.FlushNow();
+                    Check(host.UsingDirectComposition
+                          && host.Engine.DirectCompositionTargetHandle == mainWindowHandle
+                          && host.Engine.DirectCompositionPresenterInstance
+                              == pinnedPresenterInstance,
+                        "Drawing after a pinned clear must reuse the existing DComp presenter");
+                }
+                finally
+                {
+                    host.SetDirectCompositionPresenterKeepAlive(false);
+                }
+
                 if (File.Exists(SampleUInkPath))
                 {
                     var read = UInkReader.Read(SampleUInkPath,

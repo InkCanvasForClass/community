@@ -338,6 +338,32 @@ namespace Ink_Canvas.Helpers
             });
         }
 
+        internal static IntPtr[] GetMainWindowUnderlayHandles()
+        {
+            lock (SyncRoot)
+            {
+                return MainWindowUnderlayHandles.ToArray();
+            }
+        }
+
+        internal static bool IsAboveAllMainWindowUnderlays(HWND upper)
+        {
+            if (upper == HWND.Null)
+                return true;
+
+            lock (SyncRoot)
+            {
+                foreach (IntPtr underlay in MainWindowUnderlayHandles)
+                {
+                    if (!NativeWindowHelper.IsWindowReady(underlay))
+                        continue;
+                    if (!IsWindowAbove(upper, new HWND(underlay)))
+                        return false;
+                }
+            }
+            return true;
+        }
+
         /// <summary>
         /// 排除窗（浮动工具栏、侧栏等）自己负责窗口外观，但重排时机仍由中央管理器统一同步，
         /// 避免管理器刚把主窗抬高、下一帧才由伴随窗的异步看门狗补回来，形成一次 Z 序闪动。

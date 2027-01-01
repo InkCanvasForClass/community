@@ -6722,6 +6722,8 @@ namespace InkCanvas.Calibration.Tests
             var screenChrome = fixture.Window.ScreenChromeWindowInstance;
             var cursorWin = fixture.Window.DrawingCursorWindowInstance;
             var toolbarWin = fixture.Window.FloatingToolbarWindowInstance;
+            Window underlayWindow = null;
+            IntPtr underlayHandle = IntPtr.Zero;
             Check(screenChrome != null && cursorWin != null && toolbarWin != null,
                 "Chrome, cursor overlay, and floating toolbar windows must be created");
 
@@ -6782,9 +6784,48 @@ namespace InkCanvas.Calibration.Tests
 
                 Check(toolbarWin.VerifyZOrderAboveOwner(),
                     "FloatingToolbarWindow must remain strictly above ScreenChromeWindow after SyncScreenChromeWindowGeometry & EnableEraserOverlay");
+
+                // 4. WinRT hosted mode makes the full-screen native underlay input-active.
+                // The toolbar must also remain above that registered native underlay, even if
+                // the underlay is transiently raised to the top of the topmost band.
+                underlayWindow = new Window
+                {
+                    Width = 120,
+                    Height = 90,
+                    Left = 720,
+                    Top = 480,
+                    WindowStyle = WindowStyle.None,
+                    ResizeMode = ResizeMode.NoResize,
+                    ShowInTaskbar = false,
+                    ShowActivated = false,
+                    Topmost = true,
+                    AllowsTransparency = true,
+                    Background = Brushes.Transparent
+                };
+                underlayWindow.Show();
+                PumpFor(TimeSpan.FromMilliseconds(40));
+                underlayHandle = new System.Windows.Interop.WindowInteropHelper(underlayWindow).Handle;
+                Check(underlayHandle != IntPtr.Zero, "Native underlay probe HWND was not created");
+                fixture.Window.Topmost = true;
+                toolbarWin.Topmost = true;
+                WindowTopmostManager.RegisterMainWindowUnderlay(underlayHandle);
+                SetWindowPos(
+                    underlayHandle,
+                    new IntPtr(-1),
+                    0, 0, 0, 0,
+                    0x0001 | 0x0002 | 0x0010);
+                PumpFor(TimeSpan.FromMilliseconds(40));
+                toolbarWin.VerifyZOrderAboveOwner();
+                Check(IsWindowAbove(
+                        new System.Windows.Interop.WindowInteropHelper(toolbarWin).Handle,
+                        underlayHandle),
+                    "FloatingToolbarWindow must be restored above a native composition underlay");
             }
             finally
             {
+                if (underlayHandle != IntPtr.Zero)
+                    WindowTopmostManager.UnregisterMainWindowUnderlay(underlayHandle);
+                try { underlayWindow?.Close(); } catch { }
                 try { toolbarWin?.Close(); } catch { }
                 try { cursorWin?.Close(); } catch { }
                 try { screenChrome?.Close(); } catch { }
@@ -8877,6 +8918,29 @@ namespace InkCanvas.Calibration.Tests
 
         [DllImport("user32.dll")]
         private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetWindowPos(
+            IntPtr hWnd,
+            IntPtr hWndInsertAfter,
+            int x,
+            int y,
+            int cx,
+            int cy,
+            uint flags);
+
+        private static bool IsWindowAbove(IntPtr upper, IntPtr lower)
+        {
+            IntPtr current = lower;
+            for (int i = 0; i < 4096; i++)
+            {
+                current = GetWindow(current, 3);
+                if (current == IntPtr.Zero) return false;
+                if (current == upper) return true;
+            }
+            return false;
+        }
 
         [DllImport("user32.dll")]
         private static extern int GetSystemMetrics(int nIndex);

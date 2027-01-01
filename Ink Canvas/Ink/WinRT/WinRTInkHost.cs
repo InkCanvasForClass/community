@@ -241,7 +241,13 @@ namespace Ink_Canvas.Ink.WinRT
                 "SetSize");
 
             // Commit the root visual + initial presenter size so the first wet stroke has a target.
-            _overlay.CompositionDevice?.Commit();
+            var compositionDevice = _overlay.CompositionDevice;
+            if (compositionDevice == null || compositionDevice.NativePointer == IntPtr.Zero)
+            {
+                throw new InvalidOperationException(
+                    "[WinRTInk] Composition device is unavailable; the hosted DComp visual was released.");
+            }
+            compositionDevice.Commit().CheckError();
         }
 
         /// <summary>
