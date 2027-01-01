@@ -120,6 +120,24 @@ namespace Ink_Canvas
                 WindowTopmostManager.ExcludeWindow(_drawingCursorWindow);
             }
 
+            EnsureSidePanelChromeWindows();
+
+            if (!_chromeWindowHooksAttached)
+            {
+                _chromeWindowHooksAttached = true;
+                AttachScreenChromeWindowHooks();
+            }
+
+            if (!_popupShadowHostsAttached)
+            {
+                _popupShadowHostsAttached = true;
+                AttachPopupShadowHost(WhiteboardModeSelectionPopup, WhiteboardModeSelectionContent);
+                AttachPopupShadowHost(InsertToWhiteboardPopup, InsertToWhiteboardContent);
+            }
+        }
+
+        internal void EnsureSidePanelChromeWindows()
+        {
             if (_leftSidePanelChromeWindow == null)
             {
                 _leftSidePanelChromeWindow = new SidePanelChromeWindow(this, isRightSide: false);
@@ -137,18 +155,20 @@ namespace Ink_Canvas
                 _chromeWindowHooksAttached = true;
                 AttachScreenChromeWindowHooks();
             }
-
-            if (!_popupShadowHostsAttached)
-            {
-                _popupShadowHostsAttached = true;
-                AttachPopupShadowHost(WhiteboardModeSelectionPopup, WhiteboardModeSelectionContent);
-                AttachPopupShadowHost(InsertToWhiteboardPopup, InsertToWhiteboardContent);
-            }
         }
 
         /// <summary>显示边缘 chrome 窗口（不激活）。</summary>
         internal void ShowScreenChromeWindow()
         {
+            if (_nativeCompositionActive)
+            {
+                EnsureSidePanelChromeWindows();
+                ShowOwnedChromeWindow(_leftSidePanelChromeWindow);
+                ShowOwnedChromeWindow(_rightSidePanelChromeWindow);
+                SyncScreenChromeWindowGeometry();
+                return;
+            }
+
             EnsureScreenChromeWindow();
 
             ShowOwnedChromeWindow(_screenChromeWindow);
@@ -391,6 +411,8 @@ namespace Ink_Canvas
         /// </remarks>
         internal void AdoptPassThroughChromeElements()
         {
+            if (_nativeCompositionActive)
+                return;
             if (_screenChromeWindow == null) return;
 
             AdoptChromeElement(FloatingbarUIForInkReplay);

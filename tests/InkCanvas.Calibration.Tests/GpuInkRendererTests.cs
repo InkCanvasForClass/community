@@ -58,6 +58,7 @@ namespace InkCanvas.Calibration.Tests
                     GpuInkD3D11Engine.FeatureLevelsOverride = null;
                 }
                 TestPresentationPolicy();
+                TestBackgroundPatternRasterizer();
                 TestParallelBuildWithUnfrozenFilledGlyphStroke();
                 TestPendingAppendNotDroppedOnUnrelatedRemovalOrInvalidation();
                 TestDestinationOutEraseAndLineEraseDimming();
@@ -1703,6 +1704,14 @@ namespace InkCanvas.Calibration.Tests
                 Check(!GpuInkD3D11Engine.ResolvePreferDirectCompositionPresentFor(win7, mode),
                     $"Windows 7 must never enable DirectComposition (mode={mode ?? "auto"})");
             }
+            Check(GpuInkD3D11Engine.ResolvePreferNativeHwndPresentationFor(win7, null),
+                "Windows 7 should use the native HWND D3D11 swap-chain path by default");
+            Check(GpuInkD3D11Engine.ResolvePreferNativeHwndPresentationFor(win7, "hwnd"),
+                "Explicit hwnd mode should enable the native HWND path on Windows 7");
+            Check(!GpuInkD3D11Engine.ResolvePreferNativeHwndPresentationFor(win7, "bitmap"),
+                "Explicit bitmap mode must keep the WPF fallback");
+            Check(!GpuInkD3D11Engine.ResolvePreferNativeHwndPresentationFor(win7, "d3dimage"),
+                "Explicit d3dimage mode must disable the native HWND path");
 
             var win8Plus = new Version(10, 0);
             Check(GpuInkD3D11Engine.ResolvePreferDirectCompositionPresentFor(win8Plus, null),
@@ -1713,7 +1722,45 @@ namespace InkCanvas.Calibration.Tests
                 "Explicit d3dimage mode must disable DirectComposition");
             Check(!GpuInkD3D11Engine.ResolvePreferDirectCompositionPresentFor(win8Plus, "bitmap"),
                 "Explicit bitmap mode must disable DirectComposition");
+            Check(GpuInkD3D11Engine.ResolvePreferNativeHwndPresentationFor(win8Plus, null),
+                "Windows 8+ should retain the native HWND fallback when DComp fails");
+            Check(!GpuInkD3D11Engine.ResolvePreferDirectCompositionPresentFor(win8Plus, "hwnd"),
+                "Explicit hwnd mode must bypass DirectComposition");
             Console.WriteLine("  [PASS] TestPresentationPolicy");
+        }
+
+        private static void TestBackgroundPatternRasterizer()
+        {
+            const int width = 48;
+            const int height = 48;
+            byte[] solid = GpuInkBackgroundPattern.CreatePremultipliedBgra(
+                width, height, new Vortice.Mathematics.Color4(0.1f, 0.2f, 0.3f, 1f),
+                0, 1.0, 1.0);
+            byte[] grid = GpuInkBackgroundPattern.CreatePremultipliedBgra(
+                width, height, new Vortice.Mathematics.Color4(0.1f, 0.2f, 0.3f, 1f),
+                2, 1.0, 1.0);
+            Check(solid.Length == width * height * 4 && grid.Length == solid.Length,
+                "Background rasterizer returned an unexpected buffer length");
+            int differing = 0;
+            for (int i = 0; i < solid.Length; i += 4)
+            {
+                if (solid[i] != grid[i] || solid[i + 1] != grid[i + 1]
+                    || solid[i + 2] != grid[i + 2] || solid[i + 3] != grid[i + 3])
+                {
+                    differing++;
+                }
+                Check(solid[i + 3] == 255 && grid[i + 3] == 255,
+                    "Opaque background rasterization must preserve alpha=255");
+            }
+            Check(differing > width,
+                "Grid pattern must draw visible detail over the solid background");
+            byte[] transparent = GpuInkBackgroundPattern.CreatePremultipliedBgra(
+                8, 8, new Vortice.Mathematics.Color4(1f, 1f, 1f, 0f),
+                0, 1.0, 1.0);
+            for (int i = 0; i < transparent.Length; i++)
+                Check(transparent[i] == 0,
+                    "Transparent solid background must stay premultiplied-zero");
+            Console.WriteLine("  [PASS] TestBackgroundPatternRasterizer");
         }
 
         private static T Field<T>(object target, string name) =>

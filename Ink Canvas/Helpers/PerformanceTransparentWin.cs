@@ -23,6 +23,7 @@ namespace Ink_Canvas.Helpers
 
         private IntPtr _hwnd;
         private bool _transparentHitThrough;
+        private bool _nativeInkWholeWindowHitThrough;
 
         // 光标位置感知的穿透：WS_EX_TRANSPARENT 是整窗生效的，会把侧边栏、翻页按钮
         // 这些可见的半透明内容也一起穿透掉。这里用低级鼠标钩子跟踪光标，光标进入
@@ -71,14 +72,9 @@ namespace Ink_Canvas.Helpers
             // 透明窗口的"逐像素命中"在普通窗口上不存在，跨进程穿透改由
             // SetTransparentHitThrough() 动态加 WS_EX_TRANSPARENT 实现，见 ApplyHitThroughExStyle。
             _dwmEnabled = DwmCompositionHelper.IsCompositionEnabled();
-            // 设置项「以 WindowChrome 模式渲染」必须真正生效；关闭时回落到
-            // AllowsTransparency 分层窗。全屏 WindowChrome 置顶窗会被 Chromium 等
-            // 下层应用的遮挡跟踪当作不透明块，因此 ApplyHitThroughExStyle 与
-            // WindowChromeStyleHook 会始终保留 WS_EX_TOOLWINDOW（批注态同样保留），
-            // 让下层应用不把本窗口算作遮挡物。
-            _useWindowChromeRendering = preferChromeRendering
-                && _dwmEnabled
-                && SettingsManager.ReadEnableWindowChromeRendering();
+            // 全屏主覆盖窗固定走 WindowChrome 硬件合成；旧设置只保留兼容读取，
+            // 不再允许把主窗静默降级成全屏 AllowsTransparency 软件分层窗。
+            _useWindowChromeRendering = preferChromeRendering && _dwmEnabled;
 
             if (IsUsingWindowChromeRendering)
             {
@@ -171,6 +167,12 @@ namespace Ink_Canvas.Helpers
                 // Chromium 窗口会被判定为已遮挡并停止重绘。
                 var style = Marshal.PtrToStructure<StyleStruct>(lParam);
                 style.StyleNew |= (int)(WsExLayered | WsExToolWindow);
+                if (_transparentHitThrough
+                    && (_nativeInkWholeWindowHitThrough
+                        || !(UseCursorAwareHitThrough && _cursorOverContent)))
+                {
+                    style.StyleNew |= (int)WsExTransparent;
+                }
                 Marshal.StructureToPtr(style, lParam, false);
                 handled = true;
                 return IntPtr.Zero;
@@ -194,7 +196,7 @@ namespace Ink_Canvas.Helpers
         public void SetTransparentHitThrough()
         {
             _transparentHitThrough = true;
-            if (UseCursorAwareHitThrough)
+            if (UseCursorAwareHitThrough && !_nativeInkWholeWindowHitThrough)
             {
                 if (_cursorAwareHitRegionsAvailable)
                 {
@@ -208,6 +210,40 @@ namespace Ink_Canvas.Helpers
                 }
             }
             ApplyHitThroughExStyle();
+        }
+
+        /// <summary>
+        /// WinRT InkPresenter 宿主在原生下层窗时，主 WPF 窗必须整窗让出命中，
+        /// 由原生窗统一接收 WM_POINTER 后再按画布/工具栏分类转发；这里临时关闭
+        /// 光标感知的局部命中，避免鼠标位于工具栏上时又把整窗变成不可穿透。
+        /// </summary>
+        public void SetNativeInkWholeWindowHitThrough()
+        {
+            _nativeInkWholeWindowHitThrough = true;
+            _transparentHitThrough = true;
+            _cursorOverContent = false;
+            EnsureMouseHook(false);
+            ApplyHitThroughExStyle();
+        }
+
+        /// <summary>
+        /// 退出 WinRT 整窗穿透，并恢复原本的光标感知穿透管理。
+        /// </summary>
+        public void ClearNativeInkWholeWindowHitThrough()
+        {
+            if (!_nativeInkWholeWindowHitThrough)
+                return;
+            _nativeInkWholeWindowHitThrough = false;
+            if (_transparentHitThrough && UseCursorAwareHitThrough
+                && _cursorAwareHitRegionsAvailable)
+            {
+                EnsureMouseHook(true);
+                UpdateCursorAwareHitThrough(true);
+            }
+            else
+            {
+                ApplyHitThroughExStyle();
+            }
         }
 
         /// <summary>
@@ -238,6 +274,16 @@ namespace Ink_Canvas.Helpers
 
         public void SetTransparentNotHitThrough()
         {
+            if (_nativeInkWholeWindowHitThrough)
+            {
+                // WinRT 宿主激活期间，普通 WPF 工具路由仍可能尝试收回穿透；
+                // 此时主窗必须继续让指针落到原生宿主，由输入门控区分画布/工具栏。
+                LogHelper.WriteLogToFile(
+                    "[NativeInk] 已阻止 WPF 工具路由撤销 WinRT 整窗穿透",
+                    LogHelper.LogType.Trace);
+                return;
+            }
+            _nativeInkWholeWindowHitThrough = false;
             _transparentHitThrough = false;
             _cursorOverContent = false;
             EnsureMouseHook(false);
@@ -261,7 +307,8 @@ namespace Ink_Canvas.Helpers
             {
                 long exStyle = GetWindowLongPtr(_hwnd, GwlExStyle).ToInt64();
                 bool wantTransparent = _transparentHitThrough
-                    && !(UseCursorAwareHitThrough && _cursorOverContent);
+                    && (_nativeInkWholeWindowHitThrough
+                        || !(UseCursorAwareHitThrough && _cursorOverContent));
                 long target = wantTransparent
                     ? exStyle | WsExTransparent
                     : exStyle & ~WsExTransparent;
@@ -282,6 +329,12 @@ namespace Ink_Canvas.Helpers
                     LogHelper.WriteLogToFile(
                         $"[诊断] 穿透样式 passThrough={_transparentHitThrough} "
                         + $"ex=0x{exStyle:X}->0x{target:X}",
+                        LogHelper.LogType.Trace);
+                }
+                if (_nativeInkWholeWindowHitThrough)
+                {
+                    LogHelper.WriteLogToFile(
+                        $"[NativeInk] 主窗整窗穿透 ex=0x{target:X}",
                         LogHelper.LogType.Trace);
                 }
             }
@@ -399,7 +452,9 @@ namespace Ink_Canvas.Helpers
 
         private void UpdateCursorAwareHitThrough(bool force, Point? screenPoint = null)
         {
-            if (!UseCursorAwareHitThrough || !IsLoaded || _hwnd == IntPtr.Zero) return;
+            if (!UseCursorAwareHitThrough || _nativeInkWholeWindowHitThrough
+                || !IsLoaded || _hwnd == IntPtr.Zero)
+                return;
 
             Point screen = screenPoint ?? GetCursorPosition();
             bool overContent = ShouldHandleWindowChromeHitTestAtScreen(screen);

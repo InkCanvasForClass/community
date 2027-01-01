@@ -183,6 +183,8 @@ namespace Ink_Canvas
 
         private void MoveBoothWetInkLayersToScreenChrome(bool relocate)
         {
+            if (_nativeCompositionActive)
+                return;
             if (relocate)
             {
                 if (!_isVideoPresenterSpecialMode)

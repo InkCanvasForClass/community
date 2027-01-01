@@ -1,6 +1,7 @@
 using Ink_Canvas.Controls;
 using Ink_Canvas.Controls.Toolbar.FloatingToolbar;
 using Ink_Canvas.Helpers;
+using Ink_Canvas.Ink.Composition;
 using Ink_Canvas.Models;
 using Ink_Canvas.Properties;
 using Ink_Canvas.Windows;
@@ -569,12 +570,17 @@ namespace Ink_Canvas
                 处于 PPT 放映内：BtnPPTSlideShowEnd.Visibility
             */
             InitializeComponent();
+            _nativeCompositionRequested =
+                startApplicationServices && NativeCompositionWindow.IsSupported;
 
             // 工具栏视树在独立窗口里，必须在构造阶段就建好：
             // 后续初始化（插件按钮注入、定位、折叠）都会直接访问这些元素。
             EnsureFloatingToolbarWindow();
             // 侧边栏把手/快捷面板同样在独立分层窗里，构造阶段就要建好（后续初始化会直接访问）。
-            EnsureScreenChromeWindow();
+            if (_nativeCompositionRequested)
+                EnsureSidePanelChromeWindows();
+            else
+                EnsureScreenChromeWindow();
 
             // 白板/桌面切换期间先截断主窗口输入，避免退出后旧 select 捕获又把工具写回来。
             AddHandler(PreviewMouseDownEvent,
@@ -2038,8 +2044,8 @@ namespace Ink_Canvas
             DisarmCloseShapeMenuAfterLongPressLift();
             CancelScheduledShapeMenuClose();
             ShutdownRawInputStack();
+            ShutdownWinRTInkPipeline(disposeOverlay: true);
             ShutdownGpuInkHost();
-            DisposeWinRTInkOverlay();
             Helpers.InkLiveRender.Shutdown();
 
             // 重启可直接调用 Application.Shutdown，无法依赖取消 Closing。写入线程不等待 UI 续体。

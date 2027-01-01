@@ -35,10 +35,13 @@ namespace Ink_Canvas.Ink.Gpu
         private readonly long _instanceId = Interlocked.Increment(ref _nextInstanceId);
 
         private IDCompositionDevice _compositionDevice;
+        private IDCompositionDevice3 _compositionDevice3;
         private IDCompositionTarget _compositionTarget;
         private IDCompositionVisual _rootVisual;
+        private IDCompositionVisual _backgroundVisual;
         private IDCompositionVisual _inkRootVisual;
         private IDCompositionVisual _canvasVisual;
+        private IDCompositionVisual _wetInkVisualHost;
         private IDCompositionVisual _videoVisual;
         private IDCompositionVisual _videoContentVisual;
         private readonly List<IDCompositionVisual> _canvasTileVisuals = new();
@@ -48,6 +51,20 @@ namespace Ink_Canvas.Ink.Gpu
         private ID3D11Texture2D _backBuffer;
         private IDXGISwapChain1 _retiredSwapChain;
         private ID3D11Texture2D _retiredBackBuffer;
+        private IDXGISwapChain1 _backgroundSwapChain;
+        private ID3D11Texture2D _backgroundBackBuffer;
+        private ID3D11RenderTargetView _backgroundRtv;
+        private ID3D11Texture2D _backgroundPatternTexture;
+        private Color4 _backgroundColor = new Color4(0f, 0f, 0f, 0f);
+        private int _backgroundPattern;
+        private double _backgroundDpiX = 1.0;
+        private double _backgroundDpiY = 1.0;
+        private byte[] _backgroundBitmapPixels;
+        private int _backgroundBitmapWidth;
+        private int _backgroundBitmapHeight;
+        private bool _backgroundUsesBitmap;
+        private bool _backgroundPatternDirty = true;
+        private bool _backgroundColorDirty = true;
         private bool _swapChainNeedsVisualBind;
         private IDXGISwapChain1 _videoSwapChain;
         private ID3D11Texture2D _videoBackBuffer;
@@ -113,6 +130,9 @@ namespace Ink_Canvas.Ink.Gpu
         internal int ExclusionRectCount => _exclusionScreenRects.Count;
         internal Matrix3x2 AppliedTransform => _appliedTransform;
         internal ID3D11Texture2D BackBuffer => _backBuffer;
+        internal IDCompositionDevice CompositionDevice => _compositionDevice;
+        internal IDCompositionDevice3 CompositionDevice3 => _compositionDevice3;
+        internal IDCompositionVisual WetInkVisualHost => _wetInkVisualHost;
         internal string LastFailure { get; private set; }
 
         private GpuInkDCompPresenter(
@@ -172,18 +192,39 @@ namespace Ink_Canvas.Ink.Gpu
         private bool Initialize()
         {
             using IDXGIDevice dxgiDevice = _device.QueryInterface<IDXGIDevice>();
-            DComp.DCompositionCreateDevice(dxgiDevice, out _compositionDevice).CheckError();
+            try
+            {
+                _compositionDevice = DComp.DCompositionCreateDevice3<IDCompositionDevice>(dxgiDevice);
+            }
+            catch
+            {
+                // Windows 8/8.1 可能没有 DCompositionCreateDevice3；普通 DComp 仍可工作，
+                // 只有 WinRT InkPresenter 的宿主路径会因缺少 Device3 自动退回独立小窗。
+                DComp.DCompositionCreateDevice(dxgiDevice, out _compositionDevice).CheckError();
+            }
+            try
+            {
+                _compositionDevice3 = _compositionDevice.QueryInterface<IDCompositionDevice3>();
+            }
+            catch
+            {
+                _compositionDevice3 = null;
+            }
             _compositionDevice.CreateTargetForHwnd(_ownerHwnd, true, out _compositionTarget)
                 .CheckError();
             _compositionDevice.CreateVisual(out _rootVisual).CheckError();
+            _compositionDevice.CreateVisual(out _backgroundVisual).CheckError();
             _compositionDevice.CreateVisual(out _inkRootVisual).CheckError();
             _compositionDevice.CreateVisual(out _canvasVisual).CheckError();
+            _compositionDevice.CreateVisual(out _wetInkVisualHost).CheckError();
             _compositionDevice.CreateVisual(out _videoVisual).CheckError();
             _compositionDevice.CreateVisual(out _videoContentVisual).CheckError();
             _videoVisual.AddVisual(_videoContentVisual, false, null).CheckError();
-            _rootVisual.AddVisual(_videoVisual, false, null).CheckError();
+            _rootVisual.AddVisual(_backgroundVisual, false, null).CheckError();
+            _rootVisual.AddVisual(_videoVisual, true, _backgroundVisual).CheckError();
             _rootVisual.AddVisual(_inkRootVisual, true, _videoVisual).CheckError();
             _inkRootVisual.AddVisual(_canvasVisual, false, null).CheckError();
+            _rootVisual.AddVisual(_wetInkVisualHost, true, _inkRootVisual).CheckError();
             RebuildCanvasTiles();
 
             GpuInkZoomDiagnostics.Trace("dcomp-presenter-init",
@@ -231,16 +272,19 @@ namespace Ink_Canvas.Ink.Gpu
                 _surfaceGeneration++;
                 _needsFullPresent = true;
                 _presentedAnyFrame = _rootAttached;
+                EnsureBackgroundSwapChain(pixelWidth, pixelHeight);
                 if (deferBindUntilPresent)
                 {
                     // Keep the previously presented swap chain bound to DWM until the new
                     // swap chain receives its first Present1, avoiding a blank flash on resize.
                     _swapChainNeedsVisualBind = true;
+                    PresentBackgroundCore(commit: true);
                 }
                 else
                 {
                     _swapChainNeedsVisualBind = false;
                     SetCanvasTileContents(_swapChain);
+                    PresentBackgroundCore(commit: false);
                     _compositionDevice.Commit().CheckError();
                 }
                 GpuInkZoomDiagnostics.Trace("dcomp-swapchain",
@@ -312,6 +356,159 @@ namespace Ink_Canvas.Ink.Gpu
                 swapChain = null;
                 return false;
             }
+        }
+
+        private void EnsureBackgroundSwapChain(int pixelWidth, int pixelHeight)
+        {
+            try
+            {
+                if (_backgroundSwapChain != null
+                    && _backgroundBackBuffer != null
+                    && _backgroundRtv != null
+                    && _backgroundBackBuffer.Description.Width == (uint)pixelWidth
+                    && _backgroundBackBuffer.Description.Height == (uint)pixelHeight)
+                {
+                    return;
+                }
+
+                ReleaseBackgroundSwapChain();
+                if (!TryCreateSwapChain(
+                        pixelWidth,
+                        pixelHeight,
+                        "background",
+                        out IDXGISwapChain1 swapChain,
+                        out ID3D11Texture2D backBuffer,
+                        out string failure))
+                {
+                    throw new InvalidOperationException(failure);
+                }
+
+                _backgroundSwapChain = swapChain;
+                _backgroundBackBuffer = backBuffer;
+                _backgroundRtv = _device.CreateRenderTargetView(backBuffer);
+                _backgroundPatternTexture?.Dispose();
+                _backgroundPatternTexture = null;
+                _backgroundPatternDirty = true;
+                _backgroundColorDirty = true;
+            }
+            catch (Exception ex)
+            {
+                ReleaseBackgroundSwapChain();
+                LogHelper.WriteLogToFile(
+                    $"[GpuInk] 原生背景交换链创建失败，保持透明背景: {ex.Message}",
+                    LogHelper.LogType.Warning);
+            }
+        }
+
+        internal bool SetBackgroundColor(Color4 color)
+            => SetBackground(color, 0, 1.0, 1.0);
+
+        internal bool SetBackground(
+            Color4 color,
+            int pattern,
+            double dpiX,
+            double dpiY)
+        {
+            if (_disposed) return false;
+            _backgroundColor = new Color4(
+                Math.Clamp(color.R, 0f, 1f),
+                Math.Clamp(color.G, 0f, 1f),
+                Math.Clamp(color.B, 0f, 1f),
+                Math.Clamp(color.A, 0f, 1f));
+            _backgroundPattern = pattern == 1 ? 1 : pattern == 2 ? 2 : 0;
+            _backgroundDpiX = double.IsFinite(dpiX) && dpiX > 0 ? dpiX : 1.0;
+            _backgroundDpiY = double.IsFinite(dpiY) && dpiY > 0 ? dpiY : 1.0;
+            _backgroundUsesBitmap = false;
+            _backgroundBitmapPixels = null;
+            _backgroundPatternDirty = true;
+            _backgroundColorDirty = true;
+            try
+            {
+                if (_backgroundSwapChain == null
+                    && _boundsWidth > 1 && _boundsHeight > 1)
+                {
+                    EnsureBackgroundSwapChain(_boundsWidth, _boundsHeight);
+                }
+                return PresentBackgroundCore(commit: true);
+            }
+            catch (Exception ex)
+            {
+                LastFailure = ex.Message;
+                return false;
+            }
+        }
+
+        internal bool SetBackgroundBitmap(byte[] pixels, int width, int height)
+        {
+            if (_disposed || pixels == null || width <= 0 || height <= 0
+                || pixels.Length < checked(width * height * 4))
+            {
+                return false;
+            }
+            _backgroundBitmapPixels = pixels;
+            _backgroundBitmapWidth = width;
+            _backgroundBitmapHeight = height;
+            _backgroundUsesBitmap = true;
+            _backgroundPatternDirty = true;
+            _backgroundColorDirty = true;
+            try
+            {
+                if (_backgroundSwapChain == null
+                    && _boundsWidth > 1 && _boundsHeight > 1)
+                {
+                    EnsureBackgroundSwapChain(_boundsWidth, _boundsHeight);
+                }
+                return PresentBackgroundCore(commit: true);
+            }
+            catch (Exception ex)
+            {
+                LastFailure = ex.Message;
+                return false;
+            }
+        }
+
+        private bool PresentBackgroundCore(bool commit)
+        {
+            if (_disposed || _backgroundSwapChain == null
+                || _backgroundRtv == null || _backgroundVisual == null)
+            {
+                return _backgroundColorDirty ? false : true;
+            }
+
+            if (!_backgroundUsesBitmap && _backgroundPattern == 0)
+            {
+                Color4 c = _backgroundColor;
+                var premultiplied = new Color4(
+                    c.R * c.A,
+                    c.G * c.A,
+                    c.B * c.A,
+                    c.A);
+                _context.ClearRenderTargetView(_backgroundRtv, premultiplied);
+            }
+            else
+            {
+                EnsureBackgroundPatternTexture(
+                    (int)_backgroundBackBuffer.Description.Width,
+                    (int)_backgroundBackBuffer.Description.Height);
+                if (_backgroundPatternTexture == null)
+                    return false;
+                _context.CopyResource(_backgroundBackBuffer, _backgroundPatternTexture);
+            }
+            Result result = _backgroundSwapChain.Present1(
+                0,
+                PresentFlags.None,
+                new PresentParameters());
+            if (result.Failure)
+                throw new InvalidOperationException(
+                    $"Background Present1 failed: 0x{result.Code:X8}");
+            _backgroundVisual.SetContent(_backgroundSwapChain).CheckError();
+            _presentedAnyFrame = true;
+            if (_visible && !_rootAttached)
+                AttachRootCore();
+            _backgroundColorDirty = false;
+            if (commit)
+                _compositionDevice.Commit().CheckError();
+            return true;
         }
 
         internal bool Present(
@@ -1217,6 +1414,9 @@ float4 PSMain(PSInput input) : SV_Target
                 return;
             _compositionTarget.SetRoot(_rootVisual).CheckError();
             _rootAttached = true;
+            GpuInkZoomDiagnostics.Trace("dcomp-root-attach",
+                $"target=0x{_ownerHwnd.ToInt64():X} visible={_visible} " +
+                $"presented={_presentedAnyFrame} instance={_instanceId}");
         }
 
         private void DetachRootCore()
@@ -1225,6 +1425,33 @@ float4 PSMain(PSInput input) : SV_Target
                 return;
             _compositionTarget.SetRoot(null).CheckError();
             _rootAttached = false;
+            GpuInkZoomDiagnostics.Trace("dcomp-root-detach",
+                $"target=0x{_ownerHwnd.ToInt64():X} instance={_instanceId}");
+        }
+
+        internal bool EnsureCompositionRootAttached()
+        {
+            if (_disposed || _compositionDevice == null
+                || _compositionTarget == null || _rootVisual == null)
+                return false;
+            try
+            {
+                _visible = true;
+                if (!_rootAttached)
+                    AttachRootCore();
+                if (_backgroundSwapChain != null && _backgroundColorDirty)
+                    PresentBackgroundCore(commit: false);
+                _compositionDevice.Commit().CheckError();
+                return _rootAttached;
+            }
+            catch (Exception ex)
+            {
+                LastFailure = ex.Message;
+                GpuInkZoomDiagnostics.Warning("dcomp-root-attach",
+                    $"outcome=failed target=0x{_ownerHwnd.ToInt64():X} " +
+                    $"exception={ex.GetType().Name}:{ex.Message}");
+                return false;
+            }
         }
 
         private static Matrix3x2 ToPhysicalMatrix(Matrix dipTransform, double dpiX, double dpiY)
@@ -1294,6 +1521,111 @@ float4 PSMain(PSInput input) : SV_Target
             try { _inkRootVisual?.SetTransform(Matrix3x2.Identity); } catch { }
         }
 
+        private void ReleaseBackgroundSwapChain()
+        {
+            try { _backgroundVisual?.SetContent(null); } catch { }
+            _backgroundPatternTexture?.Dispose();
+            _backgroundPatternTexture = null;
+            _backgroundRtv?.Dispose();
+            _backgroundRtv = null;
+            _backgroundBackBuffer?.Dispose();
+            _backgroundBackBuffer = null;
+            _backgroundSwapChain?.Dispose();
+            _backgroundSwapChain = null;
+            _backgroundColorDirty = true;
+            _backgroundPatternDirty = true;
+        }
+
+        private void EnsureBackgroundPatternTexture(int width, int height)
+        {
+            width = Math.Max(1, width);
+            height = Math.Max(1, height);
+            if (_backgroundPatternTexture != null
+                && !_backgroundPatternDirty
+                && _backgroundPatternTexture.Description.Width == (uint)width
+                && _backgroundPatternTexture.Description.Height == (uint)height)
+            {
+                return;
+            }
+
+            _backgroundPatternTexture?.Dispose();
+            _backgroundPatternTexture = null;
+            byte[] pixels = _backgroundUsesBitmap && _backgroundBitmapPixels != null
+                ? GpuInkBackgroundPattern.ResizePremultipliedBgra(
+                    _backgroundBitmapPixels,
+                    _backgroundBitmapWidth,
+                    _backgroundBitmapHeight,
+                    width,
+                    height)
+                : GpuInkBackgroundPattern.CreatePremultipliedBgra(
+                    width, height, _backgroundColor,
+                    _backgroundPattern, _backgroundDpiX, _backgroundDpiY);
+            ID3D11Texture2D staging = null;
+            try
+            {
+                _backgroundPatternTexture = _device.CreateTexture2D(
+                    new Texture2DDescription
+                    {
+                        Width = (uint)width,
+                        Height = (uint)height,
+                        MipLevels = 1,
+                        ArraySize = 1,
+                        Format = Format.B8G8R8A8_UNorm,
+                        SampleDescription = new SampleDescription(1, 0),
+                        Usage = ResourceUsage.Default,
+                        BindFlags = BindFlags.ShaderResource,
+                        CPUAccessFlags = CpuAccessFlags.None,
+                        MiscFlags = ResourceOptionFlags.None
+                    });
+                staging = _device.CreateTexture2D(new Texture2DDescription
+                {
+                    Width = (uint)width,
+                    Height = (uint)height,
+                    MipLevels = 1,
+                    ArraySize = 1,
+                    Format = Format.B8G8R8A8_UNorm,
+                    SampleDescription = new SampleDescription(1, 0),
+                    Usage = ResourceUsage.Staging,
+                    BindFlags = BindFlags.None,
+                    CPUAccessFlags = CpuAccessFlags.Write,
+                    MiscFlags = ResourceOptionFlags.None
+                });
+                var mapped = _context.Map(staging, 0, MapMode.Write);
+                try
+                {
+                    int rowBytes = width * 4;
+                    for (int y = 0; y < height; y++)
+                    {
+                        Marshal.Copy(
+                            pixels,
+                            y * rowBytes,
+                            IntPtr.Add(mapped.DataPointer,
+                                checked((int)(y * mapped.RowPitch))),
+                            rowBytes);
+                    }
+                }
+                finally
+                {
+                    _context.Unmap(staging, 0);
+                }
+                _context.CopyResource(_backgroundPatternTexture, staging);
+                _backgroundPatternDirty = false;
+            }
+            catch (Exception ex)
+            {
+                LastFailure = "背景图案纹理创建失败: " + ex.Message;
+                LogHelper.WriteLogToFile(
+                    $"[GpuInk] {LastFailure}",
+                    LogHelper.LogType.Warning);
+                _backgroundPatternTexture?.Dispose();
+                _backgroundPatternTexture = null;
+            }
+            finally
+            {
+                staging?.Dispose();
+            }
+        }
+
         private void ReleaseVideoSwapChain()
         {
             _videoContentVisual?.SetContent(null);
@@ -1315,6 +1647,7 @@ float4 PSMain(PSInput input) : SV_Target
             _disposed = true;
 
             ReleaseSwapChain();
+            ReleaseBackgroundSwapChain();
             ReleaseVideoSwapChain();
             ReleaseVideoBlitResources();
             _videoSharedTexture?.Dispose();
@@ -1330,16 +1663,22 @@ float4 PSMain(PSInput input) : SV_Target
             _canvasTileRects.Clear();
             _canvasVisual?.Dispose();
             _canvasVisual = null;
+            _wetInkVisualHost?.Dispose();
+            _wetInkVisualHost = null;
             _videoContentVisual?.Dispose();
             _videoContentVisual = null;
             _videoVisual?.Dispose();
             _videoVisual = null;
             _inkRootVisual?.Dispose();
             _inkRootVisual = null;
+            _backgroundVisual?.Dispose();
+            _backgroundVisual = null;
             _rootVisual?.Dispose();
             _rootVisual = null;
             _compositionTarget?.Dispose();
             _compositionTarget = null;
+            _compositionDevice3?.Dispose();
+            _compositionDevice3 = null;
             _compositionDevice?.Dispose();
             _compositionDevice = null;
         }

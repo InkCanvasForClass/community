@@ -12,6 +12,8 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Ink_Canvas.Helpers;
 using Vortice;
+using Vortice.DirectComposition;
+using Color4 = Vortice.Mathematics.Color4;
 
 namespace Ink_Canvas.Ink.Gpu
 {
@@ -385,6 +387,39 @@ namespace Ink_Canvas.Ink.Gpu
         public bool IsHardware => _engine?.IsHardware == true;
         public bool UsingD3DImage => _engine?.UsingD3DImage == true;
         public bool UsingDirectComposition => _engine?.UsingDirectComposition == true;
+        public bool UsingNativeHwndPresentation =>
+            _engine?.UsingNativeHwndPresentation == true;
+        internal bool UsingNativeComposition =>
+            UsingDirectComposition || UsingNativeHwndPresentation;
+        internal IntPtr DirectCompositionTargetHandle =>
+            _engine?.DirectCompositionTargetHandle ?? IntPtr.Zero;
+        internal IntPtr NativeCompositionTargetHandle =>
+            _engine?.NativeCompositionTargetHandle ?? IntPtr.Zero;
+        internal IDCompositionDevice DirectCompositionDevice =>
+            !_disposed ? _engine?.DirectCompositionDevice : null;
+        internal IDCompositionDevice3 DirectCompositionDevice3 =>
+            !_disposed ? _engine?.DirectCompositionDevice3 : null;
+        internal IDCompositionVisual DirectCompositionWetInkHost =>
+            !_disposed ? _engine?.DirectCompositionWetInkHost : null;
+        internal bool SetDirectCompositionBackground(Color4 color)
+            => !_disposed && _engine?.SetDirectCompositionBackground(color) == true;
+        internal bool SetNativeCompositionBackground(
+            Color4 color,
+            int pattern = 0,
+            double dpiX = 1.0,
+            double dpiY = 1.0)
+            => !_disposed && _engine?.SetNativeCompositionBackground(
+                color, pattern, dpiX, dpiY) == true;
+        internal bool SetNativeCompositionBackgroundBitmap(
+            byte[] pixels,
+            int pixelWidth,
+            int pixelHeight)
+            => !_disposed && _engine?.SetNativeCompositionBackgroundBitmap(
+                pixels, pixelWidth, pixelHeight) == true;
+        internal bool EnsureDirectCompositionRootAttached()
+            => !_disposed && _engine?.EnsureDirectCompositionRootAttached() == true;
+        internal bool IsDirectCompositionVisible =>
+            _engine?.IsDirectCompositionVisible == true;
         internal bool CanRenderDirectCompositionVideoPreview =>
             !_disposed && UsingDirectComposition;
         internal bool PresentDirectCompositionVideoFrame(
@@ -790,7 +825,9 @@ namespace Ink_Canvas.Ink.Gpu
             ScheduleFlush();
         }
 
-        public static GpuInkCanvasHost TryAttach(InkCanvas inkCanvas)
+        public static GpuInkCanvasHost TryAttach(
+            InkCanvas inkCanvas,
+            IntPtr directCompositionTargetOverride = default)
         {
             LastAttachFailureReason = null;
             if (inkCanvas == null)
@@ -847,8 +884,13 @@ namespace Ink_Canvas.Ink.Gpu
                 Window hostWindow = Window.GetWindow(inkCanvas);
                 if (hostWindow != null)
                 {
-                    IntPtr ownerHwnd = new WindowInteropHelper(hostWindow).Handle;
-                    engine.TryEnableDirectComposition(ownerHwnd);
+                    IntPtr targetHwnd = directCompositionTargetOverride != IntPtr.Zero
+                        ? directCompositionTargetOverride
+                        : new WindowInteropHelper(hostWindow).Handle;
+                    if (directCompositionTargetOverride != IntPtr.Zero)
+                        engine.TryEnableNativePresentation(targetHwnd);
+                    else
+                        engine.TryEnableDirectComposition(targetHwnd);
                 }
 
                 return new GpuInkCanvasHost(

@@ -49,10 +49,15 @@ namespace Ink_Canvas.Ink.WinRT
         private static WndProcDelegate _classWndProc;
 
         private readonly IntPtr _ownerHwnd;
+        private readonly IntPtr _hostedNativeHwnd;
+        private readonly IDCompositionDevice _sharedCompositionDevice;
+        private readonly IDCompositionVisual _sharedParentVisual;
+        private readonly bool _hostedInNativeWindow;
         private readonly Func<int, int, bool> _hitTestCallback;
         private IntPtr _overlayHwnd;
         private GCHandle _gcHandle;
         private bool _cloaked = true;
+        private bool _hostedVisible;
         private bool _skipHitTest;
         private int _boundsX;
         private int _boundsY;
@@ -88,7 +93,26 @@ namespace Ink_Canvas.Ink.WinRT
             _hitTestCallback = hitTestCallback ?? throw new ArgumentNullException(nameof(hitTestCallback));
         }
 
-        public IntPtr OverlayHandle => _overlayHwnd;
+        internal WetInkOverlayWindow(
+            IntPtr ownerHwnd,
+            IntPtr nativeHostHwnd,
+            Func<int, int, bool> hitTestCallback,
+            IDCompositionDevice sharedCompositionDevice,
+            IDCompositionVisual sharedParentVisual)
+            : this(ownerHwnd, hitTestCallback)
+        {
+            if (nativeHostHwnd == IntPtr.Zero)
+                throw new ArgumentOutOfRangeException(nameof(nativeHostHwnd));
+            _hostedInNativeWindow = true;
+            _hostedNativeHwnd = nativeHostHwnd;
+            _sharedCompositionDevice = sharedCompositionDevice
+                ?? throw new ArgumentNullException(nameof(sharedCompositionDevice));
+            _sharedParentVisual = sharedParentVisual
+                ?? throw new ArgumentNullException(nameof(sharedParentVisual));
+        }
+
+        public IntPtr OverlayHandle =>
+            _hostedInNativeWindow ? _hostedNativeHwnd : _overlayHwnd;
 
         public IDCompositionVisual RootVisual => _compositionVisual;
 
@@ -115,7 +139,7 @@ namespace Ink_Canvas.Ink.WinRT
             if (_compositionDevice == null || _rootContainerVisual == null)
                 return;
 
-            ApplyVisualOpacityCore(clamped);
+            ApplyVisualOpacityCore(_hostedInNativeWindow && !_hostedVisible ? 0f : clamped);
             _compositionDevice.Commit().CheckError();
         }
 
@@ -148,6 +172,8 @@ namespace Ink_Canvas.Ink.WinRT
         /// </summary>
         internal IntPtr FindUnderlyingWindow(int screenX, int screenY)
         {
+            if (_hostedInNativeWindow)
+                return _ownerHwnd;
             var dispatcher = UiDispatcher;
             if (dispatcher == null || dispatcher.HasShutdownStarted)
                 return IntPtr.Zero;
@@ -171,6 +197,11 @@ namespace Ink_Canvas.Ink.WinRT
         /// </summary>
         public void EnsureCreated()
         {
+            if (_hostedInNativeWindow)
+            {
+                EnsureHostedVisualCreated();
+                return;
+            }
             if (_overlayHwnd != IntPtr.Zero)
                 return;
             UiDispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
@@ -236,6 +267,8 @@ namespace Ink_Canvas.Ink.WinRT
             _boundsY = y;
             _boundsWidth = Math.Max(1, width);
             _boundsHeight = Math.Max(1, height);
+            if (_hostedInNativeWindow)
+                return;
             if (_overlayHwnd != IntPtr.Zero)
                 ApplyBounds(force: false);
         }
@@ -247,6 +280,24 @@ namespace Ink_Canvas.Ink.WinRT
         /// </summary>
         public void SetOnScreen(bool visible)
         {
+            if (_hostedInNativeWindow)
+            {
+                _hostedVisible = visible;
+                if (_rootContainerVisual == null || _compositionDevice == null)
+                    return;
+                try
+                {
+                    ApplyVisualOpacityCore(visible ? _visualOpacity : 0f);
+                    _compositionDevice.Commit().CheckError();
+                }
+                catch (Exception ex)
+                {
+                    LogHelper.WriteLogToFile(
+                        $"[WinRTInk] 切换原生宿主湿墨可见性失败: {ex.Message}",
+                        LogHelper.LogType.Info);
+                }
+                return;
+            }
             if (_overlayHwnd == IntPtr.Zero)
                 return;
             if (visible)
@@ -275,6 +326,8 @@ namespace Ink_Canvas.Ink.WinRT
 
         private void ApplyBounds(bool force)
         {
+            if (_hostedInNativeWindow)
+                return;
             if (_overlayHwnd == IntPtr.Zero)
                 return;
 
@@ -319,6 +372,21 @@ namespace Ink_Canvas.Ink.WinRT
             _compositionDevice.Commit().CheckError();
         }
 
+        private void EnsureHostedVisualCreated()
+        {
+            if (_rootContainerVisual != null)
+                return;
+            UiDispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+            _compositionDevice = _sharedCompositionDevice;
+            _compositionDevice3 = _sharedCompositionDevice.QueryInterface<IDCompositionDevice3>();
+            _compositionDevice.CreateVisual(out _rootContainerVisual).CheckError();
+            _compositionDevice.CreateVisual(out _compositionVisual).CheckError();
+            _rootContainerVisual.AddVisual(_compositionVisual, false, null).CheckError();
+            _sharedParentVisual.AddVisual(_rootContainerVisual, true, null).CheckError();
+            ApplyVisualOpacityCore(0f);
+            _compositionDevice.Commit().CheckError();
+        }
+
         public void Dispose()
         {
             if (_disposed)
@@ -326,6 +394,17 @@ namespace Ink_Canvas.Ink.WinRT
             _disposed = true;
 
             var hwndForEntry = _overlayHwnd;
+            if (_hostedInNativeWindow
+                && _sharedParentVisual != null
+                && _rootContainerVisual != null)
+            {
+                try
+                {
+                    _sharedParentVisual.RemoveVisual(_rootContainerVisual);
+                    _compositionDevice?.Commit();
+                }
+                catch { }
+            }
 
             if (_opacityEffectGroup != null)
             {
@@ -369,14 +448,19 @@ namespace Ink_Canvas.Ink.WinRT
             }
             if (_compositionDevice != null)
             {
-                try { _compositionDevice.Dispose(); } catch (Exception ex)
+                try
+                {
+                    if (!_hostedInNativeWindow)
+                        _compositionDevice.Dispose();
+                }
+                catch (Exception ex)
                 {
                     LogHelper.WriteLogToFile($"[WinRTInk] 释放合成设备失败: {ex.Message}", LogHelper.LogType.Info);
                 }
                 _compositionDevice = null;
             }
 
-            if (_overlayHwnd != IntPtr.Zero)
+            if (!_hostedInNativeWindow && _overlayHwnd != IntPtr.Zero)
             {
                 var hwnd = _overlayHwnd;
                 _overlayHwnd = IntPtr.Zero;
