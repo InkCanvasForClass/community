@@ -51,6 +51,9 @@
   <data name="Canvas_AutoRestoreTimePoints" xml:space="preserve">
     <value>Auto-restore time points (HH:mm, multiple with ;)</value>
   </data>
+  <data name="Canvas_AutoSelectDrawnShape" xml:space="preserve">
+    <value>Auto-select shape after drawing</value>
+  </data>
   <data name="Canvas_BrushAutoRestore" xml:space="preserve">
     <value>Enable brush auto-restore</value>
   </data>

@@ -395,6 +395,12 @@
                             helpers:SettingsBinder.PropertyPath="Canvas.ShowCircleCenter" />
 
                     <controls:LabeledSettingsCard
+                            Header="{x:Static props:CanvasStrings.Canvas_AutoSelectDrawnShape}"
+                            Icon="{x:Static handy:SettingsIcons.MultiSelect}"
+                            SwitchName="ToggleSwitchAutoSelectDrawnShape"
+                            helpers:SettingsBinder.PropertyPath="Canvas.AutoSelectDrawnShape" />
+
+                    <controls:LabeledSettingsCard
                             Header="{x:Static props:CanvasStrings.Canvas_ShowCoordinateUnitMarks}"
                             Description="{x:Static props:CanvasStrings.Canvas_ShowCoordinateUnitMarksHint}"
                             Icon="{x:Static handy:SettingsIcons.Calculator}"

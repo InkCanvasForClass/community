@@ -302,6 +302,7 @@ namespace Ink_Canvas
             WireShapeButtonEvents(content.DrawParabolaWithFocalPointBtn, BtnDrawParabolaWithFocalPoint_Click);
             WireShapeButtonEvents(content.DrawParabola2Btn, BtnDrawParabola2_Click);
             content.CloseButtonControl.Click += CloseBordertools_Click;
+            content.AutoSelectDrawnShapeToggle.Toggled += ToggleSwitchAutoSelectDrawnShape_Toggled;
             content.ShowCircleCenterToggle.Toggled += ToggleSwitchShowCircleCenter_Toggled;
         }
 
@@ -484,6 +485,7 @@ namespace Ink_Canvas
             WireShapeButtonEvents(content.DrawParabolaWithFocalPointBtn, BtnDrawParabolaWithFocalPoint_Click);
             WireShapeButtonEvents(content.DrawParabola2Btn, BtnDrawParabola2_Click);
             content.CloseButtonControl.Click += CloseBordertools_Click;
+            content.AutoSelectDrawnShapeToggle.Toggled += ToggleSwitchAutoSelectDrawnShape_Toggled;
             content.ShowCircleCenterToggle.Toggled += ToggleSwitchShowCircleCenter_Toggled;
         }
 
@@ -3702,6 +3704,21 @@ namespace Ink_Canvas
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"切换圆心显示时出错: {ex.Message}", LogHelper.LogType.Error);
+            }
+        }
+
+        private void ToggleSwitchAutoSelectDrawnShape_Toggled(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var toggle = sender as SettingsSwitch;
+                if (toggle == null) return;
+                Settings.Canvas.AutoSelectDrawnShape = toggle.IsOn;
+                SaveSettingsToFile();
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"切换绘制后自动选中时出错: {ex.Message}", LogHelper.LogType.Error);
             }
         }
 

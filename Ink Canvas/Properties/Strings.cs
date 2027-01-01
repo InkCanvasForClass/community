@@ -270,6 +270,7 @@ namespace Ink_Canvas.Properties
             dict["Canvas_AdvancedSmoothing"] = ("CanvasStrings", "Canvas_AdvancedSmoothing");
             dict["Canvas_AskEachTime"] = ("CanvasStrings", "Canvas_AskEachTime");
             dict["Canvas_AutoRestoreTimePoints"] = ("CanvasStrings", "Canvas_AutoRestoreTimePoints");
+            dict["Canvas_AutoSelectDrawnShape"] = ("CanvasStrings", "Canvas_AutoSelectDrawnShape");
             dict["Canvas_BrushAutoRestore"] = ("CanvasStrings", "Canvas_BrushAutoRestore");
             dict["Canvas_BrushAutoRestoreHint"] = ("CanvasStrings", "Canvas_BrushAutoRestoreHint");
             dict["Canvas_ClearCanvasAlsoClearImages"] = ("CanvasStrings", "Canvas_ClearCanvasAlsoClearImages");

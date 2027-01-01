@@ -51,6 +51,9 @@
   <data name="Canvas_AutoRestoreTimePoints" xml:space="preserve">
     <value>自动回血时间点 (HH:mm，可多个，用 ; 分隔)</value>
   </data>
+  <data name="Canvas_AutoSelectDrawnShape" xml:space="preserve">
+    <value>画完自动选中</value>
+  </data>
   <data name="Canvas_BrushAutoRestore" xml:space="preserve">
     <value>画笔自动回血</value>
   </data>

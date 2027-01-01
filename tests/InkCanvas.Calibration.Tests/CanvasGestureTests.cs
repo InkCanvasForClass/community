@@ -164,6 +164,7 @@ namespace InkCanvas.Calibration.Tests
                     AreaEraserKeepsOpenPopupMenusAboveScreenChromeAndPassesThroughHitTest,
                     TouchEraserToGeometryClearsOverlayAndGestureContactsAndCancelsFalseLongPress,
                     LongPressShapeMenuCloseWhileFingerHeldDoesNotDrawPhantomShapeOrCorruptMultiStep,
+                    GeometryAutoSelectOptionSelectsDrawnShape,
                     LongPressShapeMenuKeepsPopupAliveUntilTouchLiftAndDrawsOnFirstTap,
                     PopupHideDefersIsOpenFalseWhileTouchHeldOnPopupRootAndCancelsOnReopen,
                     SplitPenAndEraserTemporarilyShowHiddenVariantAndSyncEraserTabsAndMenu,
@@ -7973,6 +7974,75 @@ namespace InkCanvas.Calibration.Tests
             step2.Up(new Point(260, 150));
             Check(Field<bool>(fixture.Window, "isFirstTouchCuboid") && fixture.Canvas.Strokes.Count >= 4,
                 $"Real Step 2 touch draw must complete Cuboid and reset for next pinned draw, got strokes={fixture.Canvas.Strokes.Count}");
+        }
+
+        private static void GeometryAutoSelectOptionSelectsDrawnShape()
+        {
+            var settings = TranslationSettings();
+            settings.Canvas.AutoSelectDrawnShape = false;
+            using var fixture = new Fixture(settings, InkCanvasEditingMode.Ink, "pen");
+            Set(fixture.Window, "_currentMode", 0);
+            Set(fixture.Window, "_pluginWhiteboardStateStore", new Ink_Canvas.Plugins.PluginWhiteboardStateStore());
+
+            var popup = new ShapeDrawPopupContent();
+            Check(popup.AutoSelectDrawnShapeToggle != null,
+                "Shape popup must expose the auto-select toggle");
+            Check(!popup.AutoSelectDrawnShapeToggle.IsOn,
+                "Auto-select toggle must default to off");
+
+            int nextTouchId = 10000;
+            void DrawShape(int mode, bool pinned, Point start, Point end)
+            {
+                Call(fixture.Window, "ActivateShapeDrawingMode", mode, pinned);
+                var contact = new Contact(++nextTouchId, fixture.Canvas, start);
+                contact.Down();
+                contact.Move(end);
+                contact.Up(end);
+                Pump();
+            }
+
+            DrawShape(3, true, new Point(100, 100), new Point(220, 180));
+            Check(fixture.Canvas.Strokes.Count > 1,
+                "Default-off geometry draw must add a shape");
+            Check(fixture.Canvas.GetSelectedStrokes().Count == 0,
+                "Default-off geometry draw must not select the completed shape");
+
+            settings.Canvas.AutoSelectDrawnShape = true;
+            var beforeSingle = new HashSet<Stroke>(fixture.Canvas.Strokes);
+            DrawShape(3, true, new Point(280, 100), new Point(400, 180));
+            var addedSingle = fixture.Canvas.Strokes.Where(stroke => !beforeSingle.Contains(stroke)).ToList();
+            var selectedSingle = fixture.Canvas.GetSelectedStrokes();
+            Check(addedSingle.Count > 0,
+                "Auto-select geometry draw must add a shape");
+            Check(selectedSingle.Count == addedSingle.Count
+                  && addedSingle.All(selectedSingle.Contains)
+                  && beforeSingle.All(stroke => !selectedSingle.Contains(stroke)),
+                $"Auto-select must select exactly the newly drawn shape, selected={selectedSingle.Count}, added={addedSingle.Count}");
+
+            var beforeDashed = new HashSet<Stroke>(fixture.Canvas.Strokes);
+            DrawShape(8, true, new Point(100, 240), new Point(380, 240));
+            var addedDashed = fixture.Canvas.Strokes.Where(stroke => !beforeDashed.Contains(stroke)).ToList();
+            var selectedDashed = fixture.Canvas.GetSelectedStrokes();
+            Check(addedDashed.Count > 1,
+                "Dashed line must be composed of multiple strokes");
+            Check(selectedDashed.Count == addedDashed.Count
+                  && addedDashed.All(selectedDashed.Contains)
+                  && beforeDashed.All(stroke => !selectedDashed.Contains(stroke)),
+                $"Auto-select must include every stroke of a multi-stroke shape, selected={selectedDashed.Count}, added={addedDashed.Count}");
+
+            var beforeTransient = new HashSet<Stroke>(fixture.Canvas.Strokes);
+            DrawShape(3, false, new Point(460, 240), new Point(580, 320));
+            var addedTransient = fixture.Canvas.Strokes.Where(stroke => !beforeTransient.Contains(stroke)).ToList();
+            var selectedTransient = fixture.Canvas.GetSelectedStrokes();
+            Check(Field<int>(fixture.Window, "drawingShapeMode") == 0,
+                "Transient geometry tool must exit shape mode after drawing");
+            Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.Select
+                  && string.Equals(Field<string>(fixture.Window, "_currentToolMode"), "select",
+                      StringComparison.OrdinalIgnoreCase),
+                $"Auto-selected transient geometry shape must enter selection editing mode (mode={fixture.Canvas.EditingMode}, tool={Field<string>(fixture.Window, "_currentToolMode")}, selected={selectedTransient.Count}, added={addedTransient.Count})");
+            Check(selectedTransient.Count == addedTransient.Count
+                  && addedTransient.All(selectedTransient.Contains),
+                $"Restoring the previous tool must not clear auto-selection, selected={selectedTransient.Count}, added={addedTransient.Count}");
         }
 
         private static void LongPressShapeMenuKeepsPopupAliveUntilTouchLiftAndDrawsOnFirstTap()

@@ -46,6 +46,8 @@ namespace Ink_Canvas.Properties
 
         public static string Canvas_AutoRestoreTimePoints => ResourceManager.GetString(nameof(Canvas_AutoRestoreTimePoints), _resourceCulture);
 
+        public static string Canvas_AutoSelectDrawnShape => ResourceManager.GetString(nameof(Canvas_AutoSelectDrawnShape), _resourceCulture);
+
         public static string Canvas_BrushAutoRestore => ResourceManager.GetString(nameof(Canvas_BrushAutoRestore), _resourceCulture);
 
         public static string Canvas_BrushAutoRestoreHint => ResourceManager.GetString(nameof(Canvas_BrushAutoRestoreHint), _resourceCulture);

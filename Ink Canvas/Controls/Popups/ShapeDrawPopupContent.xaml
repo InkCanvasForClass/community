@@ -42,14 +42,26 @@ mc:Ignorable="d">
                     <controls:GeometryButton x:Name="BoardImageDrawRectangle" IconSource="{DynamicResource GeoIconRectangle}" Label="{x:Static props:GeometryStrings.DrawSquare}" />
                     <controls:GeometryButton x:Name="BoardImageDrawCylinder" IconSource="{DynamicResource GeoIconCylinder}" Label="{x:Static props:GeometryStrings.DrawCylinder}" />
                     <controls:GeometryButton x:Name="BoardImageDrawCone" IconSource="{DynamicResource GeoIconCone}" Label="{x:Static props:GeometryStrings.DrawCone}" />
-                    <controls:SpacingStackPanel x:Name="CircleCenterRow" Orientation="Horizontal" Height="38" Spacing="8"
+                    <controls:SpacingStackPanel x:Name="ShapeOptionsColumn" Orientation="Vertical" Spacing="4"
                                                 VerticalAlignment="Center">
-                        <TextBlock Text="{x:Static props:CanvasStrings.Canvas_ShowCircleCenter}"
-                                   Foreground="{DynamicResource FloatingBarForegroundBrush}"
-                                   VerticalAlignment="Center"
-                                   Padding="0" />
-                        <controls:SettingsSwitch x:Name="ToggleSwitchShowCircleCenter"
-                                                 Style="{StaticResource SettingsSwitchStyle}" />
+                        <controls:SpacingStackPanel Orientation="Horizontal" Height="28" Spacing="8"
+                                                    VerticalAlignment="Center">
+                            <TextBlock Text="{x:Static props:CanvasStrings.Canvas_AutoSelectDrawnShape}"
+                                       Foreground="{DynamicResource FloatingBarForegroundBrush}"
+                                       VerticalAlignment="Center"
+                                       Padding="0" />
+                            <controls:SettingsSwitch x:Name="ToggleSwitchAutoSelectDrawnShape"
+                                                     Style="{StaticResource SettingsSwitchStyle}" />
+                        </controls:SpacingStackPanel>
+                        <controls:SpacingStackPanel x:Name="CircleCenterRow" Orientation="Horizontal" Height="28" Spacing="8"
+                                                    VerticalAlignment="Center">
+                            <TextBlock Text="{x:Static props:CanvasStrings.Canvas_ShowCircleCenter}"
+                                       Foreground="{DynamicResource FloatingBarForegroundBrush}"
+                                       VerticalAlignment="Center"
+                                       Padding="0" />
+                            <controls:SettingsSwitch x:Name="ToggleSwitchShowCircleCenter"
+                                                     Style="{StaticResource SettingsSwitchStyle}" />
+                        </controls:SpacingStackPanel>
                     </controls:SpacingStackPanel>
                 </controls:SpacingStackPanel>
             </controls:SpacingStackPanel>
