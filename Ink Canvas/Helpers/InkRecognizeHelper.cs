@@ -96,7 +96,10 @@ namespace Ink_Canvas.Helpers
             return name.Contains("Triangle") || name.Contains("Circle") ||
                    name.Contains("Rectangle") || name.Contains("Diamond") ||
                    name.Contains("Parallelogram") || name.Contains("Square") ||
-                   name.Contains("Ellipse");
+                   name.Contains("Ellipse") || name.Contains("Line") ||
+                   name.Contains("Arrow") || name.Contains("Arc") ||
+                   name.Contains("Trapezoid") || name.Contains("Quadrilateral") ||
+                   name.Contains("Polygon");
         }
     }
 

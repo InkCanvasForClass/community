@@ -14,6 +14,7 @@ namespace InkCanvas.Calibration.Tests
         public static void RunAll()
         {
             WpfAdapterKeepsOriginalStrokeMapping();
+            GeometryRecognitionShapeKindsAreAdvertised();
             GeometryRecognitionReplacesTwoDimensionalSquare();
             GeometryRecognitionRecognizesThreeDimensionalCuboid();
         }
@@ -32,6 +33,20 @@ namespace InkCanvas.Calibration.Tests
                 Require(ReferenceEquals(strokes[i], mapped),
                     "WPF source mapping must retain the exact original Stroke instance");
             }
+        }
+
+        private static void GeometryRecognitionShapeKindsAreAdvertised()
+        {
+            string[] shapeNames =
+            {
+                "Line", "Arrow", "Circle", "Ellipse", "Arc", "Triangle",
+                "Quadrilateral", "Rectangle", "Square", "Parallelogram",
+                "Diamond", "Trapezoid", "Polygon"
+            };
+
+            foreach (string shapeName in shapeNames)
+                Require(InkRecognitionManager.Instance.IsValidShapeType(shapeName),
+                    $"The plugin shape contract must accept GeometryRecognition output '{shapeName}'");
         }
 
         private static void GeometryRecognitionReplacesTwoDimensionalSquare()

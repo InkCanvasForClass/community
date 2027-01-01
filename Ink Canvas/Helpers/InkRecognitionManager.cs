@@ -231,7 +231,9 @@ namespace Ink_Canvas.Helpers
                        || shapeName.Contains("Rectangle") || shapeName.Contains("Diamond")
                        || shapeName.Contains("Parallelogram") || shapeName.Contains("Square")
                        || shapeName.Contains("Ellipse") || shapeName.Contains("Line")
-                       || shapeName.Contains("Arrow"));
+                       || shapeName.Contains("Arrow") || shapeName.Contains("Arc")
+                       || shapeName.Contains("Trapezoid") || shapeName.Contains("Quadrilateral")
+                       || shapeName.Contains("Polygon"));
         }
 
         public string GetSystemInfo()
