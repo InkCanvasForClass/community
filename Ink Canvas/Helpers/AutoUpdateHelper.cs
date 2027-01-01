@@ -1,3 +1,4 @@
+using Ink_Canvas.Ink.Gpu;
 using Ink_Canvas.Properties;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -2876,6 +2877,26 @@ namespace Ink_Canvas.Helpers
         }
 
         /// <summary>
+        /// 交接前释放当前实例的 GPU 资源。弱驱动在双进程并发使用图形栈时会触发 VIDEO_* 蓝屏，
+        /// 因此必须先释放再拉起新进程；释放失败只记日志，不阻断交接。
+        /// </summary>
+        private static void ReleaseGpuBeforeHandoff(string stage)
+        {
+            try
+            {
+                if (Application.Current?.MainWindow is MainWindow mainWindow)
+                    mainWindow.Dispatcher.Invoke(new Action(mainWindow.ReleaseGpuResourcesForHandoff));
+                LogHelper.WriteLogToFile($"AutoUpdate | {stage}：已在交接前释放 GPU 资源", LogHelper.LogType.Info);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile(
+                    $"AutoUpdate | {stage}：交接前释放 GPU 资源失败（继续交接）: {ex.Message}",
+                    LogHelper.LogType.Warning);
+            }
+        }
+
+        /// <summary>
         /// 安装指定版本的更新包并启动新版本进程以完成替换，然后退出当前应用程序。
         /// </summary>
         /// <remarks>
@@ -2953,6 +2974,7 @@ namespace Ink_Canvas.Helpers
 
                 if (VersionedUpdateManager.IsPreparedInstall(version))
                 {
+                    ReleaseGpuBeforeHandoff("版本化交接");
                     if (VersionedUpdateManager.TryLaunchPreparedInstall(version, isInSilence, out string launchError))
                     {
                         LogHelper.WriteLogToFile(
@@ -3087,6 +3109,15 @@ namespace Ink_Canvas.Helpers
                         CreateNoWindow = false
                     };
 
+                    if (GpuInkD3D11Engine.LastAdapterNeedsConservativePresent)
+                    {
+                        startInfo.Environment["INKCANVAS_GPU_INK_PRESENT"] = "bitmap";
+                        LogHelper.WriteLogToFile(
+                            "AutoUpdate | 已向新进程注入 INKCANVAS_GPU_INK_PRESENT=bitmap（已知兼容性风险适配器）",
+                            LogHelper.LogType.Info);
+                    }
+
+                    ReleaseGpuBeforeHandoff("整包交接");
                     Process updateProcess = Process.Start(startInfo);
                     if (updateProcess == null)
                     {

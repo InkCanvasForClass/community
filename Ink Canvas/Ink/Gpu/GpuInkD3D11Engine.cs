@@ -284,6 +284,17 @@ namespace Ink_Canvas.Ink.Gpu
         private double _exactRenderMsEma;
 
         internal static string LastCreateFailureReason { get; private set; }
+
+        /// <summary>最近一次创建的 D3D11 设备的显示适配器名称（DXGI_ADAPTER_DESC.Description）。</summary>
+        internal static string LastKnownAdapterName { get; private set; }
+
+        /// <summary>最近一次创建的 D3D11 设备的显示适配器厂商 ID。</summary>
+        internal static uint LastKnownAdapterVendorId { get; private set; }
+
+        /// <summary>
+        /// 最近一次创建的设备是否命中已知兼容性风险适配器。命中时更新交接需要给新进程注入保守呈现环境。
+        /// </summary>
+        internal static bool LastAdapterNeedsConservativePresent { get; private set; }
         internal string LastFailureReason => _lastFailureReason;
         internal bool IsBatchingDisabled => _batchingDisabled;
         internal bool IsD3D9BridgeFailed => _d3d9BridgeFailed;
@@ -380,6 +391,7 @@ namespace Ink_Canvas.Ink.Gpu
         private IntPtr _dcompOwnerHwnd;
         private bool _preferDComp;
         private bool _usingDComp;
+        private bool _forceWriteableBitmapPresent;
         private int _dcompBoundsX;
         private int _dcompBoundsY;
         private int _dcompBoundsWidth = 1;
@@ -649,6 +661,44 @@ namespace Ink_Canvas.Ink.Gpu
             return true;
         }
 
+        // 国产/弱驱动显卡的适配器名关键字。这些驱动在 D3D9Ex/D3DImage 共享表面与 DComp 交换链上
+        // 稳定性不足，出现过 VIDEO_* 内核态故障，因此固定走 WriteableBitmap 呈现。
+        private static readonly string[] KnownProblematicAdapterKeywords =
+        {
+            // 风华创智 风华二号（本问题机型）
+            "Fantasy",
+            "Zhaoxin",
+            "Jingjia",
+            "Glenfly",
+            "Moore Threads",
+            "Innosilicon",
+            "Microsoft Basic Render Driver",
+        };
+
+        internal static readonly uint[] KnownProblematicAdapterVendorIds = { 0x1D17, 0x0731 };
+
+        /// <summary>
+        /// 判断适配器是否属于已知兼容性风险设备。纯函数，便于单元测试。
+        /// </summary>
+        internal static bool IsKnownProblematicAdapter(string adapterName, uint vendorId)
+        {
+            if (!string.IsNullOrWhiteSpace(adapterName))
+            {
+                foreach (string keyword in KnownProblematicAdapterKeywords)
+                {
+                    if (adapterName.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0)
+                        return true;
+                }
+            }
+
+            foreach (uint knownVendorId in KnownProblematicAdapterVendorIds)
+            {
+                if (vendorId == knownVendorId)
+                    return true;
+            }
+            return false;
+        }
+
         public static GpuInkD3D11Engine TryCreate()
         {
             LastCreateFailureReason = null;
@@ -703,6 +753,15 @@ namespace Ink_Canvas.Ink.Gpu
             else
             {
                 _isHardware = true;
+            }
+
+            _forceWriteableBitmapPresent = IsKnownProblematicAdapter(
+                LastKnownAdapterName, LastKnownAdapterVendorId);
+            if (_forceWriteableBitmapPresent)
+            {
+                LogHelper.WriteLogToFile(
+                    "[GpuInk] 检测到已知兼容性风险适配器，强制 WriteableBitmap 呈现（禁用 DComp/D3DImage）",
+                    LogHelper.LogType.Warning);
             }
 
             // Shader Model 5.0 字节码只能运行在 Feature Level 11_0 及以上；
@@ -896,7 +955,7 @@ namespace Ink_Canvas.Ink.Gpu
             // Keep the WPF image object stable so the host can subscribe to
             // IsFrontBufferAvailableChanged before the first surface is created.
             // Windows 7 never creates the D3D9Ex bridge, so it skips D3DImage entirely.
-            if (!PreferWriteableBitmapPresent)
+            if (!_forceWriteableBitmapPresent && !PreferWriteableBitmapPresent)
                 _d3dImage ??= _isHardware ? new SnapshotD3DImage() : null;
 
             _bufferHead = 0;
@@ -906,7 +965,8 @@ namespace Ink_Canvas.Ink.Gpu
 
         internal bool TryEnableDirectComposition(IntPtr ownerHwnd)
         {
-            if (_disposed || !_isHardware || PreferWriteableBitmapPresent
+            if (_disposed || !_isHardware || _forceWriteableBitmapPresent
+                || PreferWriteableBitmapPresent
                 || !PreferDirectCompositionPresent || ownerHwnd == IntPtr.Zero)
                 return false;
 
@@ -2114,6 +2174,7 @@ namespace Ink_Canvas.Ink.Gpu
                 {
                     // Device-wide latency is a backpressure hint; older drivers can reject it.
                 }
+                TryCaptureAdapterInfo(device);
                 return true;
             }
 
@@ -2123,6 +2184,34 @@ namespace Ink_Canvas.Ink.Gpu
             context = null;
             device = null;
             return false;
+        }
+
+        /// <summary>
+        /// 记录当前设备的适配器信息，并判定是否需要保守呈现（供更新交接给新进程注入环境变量）。
+        /// </summary>
+        private static void TryCaptureAdapterInfo(ID3D11Device device)
+        {
+            try
+            {
+                using IDXGIDevice dxgiDevice = device.QueryInterface<IDXGIDevice>();
+                using IDXGIAdapter adapter = dxgiDevice.GetAdapter();
+                AdapterDescription description = adapter.Description;
+                string name = description.Description ?? string.Empty;
+                uint vendorId = (uint)description.VendorId;
+                LastKnownAdapterName = name;
+                LastKnownAdapterVendorId = vendorId;
+                LastAdapterNeedsConservativePresent = IsKnownProblematicAdapter(name, vendorId);
+                LogHelper.WriteLogToFile(
+                    $"[GpuInk] 显示适配器: {name} Vendor=0x{vendorId:X4} " +
+                    $"保守呈现={LastAdapterNeedsConservativePresent}",
+                    LogHelper.LogType.Info);
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile(
+                    $"[GpuInk] 读取显示适配器信息失败: {ex.Message}",
+                    LogHelper.LogType.Info);
+            }
         }
 
         /// <summary>
@@ -2221,9 +2310,10 @@ namespace Ink_Canvas.Ink.Gpu
                     }
                 }
 
-                if (!_usingDComp)
+                if (!_usingDComp && !_forceWriteableBitmapPresent && !PreferWriteableBitmapPresent)
                     EnsureD3D9BridgeIfNeeded();
-                bool tryShared = !_usingDComp && _isHardware && !PreferWriteableBitmapPresent
+                bool tryShared = !_usingDComp && _isHardware && !_forceWriteableBitmapPresent
+                    && !PreferWriteableBitmapPresent
                     && !_d3d9BridgeFailed && _d3d9Bridge != null && _d3d9Bridge.IsAvailable
                     && _d3dImage != null;
                 if (tryShared)
@@ -2294,7 +2384,7 @@ namespace Ink_Canvas.Ink.Gpu
 
         private void EnsureD3D9BridgeIfNeeded()
         {
-            if (!_isHardware || PreferWriteableBitmapPresent || _d3d9BridgeFailed)
+            if (!_isHardware || _forceWriteableBitmapPresent || PreferWriteableBitmapPresent || _d3d9BridgeFailed)
                 return;
             if (_d3d9Bridge == null)
                 _d3d9Bridge = D3D9ExSharedSurfaceBridge.TryCreate(TryGetCurrentAdapterLuid());
@@ -2320,7 +2410,7 @@ namespace Ink_Canvas.Ink.Gpu
 
         public bool RebindD3DImageBackBuffer()
         {
-            if (!_isHardware || PreferWriteableBitmapPresent || _d3d9BridgeFailed
+            if (!_isHardware || _forceWriteableBitmapPresent || PreferWriteableBitmapPresent || _d3d9BridgeFailed
                 || _d3d9Bridge == null || !_d3d9Bridge.IsAvailable || _d3dImage == null || _l2PresentTexture == null)
                 return false;
             try
