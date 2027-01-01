@@ -193,6 +193,7 @@ namespace Ink_Canvas.UInk
     {
         internal static readonly Guid PropertyId = new Guid("fd903b24-55ce-4e14-9c3c-d990f8bd34a6");
         private const string PropertyPrefix = "icc:geometry-construction/v1 ";
+        internal const string ExtraKey = "icc:geometry-construction/v1";
 
         internal static StrokeCollection Build(
             GeometryConstructionDescriptor descriptor, DrawingAttributes drawingAttributes)
@@ -260,6 +261,45 @@ namespace Ink_Canvas.UInk
             catch
             {
                 return false;
+            }
+        }
+
+        internal static bool TryGetExtraPayload(Stroke stroke, out string payload)
+        {
+            payload = null;
+            if (!TryRead(stroke, out _)) return false;
+            var raw = stroke.GetPropertyData(PropertyId) as string;
+            if (raw == null || !raw.StartsWith(PropertyPrefix, StringComparison.Ordinal)) return false;
+            payload = raw.Substring(PropertyPrefix.Length);
+            return true;
+        }
+
+        internal static void CopyProperty(Stroke source, Stroke destination)
+        {
+            if (source == null || destination == null ||
+                !TryGetExtraPayload(source, out string payload))
+                return;
+
+            destination.AddPropertyData(PropertyId, PropertyPrefix + payload);
+        }
+
+        internal static void RestoreProperty(Stroke stroke, string payload)
+        {
+            if (stroke == null || string.IsNullOrWhiteSpace(payload)) return;
+            string raw = payload.StartsWith(PropertyPrefix, StringComparison.Ordinal)
+                ? payload
+                : PropertyPrefix + payload;
+
+            try
+            {
+                stroke.AddPropertyData(PropertyId, raw);
+                if (!TryRead(stroke, out _))
+                    stroke.RemovePropertyData(PropertyId);
+            }
+            catch
+            {
+                if (stroke.ContainsPropertyData(PropertyId))
+                    stroke.RemovePropertyData(PropertyId);
             }
         }
 
