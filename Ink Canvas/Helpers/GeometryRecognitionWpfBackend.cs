@@ -434,66 +434,32 @@ namespace Ink_Canvas.Helpers
             double medianLength = sortedLengths[sortedLengths.Length / 2];
             double joinTolerance = Math.Max(24.0, Math.Min(36.0, medianLength * 0.26));
 
+            // Traverse the endpoint-compatibility graph once from the active stroke.
+            // This keeps grouping O(strokes^2), rather than repeatedly rescanning an
+            // expanding component and approaching cubic work on long ink contexts.
             var included = new bool[coreStrokes.Count];
-            if (activeIndex >= 0)
+            int seedIndex = activeIndex;
+            if (seedIndex < 0)
+                seedIndex = Array.FindIndex(sourceStrokes, source => source != null);
+            if (seedIndex >= 0)
             {
-                included[activeIndex] = true;
-                bool changed;
-                do
+                var pending = new Queue<int>();
+                included[seedIndex] = true;
+                pending.Enqueue(seedIndex);
+                while (pending.Count > 0)
                 {
-                    changed = false;
-                    for (int i = 0; i < coreStrokes.Count; i++)
+                    int current = pending.Dequeue();
+                    for (int candidateIndex = 0; candidateIndex < coreStrokes.Count; candidateIndex++)
                     {
-                        if (included[i] || sourceStrokes[i] == null)
+                        if (included[candidateIndex] || sourceStrokes[candidateIndex] == null)
                             continue;
-                        for (int j = 0; j < coreStrokes.Count; j++)
-                        {
-                            if (!included[j] || i == j)
-                                continue;
-                            if (CanJoinRoundContourStrokes(
-                                    coreStrokes[i], coreStrokes[j], joinTolerance))
-                            {
-                                included[i] = true;
-                                changed = true;
-                                break;
-                            }
-                        }
+                        if (!CanJoinRoundContourStrokes(
+                                coreStrokes[current], coreStrokes[candidateIndex], joinTolerance))
+                            continue;
+
+                        included[candidateIndex] = true;
+                        pending.Enqueue(candidateIndex);
                     }
-                } while (changed);
-            }
-            else
-            {
-                // The no-active-stroke overload is used by integrations that ask for
-                // a best shape in a complete context. Keep components separate so two
-                // nearby diagrams cannot become one artificial round contour.
-                for (int i = 0; i < coreStrokes.Count; i++)
-                {
-                    if (included[i] || sourceStrokes[i] == null)
-                        continue;
-                    included[i] = true;
-                    bool changed;
-                    do
-                    {
-                        changed = false;
-                        for (int j = 0; j < coreStrokes.Count; j++)
-                        {
-                            if (included[j] || sourceStrokes[j] == null)
-                                continue;
-                            for (int k = 0; k < coreStrokes.Count; k++)
-                            {
-                                if (!included[k] || j == k)
-                                    continue;
-                                if (CanJoinRoundContourStrokes(
-                                        coreStrokes[j], coreStrokes[k], joinTolerance))
-                                {
-                                    included[j] = true;
-                                    changed = true;
-                                    break;
-                                }
-                            }
-                        }
-                    } while (changed);
-                    break;
                 }
             }
 
