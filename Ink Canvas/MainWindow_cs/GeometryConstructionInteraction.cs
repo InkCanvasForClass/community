@@ -70,6 +70,7 @@ namespace Ink_Canvas
 
             UpdateGeometryConstructionHandleOverlay(strokes, descriptor);
             UpdateSelectionDisplay();
+            SetGeometryConstructionSelectionInputMode(true);
             MarkCurrentPageInkChanged();
         }
 
@@ -226,8 +227,19 @@ namespace Ink_Canvas
             }
         }
 
+        private void SetGeometryConstructionSelectionInputMode(bool geometrySelected)
+        {
+            // Keep the general selection frame visible, but route edits through
+            // geometry handles so raw Stroke transforms cannot desynchronize the model.
+            if (ImageSelectionOverlay != null)
+                ImageSelectionOverlay.IsHitTestVisible = !geometrySelected;
+            if (GridInkCanvasSelectionCover != null)
+                GridInkCanvasSelectionCover.IsHitTestVisible = !geometrySelected;
+        }
+
         private void ClearGeometryConstructionHandleOverlay()
         {
+            SetGeometryConstructionSelectionInputMode(false);
             if (GeometryConstructionHandleOverlay != null)
                 GeometryConstructionHandleOverlay.Children.Clear();
             _geometryConstructionHandleThumbs.Clear();
