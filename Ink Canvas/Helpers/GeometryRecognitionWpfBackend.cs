@@ -284,15 +284,49 @@ namespace Ink_Canvas.Helpers
                 // ConicGeometry controls are ordered: center, +major, -major,
                 // +minor, -minor. The legacy WPF correction contract expects
                 // -major, -minor, +major, +minor.
-                points = new[]
+                if (candidate.Kind == ShapeKind.Circle)
                 {
-                    conic.ControlPoints[2],
-                    conic.ControlPoints[4],
-                    conic.ControlPoints[1],
-                    conic.ControlPoints[3]
-                };
-                width = conic.MajorRadius * 2.0;
-                height = conic.MinorRadius * 2.0;
+                    // The core has classified this as a circle. Normalize tiny
+                    // numerical axis differences to one radius at the WPF boundary.
+                    double radius = (conic.MajorRadius + conic.MinorRadius) / 2.0;
+                    var major = conic.ControlPoints[1];
+                    var minor = conic.ControlPoints[3];
+                    double majorLength = Math.Sqrt(
+                        (major.X - centroid.X) * (major.X - centroid.X) +
+                        (major.Y - centroid.Y) * (major.Y - centroid.Y));
+                    double minorLength = Math.Sqrt(
+                        (minor.X - centroid.X) * (minor.X - centroid.X) +
+                        (minor.Y - centroid.Y) * (minor.Y - centroid.Y));
+                    if (!IsFinite(radius) || radius <= 0 ||
+                        !IsFinite(majorLength) || majorLength <= 0 ||
+                        !IsFinite(minorLength) || minorLength <= 0)
+                        return InkShapeRecognitionResult.Empty;
+
+                    double majorX = (major.X - centroid.X) / majorLength * radius;
+                    double majorY = (major.Y - centroid.Y) / majorLength * radius;
+                    double minorX = (minor.X - centroid.X) / minorLength * radius;
+                    double minorY = (minor.Y - centroid.Y) / minorLength * radius;
+                    points = new[]
+                    {
+                        new GeoPoint2(centroid.X - majorX, centroid.Y - majorY),
+                        new GeoPoint2(centroid.X - minorX, centroid.Y - minorY),
+                        new GeoPoint2(centroid.X + majorX, centroid.Y + majorY),
+                        new GeoPoint2(centroid.X + minorX, centroid.Y + minorY)
+                    };
+                    width = height = radius * 2.0;
+                }
+                else
+                {
+                    points = new[]
+                    {
+                        conic.ControlPoints[2],
+                        conic.ControlPoints[4],
+                        conic.ControlPoints[1],
+                        conic.ControlPoints[3]
+                    };
+                    width = conic.MajorRadius * 2.0;
+                    height = conic.MinorRadius * 2.0;
+                }
             }
             else
             {
