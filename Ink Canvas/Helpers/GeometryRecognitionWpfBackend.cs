@@ -511,6 +511,14 @@ namespace Ink_Canvas.Helpers
             if (selectedCore.Count == 0 ||
                 (activeIndex >= 0 && !selectedSources.Contains(sourceStrokes[activeIndex])))
                 return null;
+            if (selectedCore.Count > 1 &&
+                !HasNearClosedRoundStrokeGroup(selectedCore, joinTolerance))
+            {
+                WriteRecognitionLog(
+                    $"[GeometryRecognition 2D/WPF-RoundFallback] reject multi-stroke round contour: " +
+                    $"sources={selectedCore.Count}, endpoints do not form a closed or near-closed loop.");
+                return null;
+            }
 
             var samples = new List<WpfPoint>(512);
             double totalPathLength = 0;
@@ -603,44 +611,95 @@ namespace Ink_Canvas.Helpers
             GeometryRecognition.InkStroke second,
             double tolerance)
         {
+            for (int firstEnd = 0; firstEnd < 2; firstEnd++)
+                for (int secondEnd = 0; secondEnd < 2; secondEnd++)
+                    if (IsRoundEndpointPair(first, firstEnd, second, secondEnd, tolerance))
+                        return true;
+            return false;
+        }
+
+        private static bool HasNearClosedRoundStrokeGroup(
+            IReadOnlyList<GeometryRecognition.InkStroke> strokes,
+            double tolerance)
+        {
+            var unmatchedEndpoints = new List<GeoPoint2>(2);
+            for (int strokeIndex = 0; strokeIndex < strokes.Count; strokeIndex++)
+            {
+                for (int endpoint = 0; endpoint < 2; endpoint++)
+                {
+                    int matchCount = 0;
+                    for (int otherIndex = 0; otherIndex < strokes.Count; otherIndex++)
+                    {
+                        if (otherIndex == strokeIndex)
+                            continue;
+                        for (int otherEndpoint = 0; otherEndpoint < 2; otherEndpoint++)
+                        {
+                            if (IsRoundEndpointPair(
+                                    strokes[strokeIndex], endpoint,
+                                    strokes[otherIndex], otherEndpoint, tolerance))
+                                matchCount++;
+                        }
+                    }
+
+                    // A junction with multiple alternatives is ambiguous: do not
+                    // merge neighboring diagrams through the round-contour fallback.
+                    if (matchCount > 1)
+                        return false;
+                    if (matchCount == 0)
+                    {
+                        var stroke = strokes[strokeIndex];
+                        unmatchedEndpoints.Add(endpoint == 0
+                            ? stroke.Points[0]
+                            : stroke.Points[stroke.Points.Count - 1]);
+                    }
+                }
+            }
+
+            if (unmatchedEndpoints.Count == 0)
+                return true;
+            if (unmatchedEndpoints.Count != 2)
+                return false;
+
+            // Permit one small pen-up gap in an otherwise connected multi-stroke
+            // loop, but reject several separate arcs that only happen to cover most
+            // of a circle's angular range.
+            double closingGapTolerance = Math.Min(48.0, Math.Max(32.0, tolerance * 1.33));
+            return GeoPoint2.Distance(unmatchedEndpoints[0], unmatchedEndpoints[1]) <=
+                   closingGapTolerance;
+        }
+
+        private static bool IsRoundEndpointPair(
+            GeometryRecognition.InkStroke first,
+            int firstEnd,
+            GeometryRecognition.InkStroke second,
+            int secondEnd,
+            double tolerance)
+        {
             if (first == null || second == null ||
                 first.IsClosed || second.IsClosed ||
                 first.Points.Count < 2 || second.Points.Count < 2)
                 return false;
 
+            GeoPoint2 firstPoint = firstEnd == 0
+                ? first.Points[0]
+                : first.Points[first.Points.Count - 1];
+            GeoPoint2 secondPoint = secondEnd == 0
+                ? second.Points[0]
+                : second.Points[second.Points.Count - 1];
+            if (GeoPoint2.Distance(firstPoint, secondPoint) > tolerance)
+                return false;
+
+            GeoPoint2 firstRay = firstEnd == 0
+                ? first.Points[1] - first.Points[0]
+                : first.Points[first.Points.Count - 2] - first.Points[first.Points.Count - 1];
+            GeoPoint2 secondRay = secondEnd == 0
+                ? second.Points[1] - second.Points[0]
+                : second.Points[second.Points.Count - 2] - second.Points[second.Points.Count - 1];
+            if (firstRay.Length <= 1e-6 || secondRay.Length <= 1e-6)
+                return false;
+
             double minimumRayDot = Math.Cos(20.0 * Math.PI / 180.0);
-            for (int firstEnd = 0; firstEnd < 2; firstEnd++)
-            {
-                GeoPoint2 firstPoint = firstEnd == 0
-                    ? first.Points[0]
-                    : first.Points[first.Points.Count - 1];
-                GeoPoint2 firstRay = firstEnd == 0
-                    ? first.Points[1] - first.Points[0]
-                    : first.Points[first.Points.Count - 2] - first.Points[first.Points.Count - 1];
-                if (firstRay.Length <= 1e-6)
-                    continue;
-
-                for (int secondEnd = 0; secondEnd < 2; secondEnd++)
-                {
-                    GeoPoint2 secondPoint = secondEnd == 0
-                        ? second.Points[0]
-                        : second.Points[second.Points.Count - 1];
-                    if (GeoPoint2.Distance(firstPoint, secondPoint) > tolerance)
-                        continue;
-
-                    GeoPoint2 secondRay = secondEnd == 0
-                        ? second.Points[1] - second.Points[0]
-                        : second.Points[second.Points.Count - 2] - second.Points[second.Points.Count - 1];
-                    if (secondRay.Length <= 1e-6)
-                        continue;
-
-                    double alignment = GeoPoint2.Dot(firstRay.Normalized, secondRay.Normalized);
-                    if (alignment <= minimumRayDot)
-                        return true;
-                }
-            }
-
-            return false;
+            return GeoPoint2.Dot(firstRay.Normalized, secondRay.Normalized) <= minimumRayDot;
         }
 
         private static double GetWpfPathLength(IReadOnlyList<WpfPoint> points)
