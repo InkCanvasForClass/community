@@ -55,6 +55,19 @@ namespace Ink_Canvas.UInk
             var points = GetHandlePoints();
             if (points.Length < 2) return;
 
+            // The first handle is the object's anchor. Moving it translates the
+            // entire construction while preserving its dimensions and orientation.
+            if (index == 0)
+            {
+                Vector delta = point - points[0];
+                for (int i = 0; i < points.Length; i++)
+                {
+                    Handles[i * 2] = points[i].X + delta.X;
+                    Handles[i * 2 + 1] = points[i].Y + delta.Y;
+                }
+                return;
+            }
+
             // Definition points that mathematically belong to an axis remain on
             // that axis while being dragged, rather than silently changing the
             // meaning of the construction.
