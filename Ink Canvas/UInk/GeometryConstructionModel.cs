@@ -40,7 +40,7 @@ namespace Ink_Canvas.UInk
         private const double Unit = 38.0;
 
         internal static List<GeometryConstructionPath> Build(
-            GeometryConstructionKind kind, IReadOnlyList<Point> handles, int polygonSides = 6, bool showTicks = true)
+            GeometryConstructionKind kind, IReadOnlyList<Point> handles, int polygonSides = 6, bool showTicks = true, int coordinateVariant = 11)
         {
             var paths = new List<GeometryConstructionPath>();
             if (handles == null) return paths;
@@ -48,10 +48,10 @@ namespace Ink_Canvas.UInk
             switch (kind)
             {
                 case GeometryConstructionKind.Coordinate2D:
-                    if (handles.Count >= 3) BuildCoordinate2D(paths, handles[0], handles[1], handles[2], showTicks);
+                    if (handles.Count >= 3) BuildCoordinate2D(paths, handles[0], handles[1], handles[2], showTicks, coordinateVariant);
                     break;
                 case GeometryConstructionKind.Coordinate3D:
-                    if (handles.Count >= 4) BuildCoordinate3D(paths, handles[0], handles[1], handles[2], handles[3], showTicks);
+                    if (handles.Count >= 4) BuildCoordinate3D(paths, handles[0], handles[1], handles[2], handles[3], showTicks, coordinateVariant);
                     break;
                 case GeometryConstructionKind.Sine:
                 case GeometryConstructionKind.Cosine:
@@ -155,23 +155,30 @@ namespace Ink_Canvas.UInk
         }
 
         private static void BuildCoordinate2D(List<GeometryConstructionPath> paths, Point origin,
-            Point xEnd, Point yEnd, bool ticks)
+            Point xEnd, Point yEnd, bool ticks, int coordinateVariant)
         {
             Vector x = xEnd - origin;
             Vector y = yEnd - origin;
-            AddAxis(paths, origin, x, x.Length, x.Length * 0.45, Perpendicular(UnitVector(x, new Vector(1, 0))), ticks);
-            AddAxis(paths, origin, y, y.Length, y.Length * 0.45, Perpendicular(UnitVector(y, new Vector(0, -1))), ticks);
+            bool positiveXOnly = coordinateVariant == 12 || coordinateVariant == 14;
+            bool positiveYOnly = coordinateVariant == 13 || coordinateVariant == 14;
+            double negativeX = positiveXOnly ? 0 : x.Length * 0.45;
+            double negativeY = positiveYOnly ? 0 : y.Length * 0.45;
+            AddAxis(paths, origin, x, x.Length, negativeX, Perpendicular(UnitVector(x, new Vector(1, 0))), ticks);
+            AddAxis(paths, origin, y, y.Length, negativeY, Perpendicular(UnitVector(y, new Vector(0, -1))), ticks);
         }
 
         private static void BuildCoordinate3D(List<GeometryConstructionPath> paths, Point origin,
-            Point xEnd, Point yEnd, Point zEnd, bool ticks)
+            Point xEnd, Point yEnd, Point zEnd, bool ticks, int coordinateVariant)
         {
             Vector x = xEnd - origin;
             Vector y = yEnd - origin;
             Vector z = zEnd - origin;
-            AddAxis(paths, origin, x, x.Length, x.Length * 0.28, Perpendicular(UnitVector(x, new Vector(1, 0))), ticks);
-            AddAxis(paths, origin, y, y.Length, y.Length * 0.28, Perpendicular(UnitVector(y, new Vector(0, 1))), ticks);
-            AddAxis(paths, origin, z, z.Length, z.Length * 0.28, Perpendicular(UnitVector(z, new Vector(0, -1))), ticks);
+            // The existing coordinate-system 5 button draws all three axes
+            // from the origin into their positive directions.
+            double negativeLength = coordinateVariant == 17 ? 0 : 0.28;
+            AddAxis(paths, origin, x, x.Length, x.Length * negativeLength, Perpendicular(UnitVector(x, new Vector(1, 0))), ticks);
+            AddAxis(paths, origin, y, y.Length, y.Length * negativeLength, Perpendicular(UnitVector(y, new Vector(0, 1))), ticks);
+            AddAxis(paths, origin, z, z.Length, z.Length * negativeLength, Perpendicular(UnitVector(z, new Vector(0, -1))), ticks);
         }
 
         private static void BuildFunction(List<GeometryConstructionPath> paths, GeometryConstructionKind kind,
