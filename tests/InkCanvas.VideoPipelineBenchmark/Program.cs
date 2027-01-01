@@ -99,7 +99,9 @@ namespace InkCanvas.VideoPipelineBenchmark
                 $"culture={CultureInfo.CurrentCulture.Name}");
             Console.WriteLine(
                 "tips: close OBS/DroidCam/video apps before running; " +
-                "use --camera \"name\" to select a camera explicitly.");
+                "use --camera \"name\" to select a camera explicitly; " +
+                "full mode auto-uses that camera's top mode for the GPU matrix " +
+                "unless --width/--height/--fps is given.");
             Console.WriteLine();
         }
 

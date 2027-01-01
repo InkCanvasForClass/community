@@ -28,7 +28,7 @@ namespace InkCanvas.Calibration.Tests
         {
             int width = ParseInt(args, "--width", 3840);
             int height = ParseInt(args, "--height", 2160);
-            int fps = ParseInt(args, "--fps", 60);
+            double fps = ParseDouble(args, "--fps", 60d);
             int seconds = ParseInt(args, "--seconds", 5);
             string presenterKind = Argument(args, "--presenter") ?? "auto";
             if (string.Equals(presenterKind, "auto", StringComparison.OrdinalIgnoreCase))
@@ -74,8 +74,9 @@ namespace InkCanvas.Calibration.Tests
 
             using (surface)
             {
+            string fpsText = fps.ToString("0.###", CultureInfo.InvariantCulture);
             Console.WriteLine(
-                $"  surface={surface.Kind} size={width}x{height} target={fps} fps duration={seconds}s");
+                $"  surface={surface.Kind} size={width}x{height} target={fpsText} fps duration={seconds}s");
             int yuy2Stride = checked(width * 2);
             int bgrxStride = checked(width * 4);
             IntPtr yuy2Source = AllocateFilled(
@@ -154,7 +155,7 @@ namespace InkCanvas.Calibration.Tests
             int width,
             int height,
             int stride,
-            int fps,
+            double fps,
             int seconds)
         {
             Console.WriteLine();
@@ -211,7 +212,7 @@ namespace InkCanvas.Calibration.Tests
             VariantSpec variant,
             IntPtr source,
             IntPtr ring,
-            int fps,
+            double fps,
             int seconds)
         {
             var cpuTimes = new ConcurrentQueue<double>();
@@ -229,7 +230,10 @@ namespace InkCanvas.Calibration.Tests
             TimeSpan cpuStart = process.TotalProcessorTime;
             long wallStart = Stopwatch.GetTimestamp();
             long nextTick = wallStart;
-            long intervalTicks = Math.Max(1L, Stopwatch.Frequency / Math.Max(1, fps));
+            long intervalTicks = Math.Max(
+                1L,
+                (long)Math.Round(
+                    Stopwatch.Frequency / Math.Max(1d, fps)));
             long durationTicks = (long)(Stopwatch.Frequency * (double)seconds);
             long endTick = wallStart + durationTicks;
 
@@ -313,7 +317,7 @@ namespace InkCanvas.Calibration.Tests
             int stride,
             int width,
             int height,
-            int fps,
+            double fps,
             int seconds)
         {
             int totalBytes = checked(stride * height);
@@ -417,7 +421,10 @@ namespace InkCanvas.Calibration.Tests
             TimeSpan cpuStart = process.TotalProcessorTime;
             long wallStart = Stopwatch.GetTimestamp();
             long nextTick = wallStart;
-            long intervalTicks = Math.Max(1L, Stopwatch.Frequency / Math.Max(1, fps));
+            long intervalTicks = Math.Max(
+                1L,
+                (long)Math.Round(
+                    Stopwatch.Frequency / Math.Max(1d, fps)));
             long endTick = wallStart + (long)(Stopwatch.Frequency * (double)seconds);
             try
             {
@@ -702,6 +709,22 @@ namespace InkCanvas.Calibration.Tests
                 NumberStyles.Integer,
                 CultureInfo.InvariantCulture,
                 out int value) && value > 0
+                ? value
+                : fallback;
+        }
+
+        private static double ParseDouble(
+            string[] args,
+            string name,
+            double fallback)
+        {
+            return double.TryParse(
+                       Argument(args, name),
+                       NumberStyles.Float,
+                       CultureInfo.InvariantCulture,
+                       out double value)
+                   && value > 0
+                   && double.IsFinite(value)
                 ? value
                 : fallback;
         }

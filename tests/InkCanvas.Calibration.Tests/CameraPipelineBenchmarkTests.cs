@@ -69,9 +69,12 @@ namespace InkCanvas.Calibration.Tests
 
         private static void Run(string[] args)
         {
-            int width = ParseIntArgument(args, "--width", 3840);
-            int height = ParseIntArgument(args, "--height", 2160);
-            int fps = ParseIntArgument(args, "--fps", 60);
+            int? requestedWidth = ParseOptionalIntArgument(args, "--width");
+            int? requestedHeight = ParseOptionalIntArgument(args, "--height");
+            double? requestedFps = ParseOptionalDoubleArgument(args, "--fps");
+            int width = requestedWidth ?? 3840;
+            int height = requestedHeight ?? 2160;
+            double fps = requestedFps ?? 60d;
             int seconds = ParseIntArgument(args, "--seconds", 5);
             string mode = ArgumentValue(args, "--mode") ?? "probe";
             _forceManualExposure =
@@ -85,7 +88,12 @@ namespace InkCanvas.Calibration.Tests
             }
             if (string.Equals(mode, "full", StringComparison.OrdinalIgnoreCase))
             {
-                RunFullSuite(args, width, height, fps, seconds);
+                RunFullSuite(
+                    args,
+                    requestedWidth,
+                    requestedHeight,
+                    requestedFps,
+                    seconds);
                 return;
             }
 
@@ -141,9 +149,9 @@ namespace InkCanvas.Calibration.Tests
 
         private static void RunFullSuite(
             string[] args,
-            int width,
-            int height,
-            int fps,
+            int? requestedWidth,
+            int? requestedHeight,
+            double? requestedFps,
             int seconds)
         {
             ProbeD3D11Video();
@@ -161,6 +169,9 @@ namespace InkCanvas.Calibration.Tests
                     : new List<string> { requestedCamera };
             }
 
+            CameraFormatCapability cameraTopMode = null;
+            string cameraTopModeName = null;
+            bool useSingleCameraTarget = cameras.Count == 1;
             int captureSeconds = Math.Clamp(seconds, 2, 3);
             string formatFilter = ArgumentValue(args, "--format");
             foreach (string camera in cameras)
@@ -177,6 +188,21 @@ namespace InkCanvas.Calibration.Tests
                             c.FormatName, formatFilter,
                             StringComparison.OrdinalIgnoreCase))
                         .ToList();
+                }
+
+                if (useSingleCameraTarget)
+                {
+                    CameraFormatCapability topMode = capabilities
+                        .Where(c => c.Width > 0 && c.Height > 0
+                            && c.Fps > 0 && double.IsFinite(c.Fps))
+                        .OrderByDescending(c => (long)c.Width * c.Height)
+                        .ThenByDescending(c => c.Fps)
+                        .FirstOrDefault();
+                    if (topMode != null)
+                    {
+                        cameraTopMode = topMode;
+                        cameraTopModeName = camera;
+                    }
                 }
 
                 foreach (CameraFormatCapability capability in capabilities)
@@ -222,8 +248,57 @@ namespace InkCanvas.Calibration.Tests
             if (Array.IndexOf(args, "--camera-only") >= 0)
                 return;
 
+            int presentationWidth =
+                requestedWidth ?? cameraTopMode?.Width ?? 3840;
+            int presentationHeight =
+                requestedHeight ?? cameraTopMode?.Height ?? 2160;
+            double presentationFps =
+                requestedFps ?? cameraTopMode?.Fps ?? 60d;
+            bool hasExplicitTarget = requestedWidth.HasValue
+                || requestedHeight.HasValue
+                || requestedFps.HasValue;
+            bool usingCameraTop = cameraTopMode != null
+                && (!requestedWidth.HasValue
+                    || !requestedHeight.HasValue
+                    || !requestedFps.HasValue);
+            string targetSource;
+            if (usingCameraTop && hasExplicitTarget)
+            {
+                targetSource =
+                    $"explicit override + camera-top \"{cameraTopModeName}\"";
+            }
+            else if (usingCameraTop)
+            {
+                targetSource =
+                    $"camera-top \"{cameraTopModeName}\" {cameraTopMode.FormatName} mode";
+            }
+            else if (hasExplicitTarget)
+            {
+                targetSource = "explicit --width/--height/--fps";
+            }
+            else
+            {
+                targetSource =
+                    "default 4K60 (pass one --camera name to use its camera-top mode)";
+            }
+            string targetDimensions =
+                $"{presentationWidth}x{presentationHeight}@";
+            string targetFpsText = presentationFps.ToString(
+                "0.###", CultureInfo.InvariantCulture);
+            string syntheticVariant =
+                ArgumentValue(args, "--variant") ?? "core";
+            string widthText =
+                presentationWidth.ToString(CultureInfo.InvariantCulture);
+            string heightText =
+                presentationHeight.ToString(CultureInfo.InvariantCulture);
+
             Console.WriteLine();
-            Console.WriteLine("== synthetic 4K60 presentation matrix ==");
+            Console.WriteLine(
+                $"== presentation target: {targetDimensions}{targetFpsText} fps " +
+                $"({targetSource}) ==");
+            Console.WriteLine(
+                $"== synthetic presentation matrix: " +
+                $"{targetDimensions}{targetFpsText} fps ==");
             int synthSeconds = Math.Clamp(seconds, 2, 3);
             string commonSeconds = synthSeconds.ToString(CultureInfo.InvariantCulture);
             if (Environment.OSVersion.Version >= new Version(6, 2))
@@ -232,22 +307,22 @@ namespace InkCanvas.Calibration.Tests
                 {
                     "--mode", "synthetic",
                     "--presenter", "dcomp",
-                    "--variant", "core",
+                    "--variant", syntheticVariant,
                     "--feature-level", "auto",
-                    "--width", width.ToString(CultureInfo.InvariantCulture),
-                    "--height", height.ToString(CultureInfo.InvariantCulture),
-                    "--fps", fps.ToString(CultureInfo.InvariantCulture),
+                    "--width", widthText,
+                    "--height", heightText,
+                    "--fps", targetFpsText,
                     "--seconds", commonSeconds
                 });
                 SyntheticVideoPipelineBenchmark.Run(new[]
                 {
                     "--mode", "synthetic",
                     "--presenter", "hwnd",
-                    "--variant", "core",
+                    "--variant", syntheticVariant,
                     "--feature-level", "auto",
-                    "--width", width.ToString(CultureInfo.InvariantCulture),
-                    "--height", height.ToString(CultureInfo.InvariantCulture),
-                    "--fps", fps.ToString(CultureInfo.InvariantCulture),
+                    "--width", widthText,
+                    "--height", heightText,
+                    "--fps", targetFpsText,
                     "--seconds", commonSeconds
                 });
             }
@@ -257,11 +332,11 @@ namespace InkCanvas.Calibration.Tests
                 {
                     "--mode", "synthetic",
                     "--presenter", "hwnd",
-                    "--variant", "core",
+                    "--variant", syntheticVariant,
                     "--feature-level", "auto",
-                    "--width", width.ToString(CultureInfo.InvariantCulture),
-                    "--height", height.ToString(CultureInfo.InvariantCulture),
-                    "--fps", fps.ToString(CultureInfo.InvariantCulture),
+                    "--width", widthText,
+                    "--height", heightText,
+                    "--fps", targetFpsText,
                     "--seconds", commonSeconds
                 });
             }
@@ -270,11 +345,11 @@ namespace InkCanvas.Calibration.Tests
             {
                 "--mode", "synthetic",
                 "--presenter", "hwnd",
-                "--variant", "core",
+                "--variant", syntheticVariant,
                 "--feature-level", "10",
-                "--width", width.ToString(CultureInfo.InvariantCulture),
-                "--height", height.ToString(CultureInfo.InvariantCulture),
-                "--fps", fps.ToString(CultureInfo.InvariantCulture),
+                "--width", widthText,
+                "--height", heightText,
+                "--fps", targetFpsText,
                 "--seconds", commonSeconds
             });
         }
@@ -776,28 +851,49 @@ namespace InkCanvas.Calibration.Tests
                                 continue;
                             FormatInfo info = ReadFormatInfo(media);
                             string formatName = FormatName(media.subType);
-                            string key = string.Create(
-                                CultureInfo.InvariantCulture,
-                                $"{media.subType}|{info.Width}|{info.Height}|" +
-                                $"{info.Fps:F4}|{info.Stride}|{info.TopDown}");
-                            if (!unique.Add(key))
-                                continue;
-                            capabilities.Add(new CameraFormatCapability
+                            var fpsCandidates = new List<double> { info.Fps };
+                            string rangeText = string.Empty;
+                            if (TryReadFrameIntervalRange(
+                                    caps,
+                                    size,
+                                    out long minInterval,
+                                    out long maxInterval))
                             {
-                                SubType = media.subType,
-                                FormatName = formatName,
-                                Width = info.Width,
-                                Height = info.Height,
-                                Fps = info.Fps,
-                                Stride = info.Stride,
-                                TopDown = info.TopDown
-                            });
-                            string line =
-                                $"  {formatName,-8} " +
-                                $"{info.Width,-5}x{info.Height,-5} " +
-                                $"{info.Fps,-8:F3} fps stride={info.Stride} " +
-                                $"topDown={info.TopDown}";
-                            Console.WriteLine(line);
+                                double highFps = 10_000_000d / minInterval;
+                                double lowFps = 10_000_000d / maxInterval;
+                                fpsCandidates.Add(highFps);
+                                fpsCandidates.Add(lowFps);
+                                rangeText =
+                                    $" rangeFps=[{lowFps:F3},{highFps:F3}]";
+                            }
+
+                            foreach (double candidateFps in fpsCandidates
+                                         .Where(f => f > 0 && double.IsFinite(f))
+                                         .Select(f => Math.Round(f, 3))
+                                         .Distinct())
+                            {
+                                string key = string.Create(
+                                    CultureInfo.InvariantCulture,
+                                    $"{media.subType}|{info.Width}|{info.Height}|" +
+                                    $"{candidateFps:F3}|{info.Stride}|{info.TopDown}");
+                                if (!unique.Add(key))
+                                    continue;
+                                capabilities.Add(new CameraFormatCapability
+                                {
+                                    SubType = media.subType,
+                                    FormatName = formatName,
+                                    Width = info.Width,
+                                    Height = info.Height,
+                                    Fps = candidateFps,
+                                    Stride = info.Stride,
+                                    TopDown = info.TopDown
+                                });
+                                Console.WriteLine(
+                                    $"  {formatName,-8} " +
+                                    $"{info.Width,-5}x{info.Height,-5} " +
+                                    $"{candidateFps,-8:F3} fps stride={info.Stride} " +
+                                    $"topDown={info.TopDown}{rangeText}");
+                            }
                         }
                         finally
                         {
@@ -898,11 +994,36 @@ namespace InkCanvas.Calibration.Tests
 
         private static int ParseIntArgument(string[] args, string name, int fallback)
         {
+            return ParseOptionalIntArgument(args, name) ?? fallback;
+        }
+
+        private static int? ParseOptionalIntArgument(string[] args, string name)
+        {
             string value = ArgumentValue(args, name);
-            return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture,
-                out int parsed) && parsed > 0
+            return int.TryParse(
+                       value,
+                       NumberStyles.Integer,
+                       CultureInfo.InvariantCulture,
+                       out int parsed)
+                   && parsed > 0
                 ? parsed
-                : fallback;
+                : null;
+        }
+
+        private static double? ParseOptionalDoubleArgument(
+            string[] args,
+            string name)
+        {
+            string value = ArgumentValue(args, name);
+            return double.TryParse(
+                       value,
+                       NumberStyles.Float,
+                       CultureInfo.InvariantCulture,
+                       out double parsed)
+                   && parsed > 0
+                   && double.IsFinite(parsed)
+                ? parsed
+                : null;
         }
 
         private static Guid? ParseSubtype(string name)
@@ -989,6 +1110,63 @@ namespace InkCanvas.Calibration.Tests
                 Fps = fps,
                 TopDown = header.Height < 0
             };
+        }
+
+        private static bool TryReadFrameIntervalRange(
+            IntPtr caps,
+            int size,
+            out long minInterval,
+            out long maxInterval)
+        {
+            minInterval = 0;
+            maxInterval = 0;
+            if (caps == IntPtr.Zero || size <= 0)
+                return false;
+
+            const long minReasonable = 10_000;
+            const long maxReasonable = 100_000_000;
+            try
+            {
+                if (size != Marshal.SizeOf<VideoStreamConfigCaps>())
+                {
+                    int[] minOffsets = { 92, 96 };
+                    int[] maxOffsets = { 100, 104 };
+                    for (int i = 0; i < minOffsets.Length; i++)
+                    {
+                        int minOffset = minOffsets[i];
+                        int maxOffset = maxOffsets[i];
+                        if (minOffset + 8 > size || maxOffset + 8 > size)
+                            continue;
+                        long minValue = Marshal.ReadInt64(caps, minOffset);
+                        long maxValue = Marshal.ReadInt64(caps, maxOffset);
+                        if (minValue >= minReasonable
+                            && minValue <= maxReasonable
+                            && maxValue >= minValue
+                            && maxValue <= maxReasonable)
+                        {
+                            minInterval = minValue;
+                            maxInterval = maxValue;
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+
+                var config = Marshal.PtrToStructure<VideoStreamConfigCaps>(caps);
+                if (config.MinFrameInterval >= minReasonable
+                    && config.MinFrameInterval <= maxReasonable
+                    && config.MaxFrameInterval >= config.MinFrameInterval
+                    && config.MaxFrameInterval <= maxReasonable)
+                {
+                    minInterval = config.MinFrameInterval;
+                    maxInterval = config.MaxFrameInterval;
+                    return true;
+                }
+            }
+            catch
+            {
+            }
+            return false;
         }
 
         private static int CalculateStride(Guid subtype, int width, int bitCount)
