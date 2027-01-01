@@ -218,6 +218,14 @@ namespace Ink_Canvas.Properties
 
         public static string Theme_ToolbarIconStyle_Original => ResourceManager.GetString(nameof(Theme_ToolbarIconStyle_Original), _resourceCulture);
 
+        public static string Theme_HideButtonMode => ResourceManager.GetString(nameof(Theme_HideButtonMode), _resourceCulture);
+
+        public static string Theme_HideButtonModeHint => ResourceManager.GetString(nameof(Theme_HideButtonModeHint), _resourceCulture);
+
+        public static string Theme_HideButtonMode_EntireInterface => ResourceManager.GetString(nameof(Theme_HideButtonMode_EntireInterface), _resourceCulture);
+
+        public static string Theme_HideButtonMode_ToolbarOnly => ResourceManager.GetString(nameof(Theme_HideButtonMode_ToolbarOnly), _resourceCulture);
+
         public static string Theme_ShowPenColorOnFloatingBarIcon => ResourceManager.GetString(nameof(Theme_ShowPenColorOnFloatingBarIcon), _resourceCulture);
 
         public static string Theme_ShowPenColorOnBoardToolbarIcon => ResourceManager.GetString(nameof(Theme_ShowPenColorOnBoardToolbarIcon), _resourceCulture);

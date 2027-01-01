@@ -308,6 +308,18 @@
                             <ComboBoxItem Content="轻快" />
                         </ComboBox>
                     </handy:SettingsCard>
+                    <handy:SettingsCard x:Name="CardToolbarHideButtonMode"
+                            Header="{x:Static props:ThemeStrings.Theme_HideButtonMode}"
+                            Description="{x:Static props:ThemeStrings.Theme_HideButtonModeHint}">
+                        <handy:SettingsCard.HeaderIcon>
+                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.Hide}" />
+                        </handy:SettingsCard.HeaderIcon>
+                        <ComboBox x:Name="ComboBoxToolbarHideButtonMode" MinWidth="190"
+                                  SelectionChanged="ComboBoxToolbarHideButtonMode_SelectionChanged">
+                            <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_HideButtonMode_EntireInterface}" />
+                            <ComboBoxItem Content="{x:Static props:ThemeStrings.Theme_HideButtonMode_ToolbarOnly}" />
+                        </ComboBox>
+                    </handy:SettingsCard>
 
                     <handy:SettingsExpander x:Name="ExpanderAutoFlipWhenSpaceInsufficient"
                             Header="空间不足时自动翻转" d:IsExpanded="True"

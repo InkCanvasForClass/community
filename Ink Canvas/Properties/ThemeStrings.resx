@@ -722,4 +722,16 @@
   <data name="Theme_RestartRequired" xml:space="preserve">
     <value>更改主题后需要重启应用程序才能完全生效。是否立即重启？</value>
   </data>
+  <data name="Theme_HideButtonMode" xml:space="preserve">
+    <value>隐藏按钮行为</value>
+  </data>
+  <data name="Theme_HideButtonModeHint" xml:space="preserve">
+    <value>点击浮动工具栏上的“隐藏”时，可以退出批注并隐藏界面，也可以只收起工具栏并继续书写和翻页。</value>
+  </data>
+  <data name="Theme_HideButtonMode_EntireInterface" xml:space="preserve">
+    <value>隐藏整个界面</value>
+  </data>
+  <data name="Theme_HideButtonMode_ToolbarOnly" xml:space="preserve">
+    <value>仅隐藏工具栏</value>
+  </data>
 </root>

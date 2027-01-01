@@ -30,6 +30,7 @@ namespace Ink_Canvas
         private int _pendingFoldTarget = -1;
         private bool _pendingFoldInstant;
         private object _pendingFoldTrigger;
+        private bool _pendingFoldToolbarOnly;
         private bool _foldTransitionRunning;
 
         /// <summary>
@@ -106,7 +107,9 @@ namespace Ink_Canvas
         /// <param name="e">路由事件参数。</param>
         public async void FoldFloatingBar_MouseUp(object sender, MouseButtonEventArgs e)
         {
-            await FoldFloatingBar(sender);
+            bool hideToolbarOnly = sender != null &&
+                                   Settings.Appearance.ToolbarHideButtonMode == ToolbarHideButtonMode.HideToolbarOnly;
+            await FoldFloatingBar(sender, hideToolbarOnly: hideToolbarOnly);
         }
 
         /// <summary>
@@ -120,20 +123,22 @@ namespace Ink_Canvas
         /// 定时器看到"已收纳且不是用户收的"就会自动展开，把刚收好的工具栏又弹回来。
         /// </param>
         public async Task FoldFloatingBar(object sender, bool isAutoFoldCommand = false, bool instant = false,
-            bool hold = false)
+            bool hold = false, bool hideToolbarOnly = false)
         {
             // 自动折叠可能由 System.Timers.Timer 在线程池触发；先切回窗口 Dispatcher，
             // 确保后续状态变更及整个异步过渡都在 UI 线程上执行。
             if (!Dispatcher.CheckAccess())
             {
-                await Dispatcher.InvokeAsync(() => FoldFloatingBar(sender, isAutoFoldCommand, instant, hold)).Task.Unwrap();
+                await Dispatcher.InvokeAsync(() =>
+                    FoldFloatingBar(sender, isAutoFoldCommand, instant, hold, hideToolbarOnly)).Task.Unwrap();
                 return;
             }
 
             foldFloatingBarByUser = sender != null;
             _holdFoldAgainstAutoUnfold = sender != null || hold;
             unfoldFloatingBarByUser = false;
-            await TransitionFloatingBarAsync(folded: true, instant: instant, trigger: sender);
+            await TransitionFloatingBarAsync(folded: true, instant: instant, trigger: sender,
+                hideToolbarOnly: hideToolbarOnly);
         }
 
         /// <summary>
@@ -154,11 +159,13 @@ namespace Ink_Canvas
         /// 折叠态迁移的唯一入口。过渡进行中再次请求时只更新目标，
         /// 由正在执行的循环读到最后一次意图后再跑一轮，避免并发动画互相覆盖。
         /// </summary>
-        private async Task TransitionFloatingBarAsync(bool folded, bool instant, object trigger)
+        private async Task TransitionFloatingBarAsync(bool folded, bool instant, object trigger,
+            bool hideToolbarOnly = false)
         {
             _pendingFoldTarget = folded ? 1 : 0;
             _pendingFoldInstant = instant;
             _pendingFoldTrigger = trigger;
+            _pendingFoldToolbarOnly = folded && hideToolbarOnly;
 
             if (_foldTransitionRunning) return;
 
@@ -171,10 +178,11 @@ namespace Ink_Canvas
                     bool target = _pendingFoldTarget == 1;
                     bool targetInstant = _pendingFoldInstant;
                     object targetTrigger = _pendingFoldTrigger;
+                    bool targetHideToolbarOnly = _pendingFoldToolbarOnly;
                     _pendingFoldTarget = -1;
 
                     if (target)
-                        await ApplyFoldedAsync(targetInstant, targetTrigger);
+                        await ApplyFoldedAsync(targetInstant, targetTrigger, targetHideToolbarOnly);
                     else
                         await ApplyUnfoldedAsync();
                 }
@@ -195,7 +203,7 @@ namespace Ink_Canvas
         /// 标志必须在第一个 await 之前落下——调用方返回后紧接着的切工具/隐藏子面板
         /// 逻辑会用 !isFloatingBarFolded 判断是否居中，状态滞后会把折叠位覆盖成展开位。
         /// </summary>
-        private async Task ApplyFoldedAsync(bool instant, object trigger)
+        private async Task ApplyFoldedAsync(bool instant, object trigger, bool hideToolbarOnly)
         {
             if (isFloatingBarFolded && !instant)
             {
@@ -208,21 +216,29 @@ namespace Ink_Canvas
 
             isFloatingBarFolded = true;
 
-            await Dispatcher.InvokeAsync(() =>
+            if (!hideToolbarOnly)
             {
-                InkCanvasForInkReplay.Visibility = Visibility.Collapsed;
-                InkCanvasGridForInkReplay.Visibility = Visibility.Visible;
-                InkCanvasGridForInkReplay.IsHitTestVisible = true;
-                FloatingbarUIForInkReplay.Visibility = Visibility.Visible;
-                FloatingbarUIForInkReplay.IsHitTestVisible = true;
-                BlackboardUIGridForInkReplay.Visibility = Visibility.Visible;
-                BlackboardUIGridForInkReplay.IsHitTestVisible = true;
-                AnimationsHelper.HideWithFadeOut(BorderInkReplayToolBox);
-                isStopInkReplay = true;
-            });
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    InkCanvasForInkReplay.Visibility = Visibility.Collapsed;
+                    InkCanvasGridForInkReplay.Visibility = Visibility.Visible;
+                    InkCanvasGridForInkReplay.IsHitTestVisible = true;
+                    FloatingbarUIForInkReplay.Visibility = Visibility.Visible;
+                    FloatingbarUIForInkReplay.IsHitTestVisible = true;
+                    BlackboardUIGridForInkReplay.Visibility = Visibility.Visible;
+                    BlackboardUIGridForInkReplay.IsHitTestVisible = true;
+                    AnimationsHelper.HideWithFadeOut(BorderInkReplayToolBox);
+                    isStopInkReplay = true;
+                });
+            }
 
             await Dispatcher.InvokeAsync(() =>
             {
+                if (hideToolbarOnly)
+                {
+                    lastBorderMouseDownObject = trigger;
+                    return;
+                }
                 if (currentMode != 0) CloseWhiteboardImmediately();
                 if (IsAnnotating && foldFloatingBarByUser && inkCanvas.Strokes.Count > 2)
                     ShowNotification(Properties.MainWindowStrings.Main_AutoFold_ClearingAndFolding);
@@ -237,12 +253,15 @@ namespace Ink_Canvas
 
             await Dispatcher.InvokeAsync(() =>
             {
-                LeftBottomPanelForPPTNavigation.Visibility = Visibility.Collapsed;
-                RightBottomPanelForPPTNavigation.Visibility = Visibility.Collapsed;
-                LeftSidePanelForPPTNavigation.Visibility = Visibility.Collapsed;
-                RightSidePanelForPPTNavigation.Visibility = Visibility.Collapsed;
+                if (!hideToolbarOnly)
+                {
+                    LeftBottomPanelForPPTNavigation.Visibility = Visibility.Collapsed;
+                    RightBottomPanelForPPTNavigation.Visibility = Visibility.Collapsed;
+                    LeftSidePanelForPPTNavigation.Visibility = Visibility.Collapsed;
+                    RightSidePanelForPPTNavigation.Visibility = Visibility.Collapsed;
+                }
                 GridForFloatingBarDraging.Visibility = Visibility.Collapsed;
-                HideSubPanels("cursor");
+                HideSubPanels(hideToolbarOnly ? null : "cursor");
             });
 
             // 位置动画与侧边栏动画同时开始。串行（先等工具栏滑走 0.35s 再滑侧边栏）
@@ -254,7 +273,7 @@ namespace Ink_Canvas
             // 自检：启动早期布局未稳定时首次位置计算可能落空，当场重设（用户不可见）
             await Dispatcher.InvokeAsync(() =>
             {
-                if (!isFloatingBarFolded || currentMode != 0) return;
+                if (!isFloatingBarFolded || (!hideToolbarOnly && currentMode != 0)) return;
 
                 ViewboxFloatingBar.UpdateLayout();
                 if (IsFloatingBarUiAbsentFromScreens()) return;
@@ -266,7 +285,7 @@ namespace Ink_Canvas
             // 折叠过程可能顺带隐藏了快捷面板：让计时器/钩子跟随实际可见性收敛。
             SyncAutoCollapseState();
 
-            if (Settings.Automation.ThoroughlyHideWhenFolded)
+            if (!hideToolbarOnly && Settings.Automation.ThoroughlyHideWhenFolded)
             {
                 await Dispatcher.InvokeAsync(() => { this.Visibility = Visibility.Hidden; });
             }
