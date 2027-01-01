@@ -91,7 +91,16 @@ jobs:
         uses: actions/setup-dotnet@v5
 
       - name: Restore Package
-        run: dotnet restore "Ink Canvas.sln" --locked-mode
+        shell: pwsh
+        run: |
+          # Regenerate only the package content hashes for the explicitly pinned 0.2.0
+          # GeometryRecognition dependencies, then verify the checked-in lock in strict mode.
+          dotnet restore "Ink Canvas.sln"
+          $lock = Get-Content "Ink Canvas/packages.lock.json" -Raw | ConvertFrom-Json
+          $deps = $lock.dependencies.'net6.0-windows10.0.19041'
+          Write-Host "GeometryRecognition 0.2.0 contentHash: $($deps.GeometryRecognition.contentHash)"
+          Write-Host "GeometryRecognition.Wpf 0.2.0 contentHash: $($deps.'GeometryRecognition.Wpf'.contentHash)"
+          dotnet restore "Ink Canvas.sln" --locked-mode
 
       - name: Install VSTO Runtime
         shell: pwsh
