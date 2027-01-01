@@ -30,6 +30,7 @@ namespace Ink_Canvas
             if (TryBlockFrozenPageMutation("参数化几何构图")) return;
             if (inkCanvas == null || !await CheckIsDrawingShapesInMultiTouchMode()) return;
 
+            ClearAllSelection();
             _activeGeometryConstructionKind = kind;
             _pendingGeometryConstructionDescriptor = null;
             _selectedGeometryConstructionDescriptor = null;
