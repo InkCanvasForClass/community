@@ -664,8 +664,11 @@ namespace Ink_Canvas.Helpers
             if (firstRay.Length <= 1e-6 || secondRay.Length <= 1e-6)
                 return false;
 
-            double minimumRayDot = Math.Cos(20.0 * Math.PI / 180.0);
-            return GeoPoint2.Dot(firstRay.Normalized, secondRay.Normalized) <= minimumRayDot;
+            // At a smooth pen-up join, the two rays pointing into their
+            // respective strokes face away from the join. Require a clearly obtuse
+            // angle so nearby perpendicular or parallel diagram fragments are not
+            // pulled into the same curved-contour component.
+            return GeoPoint2.Dot(firstRay.Normalized, secondRay.Normalized) <= -0.25;
         }
 
         private static double GetWpfPathLength(IReadOnlyList<WpfPoint> points)
