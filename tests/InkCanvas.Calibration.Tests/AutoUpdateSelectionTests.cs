@@ -412,7 +412,7 @@ namespace InkCanvas.Calibration.Tests
                 Environment.SetEnvironmentVariable(variable, "PrefacedCorg/community");
                 Select(UpdatePackageDotNetVersion.Net10, UpdatePackageArchitecture.Arm64, UpdatePackageRuntime.FrameworkDependent);
 
-                var groups = AutoUpdateHelper.GetChannelLineGroupsForCurrentBranch(UpdateChannel.Release);
+                var groups = AutoUpdateHelper.GetChannelLineGroupsForVersion(UpdateChannel.Release, "1.8.1.7");
                 AssertEqual(1, groups.Count, "test repository override should use only the fork GitHub line");
                 Check(groups[0].VersionUrl.StartsWith(
                     "https://github.com/PrefacedCorg/community/raw/refs/heads/stable/",
@@ -449,7 +449,11 @@ namespace InkCanvas.Calibration.Tests
 
             foreach (UpdateChannel channel in Enum.GetValues(typeof(UpdateChannel)))
             {
-                var groups = AutoUpdateHelper.GetChannelLineGroupsForCurrentBranch(channel);
+                var policyGroups = AutoUpdateHelper.GetChannelLineGroupsForVersion(channel, "1.8.1.10");
+                AssertEqual(4, policyGroups.Count,
+                    $"{channel} policy-controlled route should use the four policy release mirrors");
+
+                var groups = AutoUpdateHelper.GetChannelLineGroupsForVersion(channel, "1.8.1.7");
                 Check(groups.All(group =>
                     !ContainsHost(group.VersionUrl, "bgithub.xyz") &&
                     !ContainsHost(group.VersionUrl, "kkgithub.com") &&

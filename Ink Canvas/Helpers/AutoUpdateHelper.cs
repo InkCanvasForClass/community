@@ -905,7 +905,12 @@ namespace Ink_Canvas.Helpers
 
         internal static List<UpdateLineGroup> GetChannelLineGroupsForCurrentBranch(UpdateChannel channel)
         {
-            if (UsesPolicyControlledUpdates(GetCurrentReleaseVersion()))
+            return GetChannelLineGroupsForVersion(channel, GetCurrentReleaseVersion());
+        }
+
+        internal static List<UpdateLineGroup> GetChannelLineGroupsForVersion(UpdateChannel channel, string currentVersion)
+        {
+            if (UsesPolicyControlledUpdates(currentVersion))
                 return BuildPolicyControlledLineGroups();
 
             if (TryGetUpdateRepositoryOverride(out string repository))

@@ -33,6 +33,7 @@ namespace Ink_Canvas
 
         public FrameworkElement FindView(string id)
         {
+            if (_boardToolbarViews == null) return null;
             return _boardToolbarViews.TryGetValue(id, out var view) ? view : null;
         }
 

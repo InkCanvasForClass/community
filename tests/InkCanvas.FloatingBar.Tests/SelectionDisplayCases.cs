@@ -36,7 +36,7 @@ namespace InkCanvas.FloatingBar.Tests
         {
             var tool = View(id);
             Check(CanHit(tool, Root), $"tool {id} cannot be clicked");
-            MouseUp((FrameworkElement)tool.FindName("ButtonPanel"));
+            Click((FrameworkElement)tool.FindName("ButtonPanel"));
         }
 
         private async Task VerifySettledSelection(string tool)

@@ -101,7 +101,7 @@ namespace InkCanvas.FloatingBar.Tests
 
             var button = View("select");
             Check(CanHit(button, Root), "lasso tool cannot be clicked");
-            var trace = await Record("pick the lasso tool", () => Do(() => MouseUp((FrameworkElement)button.FindName("ButtonPanel"))),
+            var trace = await Record("pick the lasso tool", () => Do(() => Click((FrameworkElement)button.FindName("ButtonPanel"))),
                 () => _window.IsSelectionIndicatorTracking, () => Idle && AtSelection("select") && SelectedOffset("select") == 0);
             Check(trace.Any(tracking => tracking), "lasso indicator did not animate");
             await Hold("lasso indicator settled", () =>
