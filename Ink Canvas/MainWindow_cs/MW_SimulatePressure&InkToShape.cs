@@ -2849,7 +2849,7 @@ namespace Ink_Canvas
         /// 用点集拟合出 IACore 风格椭圆参数（中心/长短半轴/方向/四个端点）。
         /// 解决 WinRT 返回热点顺序不稳定导致椭圆纠正角度翻转的问题。
         /// </summary>
-        private static bool TryEstimateEllipseParamsFromStrokes(
+        private bool TryEstimateEllipseParamsFromStrokes(
             StrokeCollection strokes,
             out Point centroid,
             out double a,
@@ -2867,12 +2867,18 @@ namespace Ink_Canvas
 
             if (strokes == null || strokes.Count == 0) return false;
 
+            // WPF samples are time-based, not distance-based. Resample every source
+            // stroke separately so slow pen sections do not bias the PCA axes and
+            // pen-up gaps are never treated as part of the ellipse contour.
             var pts = new List<Point>(256);
-            foreach (var s in strokes)
+            foreach (var stroke in strokes)
             {
-                if (s?.StylusPoints == null) continue;
-                foreach (var sp in s.StylusPoints)
-                    pts.Add(sp.ToPoint());
+                if (stroke?.StylusPoints == null || stroke.StylusPoints.Count < 2)
+                    continue;
+                var raw = new List<Point>(stroke.StylusPoints.Count);
+                foreach (var stylusPoint in stroke.StylusPoints)
+                    raw.Add(stylusPoint.ToPoint());
+                pts.AddRange(SamplePointsByDistance(raw, 4.0));
             }
 
             if (pts.Count < 12) return false;
