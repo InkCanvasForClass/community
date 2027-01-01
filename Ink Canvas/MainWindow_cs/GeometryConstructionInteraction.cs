@@ -16,6 +16,7 @@ namespace Ink_Canvas
     public partial class MainWindow
     {
         private GeometryConstructionKind _activeGeometryConstructionKind;
+        private int _activeGeometryConstructionVariant;
         private GeometryConstructionDescriptor _pendingGeometryConstructionDescriptor;
 
         private GeometryConstructionDescriptor _selectedGeometryConstructionDescriptor;
@@ -26,13 +27,14 @@ namespace Ink_Canvas
         private StrokeCollection _geometryConstructionDragCurrentStrokes;
         private GeometryConstructionDescriptor _geometryConstructionDragDescriptor;
 
-        internal async void BeginGeometryConstruction(GeometryConstructionKind kind)
+        internal async void BeginGeometryConstruction(GeometryConstructionKind kind, int variant = 0)
         {
             if (TryBlockFrozenPageMutation("参数化几何构图")) return;
             if (inkCanvas == null || !await CheckIsDrawingShapesInMultiTouchMode()) return;
 
             ClearAllSelection();
             _activeGeometryConstructionKind = kind;
+            _activeGeometryConstructionVariant = variant;
             _pendingGeometryConstructionDescriptor = null;
             _selectedGeometryConstructionDescriptor = null;
             _selectedGeometryConstructionStrokes = null;
