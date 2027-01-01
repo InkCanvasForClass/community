@@ -182,7 +182,9 @@ namespace Ink_Canvas.UInk
             if (width < 8) return;
             Vector u = UnitVector(xAxis, new Vector(1, 0));
             Vector v = Perpendicular(u);
-            double amplitude = Math.Abs(Vector.Multiply(amplitudePoint - origin, v));
+            double signedAmplitude = Vector.Multiply(amplitudePoint - origin, v);
+            if (signedAmplitude < 0) v = v * -1;
+            double amplitude = Math.Abs(signedAmplitude);
             if (amplitude < 3) return;
 
             AddAxis(paths, origin, u, width, width, v, ticks);
@@ -265,10 +267,11 @@ namespace Ink_Canvas.UInk
             Vector major = vertex - center;
             Vector conjugate = conjugateEnd - center;
             double a = major.Length;
-            double b = conjugate.Length;
-            if (a < 3 || b < 3) return;
+            if (a < 3) return;
             Vector u = UnitVector(major, new Vector(1, 0));
             Vector v = Perpendicular(u);
+            double b = Math.Abs(Vector.Multiply(conjugate, v));
+            if (b < 3) return;
             double c = Math.Sqrt(a * a + b * b);
             for (int side = -1; side <= 1; side += 2)
             {
