@@ -20,7 +20,8 @@ namespace Ink_Canvas.Helpers
     /// </summary>
     internal static class GeometryRecognitionWpfBackend
     {
-        private const double MinimumConfidence = 0.55;
+        private const double Minimum2DConfidence = 0.42;
+        private const double Minimum3DConfidence = 0.55;
 
         public static void Warmup()
         {
@@ -46,7 +47,7 @@ namespace Ink_Canvas.Helpers
                 return InkShapeRecognitionResult.Empty;
 
             var recognizer = new GeometryRecognizer(CreateOptions(recognize2D: true, recognize3D: false));
-            var recognition = recognizer.Recognize(snapshot.Strokes);
+            var recognition = recognizer.Recognize(NormalizeMultiStrokeEndpoints(snapshot.Strokes));
             return Map2DResult(snapshot, recognition, activeStrokeId);
         }
 
@@ -74,7 +75,7 @@ namespace Ink_Canvas.Helpers
 
             var recognition = await Task.Run(() =>
                 new GeometryRecognizer(CreateOptions(recognize2D: true, recognize3D: false))
-                    .Recognize(snapshot.Strokes)).ConfigureAwait(false);
+                    .Recognize(NormalizeMultiStrokeEndpoints(snapshot.Strokes))).ConfigureAwait(false);
 
             return await dispatcher.InvokeAsync(
                 () => Map2DResult(snapshot, recognition, activeStrokeId)).Task.ConfigureAwait(false);
@@ -125,7 +126,7 @@ namespace Ink_Canvas.Helpers
         {
             var candidate = recognition.Candidates.FirstOrDefault(shape =>
                 shape.Dimension == GeometryDimension.ThreeD &&
-                shape.Confidence >= MinimumConfidence &&
+                shape.Confidence >= Minimum3DConfidence &&
                 shape.SourceStrokes.Any(source => source.Id == activeStrokeId) &&
                 IsEnabled(shape.Kind, enableCuboid, enableSquarePyramid,
                     enableTriangularPrism, enableTetrahedron));
@@ -189,7 +190,7 @@ namespace Ink_Canvas.Helpers
                 contextStrokeCount,
                 strokesToRemove,
                 segments,
-                minimumConfidence: MinimumConfidence,
+                minimumConfidence: Minimum3DConfidence,
                 backendName: "GeometryRecognition 0.2.0");
         }
 
@@ -200,7 +201,9 @@ namespace Ink_Canvas.Helpers
                 Recognize2D = recognize2D,
                 Recognize3D = recognize3D,
                 RecognizeCurvedSolids = true,
-                MinimumConfidence = MinimumConfidence,
+                MinimumConfidence = recognize2D ? Minimum2DConfidence : Minimum3DConfidence,
+                VertexMergeDistance = recognize2D ? 36.0 : 28.0,
+                LinearResidualRatio = recognize2D ? 0.035 : 0.025,
                 CoordinateScale = 1.0
             };
         }
@@ -219,7 +222,7 @@ namespace Ink_Canvas.Helpers
             // eligible; otherwise an older shape in the rolling context can be chosen.
             var selected = recognition.Candidates
                 .Where(shape => shape.Dimension == GeometryDimension.TwoD)
-                .Where(shape => shape.Confidence >= MinimumConfidence)
+                .Where(shape => shape.Confidence >= Minimum2DConfidence)
                 .Where(shape => MapShapeName(shape.Kind) != null)
                 .Select(shape => new
                 {
@@ -332,6 +335,142 @@ namespace Ink_Canvas.Helpers
                    kind == ShapeKind.Parallelogram ||
                    kind == ShapeKind.Rhombus ||
                    kind == ShapeKind.Trapezoid;
+        }
+
+        /// <summary>
+        /// Multi-stroke WPF contours often miss exact endpoint coincidence by a few
+        /// pixels. Snap only reciprocal, unambiguous endpoint pairs in the immutable
+        /// recognizer snapshot; original WPF strokes and their provenance remain intact.
+        /// This is intentionally WPF-specific and does not alter saved/rendered ink.
+        /// </summary>
+        private static IReadOnlyList<GeometryRecognition.InkStroke> NormalizeMultiStrokeEndpoints(
+            IReadOnlyList<GeometryRecognition.InkStroke> strokes)
+        {
+            if (strokes == null || strokes.Count < 2)
+                return strokes ?? Array.Empty<GeometryRecognition.InkStroke>();
+
+            var lengths = new List<double>(strokes.Count);
+            foreach (var stroke in strokes)
+            {
+                double length = 0;
+                for (int i = 1; i < stroke.Points.Count; i++)
+                    length += GeoPoint2.Distance(stroke.Points[i - 1], stroke.Points[i]);
+                if (IsFinite(length) && length > 0)
+                    lengths.Add(length);
+            }
+
+            if (lengths.Count < 2)
+                return strokes;
+
+            lengths.Sort();
+            double medianLength = lengths[lengths.Count / 2];
+            double snapRadius = Math.Max(24.0, Math.Min(36.0, medianLength * 0.26));
+
+            var endpoints = new List<(int StrokeIndex, bool IsFirst, GeoPoint2 Position)>();
+            for (int strokeIndex = 0; strokeIndex < strokes.Count; strokeIndex++)
+            {
+                var stroke = strokes[strokeIndex];
+                if (stroke.IsClosed || stroke.Points.Count < 2)
+                    continue;
+
+                endpoints.Add((strokeIndex, true, stroke.Points[0]));
+                endpoints.Add((strokeIndex, false, stroke.Points[stroke.Points.Count - 1]));
+            }
+
+            if (endpoints.Count < 4)
+                return strokes;
+
+            var nearest = Enumerable.Repeat(-1, endpoints.Count).ToArray();
+            for (int i = 0; i < endpoints.Count; i++)
+            {
+                double bestDistance = snapRadius;
+                double secondDistance = double.MaxValue;
+                int bestIndex = -1;
+
+                for (int j = 0; j < endpoints.Count; j++)
+                {
+                    if (i == j || endpoints[i].StrokeIndex == endpoints[j].StrokeIndex)
+                        continue;
+
+                    double distance = GeoPoint2.Distance(
+                        endpoints[i].Position, endpoints[j].Position);
+                    if (distance < bestDistance)
+                    {
+                        secondDistance = bestDistance;
+                        bestDistance = distance;
+                        bestIndex = j;
+                    }
+                    else if (distance < secondDistance)
+                    {
+                        secondDistance = distance;
+                    }
+                }
+
+                // Equal/near-equal alternatives are deliberately left untouched:
+                // snapping an ambiguous endpoint could join two adjacent diagrams.
+                if (bestIndex >= 0 &&
+                    (secondDistance == double.MaxValue ||
+                     secondDistance - bestDistance >= Math.Max(4.0, bestDistance * 0.25)))
+                    nearest[i] = bestIndex;
+            }
+
+            var firstOverrides = new Dictionary<int, GeoPoint2>();
+            var lastOverrides = new Dictionary<int, GeoPoint2>();
+            for (int i = 0; i < nearest.Length; i++)
+            {
+                int partner = nearest[i];
+                if (partner <= i || nearest[partner] != i)
+                    continue;
+
+                GeoPoint2 midpoint = (endpoints[i].Position + endpoints[partner].Position) / 2.0;
+                var first = endpoints[i];
+                var second = endpoints[partner];
+                if (first.IsFirst)
+                    firstOverrides[first.StrokeIndex] = midpoint;
+                else
+                    lastOverrides[first.StrokeIndex] = midpoint;
+
+                if (second.IsFirst)
+                    firstOverrides[second.StrokeIndex] = midpoint;
+                else
+                    lastOverrides[second.StrokeIndex] = midpoint;
+            }
+
+            if (firstOverrides.Count == 0 && lastOverrides.Count == 0)
+                return strokes;
+
+            var normalized = new GeometryRecognition.InkStroke[strokes.Count];
+            for (int strokeIndex = 0; strokeIndex < strokes.Count; strokeIndex++)
+            {
+                var source = strokes[strokeIndex];
+                if (!firstOverrides.ContainsKey(strokeIndex) &&
+                    !lastOverrides.ContainsKey(strokeIndex))
+                {
+                    normalized[strokeIndex] = source;
+                    continue;
+                }
+
+                var samples = new InkSample[source.Samples.Count];
+                for (int pointIndex = 0; pointIndex < source.Samples.Count; pointIndex++)
+                {
+                    InkSample sample = source.Samples[pointIndex];
+                    GeoPoint2 position = sample.Position;
+                    if (pointIndex == 0 &&
+                        firstOverrides.TryGetValue(strokeIndex, out GeoPoint2 first))
+                        position = first;
+                    else if (pointIndex == source.Samples.Count - 1 &&
+                             lastOverrides.TryGetValue(strokeIndex, out GeoPoint2 last))
+                        position = last;
+
+                    samples[pointIndex] = new InkSample(
+                        position, sample.Pressure, sample.TimestampMilliseconds);
+                }
+
+                normalized[strokeIndex] = GeometryRecognition.InkStroke.FromSamples(
+                    samples, source.Id, source.IsClosed, source.LineStyle);
+            }
+
+            return normalized;
         }
 
         private static IReadOnlyList<GeoPoint2> NormalizePolygonVertices(
