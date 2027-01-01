@@ -1124,28 +1124,20 @@ namespace Ink_Canvas
                                     var endP = new Point(result.Centroid.X + result.ShapeWidth / 2,
                                         result.Centroid.Y + result.ShapeHeight / 2);
 
-                                    // WinRT 返回的热点顺序/方向不稳定时，用点集反推 IACore 风格椭圆参数（中心/长短轴/方向/四个端点）
+                                    // GeometryRecognition already supplies the fitted conic axis controls.
+                                    // Legacy engines retain their previous ink-based ellipse estimate.
+                                    Point ellipseCentroid;
+                                    double ellipseA, ellipseB, ellipseThetaRad;
+                                    Point ellipseMajor0, ellipseMajor1, ellipseMinor0, ellipseMinor1;
                                     var hasEllipseParams = shapeMode == ShapeRecognitionEngineMode.GeometryRecognition
                                         ? TryGetEllipseParamsFromRecognizedHotPoints(
                                             result.HotPoints,
-                                            out var ellipseCentroid,
-                                            out var ellipseA,
-                                            out var ellipseB,
-                                            out var ellipseThetaRad,
-                                            out var ellipseMajor0,
-                                            out var ellipseMajor1,
-                                            out var ellipseMinor0,
-                                            out var ellipseMinor1)
+                                            out ellipseCentroid, out ellipseA, out ellipseB, out ellipseThetaRad,
+                                            out ellipseMajor0, out ellipseMajor1, out ellipseMinor0, out ellipseMinor1)
                                         : TryEstimateEllipseParamsFromStrokes(
                                             result.StrokesToRemove,
-                                            out ellipseCentroid,
-                                            out ellipseA,
-                                            out ellipseB,
-                                            out ellipseThetaRad,
-                                            out ellipseMajor0,
-                                            out ellipseMajor1,
-                                            out ellipseMinor0,
-                                            out ellipseMinor1);
+                                            out ellipseCentroid, out ellipseA, out ellipseB, out ellipseThetaRad,
+                                            out ellipseMajor0, out ellipseMajor1, out ellipseMinor0, out ellipseMinor1);
 
                                     foreach (var circle in circles)
                                         //判断是否画同心椭圆
