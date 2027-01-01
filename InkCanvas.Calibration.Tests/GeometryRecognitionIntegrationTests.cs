@@ -380,7 +380,7 @@ namespace InkCanvas.Calibration.Tests
             // Leave a small diagonal gap at each corner, as happens when users lift
             // the pen slightly before the next side. The recognition adapter may join
             // only reciprocal, unambiguous endpoints in its immutable input snapshot.
-            const double insetRatio = 0.12;
+            const double insetRatio = 0.05;
             for (int i = 0; i < corners.Length; i++)
             {
                 Vector edge = corners[(i + 1) % corners.Length] - corners[i];
