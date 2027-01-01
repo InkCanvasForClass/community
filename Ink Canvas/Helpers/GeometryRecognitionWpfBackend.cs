@@ -46,14 +46,16 @@ namespace Ink_Canvas.Helpers
             if (ownerDispatcher == null)
                 throw new ArgumentNullException(nameof(ownerDispatcher));
 
-            var snapshot = WpfInkStrokeAdapter.Capture(sourceStrokes, ownerDispatcher);
+            var snapshot = CaptureWpfSnapshot(sourceStrokes, ownerDispatcher);
             string activeStrokeId = null;
             if (activeStroke != null &&
                 !snapshot.TryGetStrokeId(activeStroke, out activeStrokeId))
                 return InkShapeRecognitionResult.Empty;
 
+            var normalizedStrokes = NormalizeMultiStrokeEndpoints(snapshot.Strokes);
             var recognizer = new GeometryRecognizer(CreateOptions(recognize2D: true, recognize3D: false));
-            var recognition = recognizer.Recognize(NormalizeMultiStrokeEndpoints(snapshot.Strokes));
+            var recognition = recognizer.Recognize(normalizedStrokes);
+            Log2DCoreResult(snapshot, normalizedStrokes, recognition, activeStrokeId);
             return Map2DResult(snapshot, recognition, activeStrokeId);
         }
 
@@ -77,16 +79,18 @@ namespace Ink_Canvas.Helpers
             if (!ownerDispatcher.CheckAccess())
                 throw new InvalidOperationException("GeometryRecognition must capture WPF strokes on their owning Dispatcher.");
 
-            var snapshot = WpfInkStrokeAdapter.Capture(sourceStrokes, ownerDispatcher);
+            var snapshot = CaptureWpfSnapshot(sourceStrokes, ownerDispatcher);
             string activeStrokeId = null;
             if (activeStroke != null &&
                 !snapshot.TryGetStrokeId(activeStroke, out activeStrokeId))
                 return InkShapeRecognitionResult.Empty;
 
+            var normalizedStrokes = NormalizeMultiStrokeEndpoints(snapshot.Strokes);
             var recognition = await Task.Run(() =>
                 new GeometryRecognizer(CreateOptions(recognize2D: true, recognize3D: false))
-                    .Recognize(NormalizeMultiStrokeEndpoints(snapshot.Strokes))).ConfigureAwait(false);
+                    .Recognize(normalizedStrokes)).ConfigureAwait(false);
 
+            Log2DCoreResult(snapshot, normalizedStrokes, recognition, activeStrokeId);
             return await ownerDispatcher.InvokeAsync(
                 () => Map2DResult(snapshot, recognition, activeStrokeId)).Task.ConfigureAwait(false);
         }
@@ -228,6 +232,7 @@ namespace Ink_Canvas.Helpers
                 Recognize2D = recognize2D,
                 Recognize3D = recognize3D,
                 RecognizeCurvedSolids = true,
+                EnableDiagnostics = true,
                 MinimumConfidence = recognize2D ? Minimum2DConfidence : Minimum3DConfidence,
                 VertexMergeDistance = recognize2D ? 36.0 : 28.0,
                 LinearResidualRatio = recognize2D ? 0.035 : 0.025,
@@ -247,27 +252,56 @@ namespace Ink_Canvas.Helpers
             // hide a stronger usable candidate. When the caller identifies the stroke
             // just completed, only candidates containing that exact source stroke are
             // eligible; otherwise an older shape in the rolling context can be chosen.
-            var selected = recognition.Candidates
-                .Where(shape => shape.Dimension == GeometryDimension.TwoD)
-                .Where(shape => shape.Confidence >= Minimum2DConfidence)
-                .Where(shape => MapShapeName(shape.Kind) != null)
-                .Select(shape => new
+            var evaluated = recognition.Candidates.Select(shape =>
+            {
+                var sources = snapshot.ResolveSourceStrokes(shape);
+                bool hasActiveStroke = string.IsNullOrEmpty(activeStrokeId) ||
+                    shape.SourceStrokes.Any(source => source.Id == activeStrokeId);
+                string rejection = shape.Dimension != GeometryDimension.TwoD
+                    ? "wrong-dimension"
+                    : shape.Confidence < Minimum2DConfidence
+                        ? "below-confidence"
+                        : MapShapeName(shape.Kind) == null
+                            ? "unsupported-kind"
+                            : sources.Count == 0
+                                ? "source-map-empty"
+                                : !hasActiveStroke
+                                    ? "active-stroke-not-in-candidate"
+                                    : null;
+                return new
                 {
                     Shape = shape,
-                    Sources = snapshot.ResolveSourceStrokes(shape)
-                })
-                .Where(item => item.Sources.Count > 0)
-                .Where(item => string.IsNullOrEmpty(activeStrokeId) ||
-                    item.Shape.SourceStrokes.Any(source => source.Id == activeStrokeId))
+                    Sources = sources,
+                    Rejection = rejection
+                };
+            }).ToArray();
+
+            WriteRecognitionLog(
+                "[GeometryRecognition 2D/Map] candidates=" +
+                (evaluated.Length == 0
+                    ? "none"
+                    : string.Join(" | ", evaluated.Take(16).Select(item =>
+                        $"{item.Shape.Dimension}/{item.Shape.Kind} conf={item.Shape.Confidence:P1}" +
+                        $" src={item.Shape.SourceStrokes.Count}/{item.Sources.Count}" +
+                        $" v={item.Shape.Vertices.Count} hp={item.Shape.HotPoints.Count}" +
+                        $" => {item.Rejection ?? "eligible"}"))));
+
+            var selected = evaluated
+                .Where(item => item.Rejection == null)
                 .OrderByDescending(item => IsSemantic2DShape(item.Shape.Kind))
                 // Prefer concrete, correctable shape classes over the generic Polygon
-                // fallback when both describe the same multi-stroke contour.
+                // fallback when both describe the same contour.
                 .ThenByDescending(item => IsSpecific2DShape(item.Shape.Kind))
                 .ThenByDescending(item => item.Shape.Confidence)
                 .FirstOrDefault();
 
             if (selected == null)
+            {
+                WriteRecognitionLog(
+                    $"[GeometryRecognition 2D/Map] no correctable candidate; active={activeStrokeId ?? "(not specified)"}, " +
+                    $"inputStrokes={snapshot.Strokes.Count}.");
                 return InkShapeRecognitionResult.Empty;
+            }
 
             var candidate = selected.Shape;
             var sourceStrokes = selected.Sources;
@@ -283,7 +317,12 @@ namespace Ink_Canvas.Helpers
 
             if (points.Count < 2 ||
                 (IsQuadrilateral2DShape(candidate.Kind) && points.Count != 4))
+            {
+                WriteRecognitionLog(
+                    $"[GeometryRecognition 2D/Map] reject {candidate.Kind}: invalid hot-point count={points.Count}, " +
+                    $"vertices={candidate.Vertices.Count}, sourceStrokes={sourceStrokes.Count}.");
                 return InkShapeRecognitionResult.Empty;
+            }
 
             double minX = points.Min(point => point.X);
             double maxX = points.Max(point => point.X);
@@ -292,7 +331,29 @@ namespace Ink_Canvas.Helpers
             double width = maxX - minX;
             double height = maxY - minY;
             if (!IsFinite(width) || !IsFinite(height) || width <= 0 || height <= 0)
+            {
+                WriteRecognitionLog(
+                    $"[GeometryRecognition 2D/Map] reject {candidate.Kind}: invalid bounds {width:0.##}x{height:0.##}.");
                 return InkShapeRecognitionResult.Empty;
+            }
+
+            WpfPoint centroid = new WpfPoint((minX + maxX) / 2.0, (minY + maxY) / 2.0);
+            if (candidate.Kind == ShapeKind.Circle)
+            {
+                // Circle correction must not inherit an oval aspect ratio from rough ink bounds.
+                double diameter = (width + height) / 2.0;
+                width = diameter;
+                height = diameter;
+            }
+            else if (candidate.Kind == ShapeKind.Ellipse &&
+                     TryBuildEllipseAxisHotPoints(sourceStrokes, out var ellipseCenter,
+                         out var ellipseMajor, out var ellipseMinor, out var ellipseHotPoints))
+            {
+                centroid = ellipseCenter;
+                width = ellipseMajor * 2.0;
+                height = ellipseMinor * 2.0;
+                points = ellipseHotPoints;
+            }
 
             var hotPoints = snapshot.CreateFrozenPointCollection(points);
 
@@ -308,13 +369,192 @@ namespace Ink_Canvas.Helpers
             if (shapeName == "Polygon" && hotPoints.Count == 4)
                 shapeName = "Quadrilateral";
 
-            return new InkShapeRecognitionResult(
+            var mappedResult = new InkShapeRecognitionResult(
                 shapeName,
-                new WpfPoint((minX + maxX) / 2.0, (minY + maxY) / 2.0),
+                centroid,
                 hotPoints,
                 width,
                 height,
                 associatedStrokes);
+
+            WriteRecognitionLog(
+                $"[GeometryRecognition 2D/Map] selected={candidate.Dimension}/{candidate.Kind}->{shapeName}, " +
+                $"confidence={candidate.Confidence:P1}, sourceStrokes={associatedStrokes.Count}, " +
+                $"vertices={candidate.Vertices.Count}, hotPoints={hotPoints.Count}, size={width:0.#}x{height:0.#}, " +
+                $"center=({centroid.X:0.#},{centroid.Y:0.#}), detail={candidate.Diagnostic ?? "(none)"}.");
+            return mappedResult;
+        }
+
+        private static WpfInkStrokeSnapshot CaptureWpfSnapshot(
+            StrokeCollection sourceStrokes,
+            Dispatcher ownerDispatcher)
+        {
+            var captureOptions = new WpfInkStrokeCaptureOptions
+            {
+                // WPF's default closure cutoff is capped at 8 px. A single continuous
+                // triangle/circle often finishes a little short of its start; use a
+                // bounded path-length-aware override, while leaving clearly open traces
+                // to the adapter's normal closure detector.
+                ClosedOverrideSelector = (stroke, _) =>
+                {
+                    var stylusPoints = stroke?.StylusPoints;
+                    if (stylusPoints == null || stylusPoints.Count < 8)
+                        return null;
+
+                    double pathLength = 0;
+                    for (int i = 1; i < stylusPoints.Count; i++)
+                    {
+                        double dx = stylusPoints[i].X - stylusPoints[i - 1].X;
+                        double dy = stylusPoints[i].Y - stylusPoints[i - 1].Y;
+                        pathLength += Math.Sqrt(dx * dx + dy * dy);
+                    }
+
+                    if (!IsFinite(pathLength) || pathLength < 60)
+                        return null;
+
+                    double dxEnd = stylusPoints[0].X - stylusPoints[stylusPoints.Count - 1].X;
+                    double dyEnd = stylusPoints[0].Y - stylusPoints[stylusPoints.Count - 1].Y;
+                    double endpointGap = Math.Sqrt(dxEnd * dxEnd + dyEnd * dyEnd);
+                    double adaptiveTolerance = Math.Min(36.0, Math.Max(8.0, pathLength * 0.055));
+                    return endpointGap <= adaptiveTolerance ? (bool?)true : null;
+                }
+            };
+
+            return WpfInkStrokeAdapter.Capture(sourceStrokes, ownerDispatcher, captureOptions);
+        }
+
+        private static void Log2DCoreResult(
+            WpfInkStrokeSnapshot snapshot,
+            IReadOnlyList<GeometryRecognition.InkStroke> normalizedStrokes,
+            RecognitionResult recognition,
+            string activeStrokeId)
+        {
+            string input = string.Join(", ", normalizedStrokes.Take(20).Select(stroke =>
+                $"{stroke.Id}:{stroke.Points.Count}p/{(stroke.IsClosed ? "closed" : "open")}"));
+            string candidates = recognition.Candidates.Count == 0
+                ? "none"
+                : string.Join(" | ", recognition.Candidates.Take(16).Select(shape =>
+                    $"{shape.Dimension}/{shape.Kind}={shape.Confidence:P1}" +
+                    $" src={shape.SourceStrokes.Count} v={shape.Vertices.Count}" +
+                    $" hp={shape.HotPoints.Count} e={shape.Edges.Count}" +
+                    (string.IsNullOrWhiteSpace(shape.Diagnostic) ? "" : $" [{shape.Diagnostic}]")));
+
+            var d = recognition.Diagnostics;
+            string diagnostics = d == null
+                ? "diagnostics=off"
+                : $"graph={d.GraphVertexCount}v/{d.GraphEdgeCount}e/{d.GraphConnectedComponentCount}cc" +
+                  $", cycles={d.TwoDCycleCount}, cycleStates={d.TwoDCycleSearchVisitedStates}" +
+                  $", line={d.TwoDLinearStrokeCount}/{d.TwoDStrokeCount}" +
+                  $", circleFits={d.TwoDCircleFitAttempts}, ellipseFits={d.TwoDEllipseFitAttempts}" +
+                  $", ellipsePreflight={d.TwoDEllipsePreflightAcceptedCount}/{d.TwoDEllipsePreflightCount}" +
+                  $", ellipseReject={d.TwoDEllipsePreflightTooFewPointsRejectCount}few/" +
+                  $"{d.TwoDEllipsePreflightDegenerateRejectCount}deg/" +
+                  $"{d.TwoDEllipsePreflightAngularCoverageRejectCount}coverage" +
+                  $", curvatureReject={d.TwoDEllipseCurvatureRejectCount}" +
+                  $", suppressed={d.TwoDContourAlternativeSuppressionCount}" +
+                  $", arcLoops={d.TwoDArcEndpointLoopCount}" +
+                  $", build={d.GraphBuildTotalMilliseconds:0.0}ms, 2D={d.TwoDRecognitionMilliseconds:0.0}ms";
+
+            WriteRecognitionLog(
+                $"[GeometryRecognition 2D/Core] input={snapshot.Strokes.Count} strokes [{input}], " +
+                $"active={activeStrokeId ?? "(none)"}, candidates={recognition.Candidates.Count}: {candidates}; {diagnostics}.");
+        }
+
+        private static void WriteRecognitionLog(string message)
+        {
+            try
+            {
+                LogHelper.WriteLogToFile(message, LogHelper.LogType.Info);
+            }
+            catch
+            {
+                // Diagnostics must never interfere with pen-up recognition.
+            }
+        }
+
+        private static bool TryBuildEllipseAxisHotPoints(
+            IReadOnlyList<Stroke> sourceStrokes,
+            out WpfPoint center,
+            out double majorRadius,
+            out double minorRadius,
+            out IReadOnlyList<GeoPoint2> hotPoints)
+        {
+            center = new WpfPoint();
+            majorRadius = 0;
+            minorRadius = 0;
+            hotPoints = Array.Empty<GeoPoint2>();
+
+            var raw = sourceStrokes
+                .Where(stroke => stroke?.StylusPoints != null)
+                .SelectMany(stroke => stroke.StylusPoints)
+                .Select(point => new GeoPoint2(point.X, point.Y))
+                .Where(point => point.IsFinite)
+                .ToArray();
+            if (raw.Length < 20)
+                return false;
+
+            double meanX = raw.Average(point => point.X);
+            double meanY = raw.Average(point => point.Y);
+            double covarianceXX = 0;
+            double covarianceYY = 0;
+            double covarianceXY = 0;
+            foreach (var point in raw)
+            {
+                double dx = point.X - meanX;
+                double dy = point.Y - meanY;
+                covarianceXX += dx * dx;
+                covarianceYY += dy * dy;
+                covarianceXY += dx * dy;
+            }
+
+            double angle = 0.5 * Math.Atan2(
+                2.0 * covarianceXY, covarianceXX - covarianceYY);
+            var majorAxis = new GeoPoint2(Math.Cos(angle), Math.Sin(angle));
+            var minorAxis = new GeoPoint2(-majorAxis.Y, majorAxis.X);
+            double minMajor = double.MaxValue;
+            double maxMajor = double.MinValue;
+            double minMinor = double.MaxValue;
+            double maxMinor = double.MinValue;
+            foreach (var point in raw)
+            {
+                var relative = point - new GeoPoint2(meanX, meanY);
+                double majorProjection = GeoPoint2.Dot(relative, majorAxis);
+                double minorProjection = GeoPoint2.Dot(relative, minorAxis);
+                minMajor = Math.Min(minMajor, majorProjection);
+                maxMajor = Math.Max(maxMajor, majorProjection);
+                minMinor = Math.Min(minMinor, minorProjection);
+                maxMinor = Math.Max(maxMinor, minorProjection);
+            }
+
+            majorRadius = (maxMajor - minMajor) / 2.0;
+            minorRadius = (maxMinor - minMinor) / 2.0;
+            if (!IsFinite(majorRadius) || !IsFinite(minorRadius) ||
+                majorRadius < 6 || minorRadius < 6)
+                return false;
+
+            double centerMajor = (minMajor + maxMajor) / 2.0;
+            double centerMinor = (minMinor + maxMinor) / 2.0;
+            var centerValue = new GeoPoint2(meanX, meanY) +
+                              majorAxis * centerMajor + minorAxis * centerMinor;
+            if (majorRadius < minorRadius)
+            {
+                double radius = majorRadius;
+                majorRadius = minorRadius;
+                minorRadius = radius;
+                var axis = majorAxis;
+                majorAxis = minorAxis;
+                minorAxis = axis * -1.0;
+            }
+
+            center = new WpfPoint(centerValue.X, centerValue.Y);
+            hotPoints = new[]
+            {
+                centerValue - majorAxis * majorRadius,
+                centerValue - minorAxis * minorRadius,
+                centerValue + majorAxis * majorRadius,
+                centerValue + minorAxis * minorRadius
+            };
+            return true;
         }
 
         private static bool IsSemantic2DShape(ShapeKind kind)
