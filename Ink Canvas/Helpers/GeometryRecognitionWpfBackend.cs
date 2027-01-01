@@ -409,7 +409,12 @@ namespace Ink_Canvas.Helpers
                         endpoints[i].Position, endpoints[j].Position);
                     if (distance < bestDistance)
                     {
-                        secondDistance = bestDistance;
+                        // The radius is only a search cutoff, not a competing endpoint.
+                        // Record a second-nearest candidate only after a real best match
+                        // has already been found; otherwise valid near-limit gaps are
+                        // incorrectly rejected as ambiguous.
+                        if (bestIndex >= 0)
+                            secondDistance = bestDistance;
                         bestDistance = distance;
                         bestIndex = j;
                     }
