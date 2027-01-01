@@ -66,6 +66,42 @@ namespace InkCanvas.Calibration.Tests.UInk
                 new { Kind = GeometryConstructionKind.Box, Points = new[] { new Point(370, 360), new Point(560, 360), new Point(370, 150), new Point(470, 260) } }
             };
 
+            var coordinateOrigin = new Point(300, 300);
+            var coordinateHandles = new[] { coordinateOrigin, new Point(500, 300), new Point(300, 100) };
+            foreach (int variant in new[] { 11, 12, 13, 14 })
+            {
+                var coordinatePaths = GeometryConstructionModel.Build(
+                    GeometryConstructionKind.Coordinate2D, coordinateHandles, 6, false, variant);
+                c.That(coordinatePaths.Count >= 6, "coordinate system " + variant + " creates its two axes");
+                if (coordinatePaths.Count >= 6)
+                {
+                    bool positiveXOnly = variant == 12 || variant == 14;
+                    bool positiveYOnly = variant == 13 || variant == 14;
+                    c.Equal(positiveXOnly ? coordinateOrigin : new Point(210, 300),
+                        coordinatePaths[0].Points[0], "coordinate system " + variant + " preserves X axis extent");
+                    c.Equal(positiveYOnly ? coordinateOrigin : new Point(300, 390),
+                        coordinatePaths[3].Points[0], "coordinate system " + variant + " preserves Y axis extent");
+                }
+            }
+
+            var coordinate3D = GeometryConstructionDescriptor.FromDrag(
+                GeometryConstructionKind.Coordinate3D, new Point(300, 350), new Point(500, 150), 17);
+            c.That(coordinate3D != null, "coordinate system 5 maps to the parametric 3D model");
+            if (coordinate3D != null)
+            {
+                c.Equal(17, coordinate3D.CoordinateVariant, "coordinate system 5 stores its legacy variant");
+                var coordinate3DPaths = GeometryConstructionModel.Build(
+                    coordinate3D.Kind, coordinate3D.GetHandlePoints(), coordinate3D.PolygonSides,
+                    false, coordinate3D.CoordinateVariant);
+                c.That(coordinate3DPaths.Count >= 9, "coordinate system 5 creates all three axes");
+                if (coordinate3DPaths.Count >= 9)
+                {
+                    c.Equal(new Point(300, 350), coordinate3DPaths[0].Points[0], "coordinate system 5 positive X starts at origin");
+                    c.Equal(new Point(300, 350), coordinate3DPaths[3].Points[0], "coordinate system 5 positive Y starts at origin");
+                    c.Equal(new Point(300, 350), coordinate3DPaths[6].Points[0], "coordinate system 5 positive Z starts at origin");
+                }
+            }
+
             var sinePaths = GeometryConstructionModel.Build(GeometryConstructionKind.Sine,
                 new[] { center, new Point(710, 270), new Point(480, 180) }, 6, false);
             c.That(sinePaths.Count > 3, "sine construction includes both axes and a curve");
