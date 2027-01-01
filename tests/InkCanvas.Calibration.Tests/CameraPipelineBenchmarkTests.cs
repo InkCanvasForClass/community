@@ -41,6 +41,8 @@ namespace InkCanvas.Calibration.Tests
             Format.B8G8R8A8_UNorm,
             Format.B8G8R8X8_UNorm
         };
+        private const long MaxAutoSyntheticPixels = 4096L * 2160L;
+        private const int MaxAutoSyntheticDimension = 4096;
         private static bool _forceManualExposure;
 
         public static bool TryDispatch(string[] args, out int exitCode)
@@ -78,7 +80,7 @@ namespace InkCanvas.Calibration.Tests
             int seconds = ParseIntArgument(args, "--seconds", 5);
             string mode = ArgumentValue(args, "--mode") ?? "probe";
             _forceManualExposure =
-                Array.IndexOf(args, "--manual-exposure") >= 0;
+                Array.IndexOf(args, "--auto-exposure") < 0;
 
             if (string.Equals(mode, "synthetic", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(mode, "synthetic-matrix", StringComparison.OrdinalIgnoreCase))
@@ -169,9 +171,10 @@ namespace InkCanvas.Calibration.Tests
                     : new List<string> { requestedCamera };
             }
 
-            CameraFormatCapability cameraTopMode = null;
-            string cameraTopModeName = null;
-            bool useSingleCameraTarget = cameras.Count == 1;
+            var cameraTopModes =
+                new List<(string Camera, CameraFormatCapability Mode)>();
+            var cameraMaxFrames =
+                new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             int captureSeconds = Math.Clamp(seconds, 2, 3);
             string formatFilter = ArgumentValue(args, "--format");
             foreach (string camera in cameras)
@@ -190,24 +193,21 @@ namespace InkCanvas.Calibration.Tests
                         .ToList();
                 }
 
-                if (useSingleCameraTarget)
+                CameraFormatCapability topMode = capabilities
+                    .Where(c => c.Width > 0 && c.Height > 0
+                        && c.Fps > 0 && double.IsFinite(c.Fps))
+                    .OrderByDescending(c => (long)c.Width * c.Height)
+                    .ThenByDescending(c => c.Fps)
+                    .FirstOrDefault();
+                if (topMode != null)
                 {
-                    CameraFormatCapability topMode = capabilities
-                        .Where(c => c.Width > 0 && c.Height > 0
-                            && c.Fps > 0 && double.IsFinite(c.Fps))
-                        .OrderByDescending(c => (long)c.Width * c.Height)
-                        .ThenByDescending(c => c.Fps)
-                        .FirstOrDefault();
-                    if (topMode != null)
-                    {
-                        cameraTopMode = topMode;
-                        cameraTopModeName = camera;
-                    }
+                    cameraTopModes.Add((camera, topMode));
                 }
 
+                int maxFrames = 0;
                 foreach (CameraFormatCapability capability in capabilities)
                 {
-                    RunCapture(
+                    CaptureStats stats = RunCapture(
                         camera,
                         capability.Width,
                         capability.Height,
@@ -216,7 +216,14 @@ namespace InkCanvas.Calibration.Tests
                         capability.FormatName,
                         "samplecb-noop",
                         captureSeconds);
+                    if (stats != null)
+                    {
+                        maxFrames = (int)Math.Min(
+                            int.MaxValue,
+                            Math.Max(maxFrames, stats.Frames));
+                    }
                 }
+                cameraMaxFrames[camera] = maxFrames;
 
                 CameraFormatCapability heaviest = capabilities
                     .OrderByDescending(c => (double)c.Width * c.Height * c.Fps)
@@ -248,110 +255,162 @@ namespace InkCanvas.Calibration.Tests
             if (Array.IndexOf(args, "--camera-only") >= 0)
                 return;
 
-            int presentationWidth =
-                requestedWidth ?? cameraTopMode?.Width ?? 3840;
-            int presentationHeight =
-                requestedHeight ?? cameraTopMode?.Height ?? 2160;
-            double presentationFps =
-                requestedFps ?? cameraTopMode?.Fps ?? 60d;
             bool hasExplicitTarget = requestedWidth.HasValue
                 || requestedHeight.HasValue
                 || requestedFps.HasValue;
-            bool usingCameraTop = cameraTopMode != null
-                && (!requestedWidth.HasValue
-                    || !requestedHeight.HasValue
-                    || !requestedFps.HasValue);
-            string targetSource;
-            if (usingCameraTop && hasExplicitTarget)
+            var presentationTargets = new List<PresentationTarget>();
+            if (hasExplicitTarget)
             {
-                targetSource =
-                    $"explicit override + camera-top \"{cameraTopModeName}\"";
-            }
-            else if (usingCameraTop)
-            {
-                targetSource =
-                    $"camera-top \"{cameraTopModeName}\" {cameraTopMode.FormatName} mode";
-            }
-            else if (hasExplicitTarget)
-            {
-                targetSource = "explicit --width/--height/--fps";
+                (string Camera, CameraFormatCapability Mode) singleCameraMode =
+                    cameraTopModes.Count == 1
+                        ? cameraTopModes[0]
+                        : default;
+                int presentationWidth =
+                    requestedWidth ?? singleCameraMode.Mode?.Width ?? 3840;
+                int presentationHeight =
+                    requestedHeight ?? singleCameraMode.Mode?.Height ?? 2160;
+                double presentationFps =
+                    requestedFps ?? singleCameraMode.Mode?.Fps ?? 60d;
+                string targetSource = "explicit --width/--height/--fps";
+                if (singleCameraMode.Mode != null
+                    && (!requestedWidth.HasValue
+                        || !requestedHeight.HasValue
+                        || !requestedFps.HasValue))
+                {
+                    targetSource +=
+                        $" + camera-top \"{singleCameraMode.Camera}\"";
+                }
+                presentationTargets.Add(new PresentationTarget(
+                    presentationWidth,
+                    presentationHeight,
+                    presentationFps,
+                    targetSource));
             }
             else
             {
-                targetSource =
-                    "default 4K60 (pass one --camera name to use its camera-top mode)";
-            }
-            string targetDimensions =
-                $"{presentationWidth}x{presentationHeight}@";
-            string targetFpsText = presentationFps.ToString(
-                "0.###", CultureInfo.InvariantCulture);
-            string syntheticVariant =
-                ArgumentValue(args, "--variant") ?? "core";
-            string widthText =
-                presentationWidth.ToString(CultureInfo.InvariantCulture);
-            string heightText =
-                presentationHeight.ToString(CultureInfo.InvariantCulture);
+                presentationTargets.Add(new PresentationTarget(
+                    3840, 2160, 60d, "baseline 4K60"));
+                foreach (var (camera, mode) in cameraTopModes)
+                {
+                    if (mode.Width > MaxAutoSyntheticDimension
+                        || mode.Height > MaxAutoSyntheticDimension
+                        || (long)mode.Width * mode.Height > MaxAutoSyntheticPixels)
+                    {
+                        Console.WriteLine();
+                        Console.WriteLine(
+                            $"  [skip GPU target] camera-top \"{camera}\" " +
+                            $"{mode.Width}x{mode.Height}@{mode.Fps:F3} exceeds the " +
+                            "automatic 4K matrix limit; all capture modes for this " +
+                            "camera were still tested.");
+                        continue;
+                    }
 
-            Console.WriteLine();
-            Console.WriteLine(
-                $"== presentation target: {targetDimensions}{targetFpsText} fps " +
-                $"({targetSource}) ==");
-            Console.WriteLine(
-                $"== synthetic presentation matrix: " +
-                $"{targetDimensions}{targetFpsText} fps ==");
+                    cameraMaxFrames.TryGetValue(camera, out int maxFrames);
+                    if (maxFrames < 2)
+                    {
+                        Console.WriteLine();
+                        Console.WriteLine(
+                            $"  [skip GPU target] camera-top \"{camera}\" " +
+                            $"delivered at most {maxFrames} frame(s) during capture; " +
+                            "treated as inactive.");
+                        continue;
+                    }
+
+                    PresentationTarget existing = presentationTargets
+                        .FirstOrDefault(t => t.Matches(
+                            mode.Width, mode.Height, mode.Fps));
+                    if (existing != null)
+                    {
+                        existing.AddCameraTop(camera, mode.FormatName);
+                        continue;
+                    }
+
+                    var target = new PresentationTarget(
+                        mode.Width,
+                        mode.Height,
+                        mode.Fps,
+                        "camera-top");
+                    target.AddCameraTop(camera, mode.FormatName);
+                    presentationTargets.Add(target);
+                }
+            }
+
+            string syntheticVariant =
+                ArgumentValue(args, "--variant") ?? "all";
             int synthSeconds = Math.Clamp(seconds, 2, 3);
             string commonSeconds = synthSeconds.ToString(CultureInfo.InvariantCulture);
-            if (Environment.OSVersion.Version >= new Version(6, 2))
-            {
-                SyntheticVideoPipelineBenchmark.Run(new[]
-                {
-                    "--mode", "synthetic",
-                    "--presenter", "dcomp",
-                    "--variant", syntheticVariant,
-                    "--feature-level", "auto",
-                    "--width", widthText,
-                    "--height", heightText,
-                    "--fps", targetFpsText,
-                    "--seconds", commonSeconds
-                });
-                SyntheticVideoPipelineBenchmark.Run(new[]
-                {
-                    "--mode", "synthetic",
-                    "--presenter", "hwnd",
-                    "--variant", syntheticVariant,
-                    "--feature-level", "auto",
-                    "--width", widthText,
-                    "--height", heightText,
-                    "--fps", targetFpsText,
-                    "--seconds", commonSeconds
-                });
-            }
-            else
-            {
-                SyntheticVideoPipelineBenchmark.Run(new[]
-                {
-                    "--mode", "synthetic",
-                    "--presenter", "hwnd",
-                    "--variant", syntheticVariant,
-                    "--feature-level", "auto",
-                    "--width", widthText,
-                    "--height", heightText,
-                    "--fps", targetFpsText,
-                    "--seconds", commonSeconds
-                });
-            }
 
-            SyntheticVideoPipelineBenchmark.Run(new[]
+            foreach (PresentationTarget target in presentationTargets)
             {
-                "--mode", "synthetic",
-                "--presenter", "hwnd",
-                "--variant", syntheticVariant,
-                "--feature-level", "10",
-                "--width", widthText,
-                "--height", heightText,
-                "--fps", targetFpsText,
-                "--seconds", commonSeconds
-            });
+                string targetDimensions =
+                    $"{target.Width}x{target.Height}@";
+                string targetFpsText = target.Fps.ToString(
+                    "0.###", CultureInfo.InvariantCulture);
+                string widthText =
+                    target.Width.ToString(CultureInfo.InvariantCulture);
+                string heightText =
+                    target.Height.ToString(CultureInfo.InvariantCulture);
+
+                Console.WriteLine();
+                Console.WriteLine(
+                    $"== presentation target: {targetDimensions}{targetFpsText} fps " +
+                    $"({target.Description}) ==");
+                Console.WriteLine(
+                    $"== synthetic presentation matrix: " +
+                    $"{targetDimensions}{targetFpsText} fps " +
+                    $"variants={syntheticVariant} ==");
+                if (Environment.OSVersion.Version >= new Version(6, 2))
+                {
+                    SyntheticVideoPipelineBenchmark.Run(new[]
+                    {
+                        "--mode", "synthetic",
+                        "--presenter", "dcomp",
+                        "--variant", syntheticVariant,
+                        "--feature-level", "auto",
+                        "--width", widthText,
+                        "--height", heightText,
+                        "--fps", targetFpsText,
+                        "--seconds", commonSeconds
+                    });
+                    SyntheticVideoPipelineBenchmark.Run(new[]
+                    {
+                        "--mode", "synthetic",
+                        "--presenter", "hwnd",
+                        "--variant", syntheticVariant,
+                        "--feature-level", "auto",
+                        "--width", widthText,
+                        "--height", heightText,
+                        "--fps", targetFpsText,
+                        "--seconds", commonSeconds
+                    });
+                }
+                else
+                {
+                    SyntheticVideoPipelineBenchmark.Run(new[]
+                    {
+                        "--mode", "synthetic",
+                        "--presenter", "hwnd",
+                        "--variant", syntheticVariant,
+                        "--feature-level", "auto",
+                        "--width", widthText,
+                        "--height", heightText,
+                        "--fps", targetFpsText,
+                        "--seconds", commonSeconds
+                    });
+                }
+
+                SyntheticVideoPipelineBenchmark.Run(new[]
+                {
+                    "--mode", "synthetic",
+                    "--presenter", "hwnd",
+                    "--variant", syntheticVariant,
+                    "--feature-level", "10",
+                    "--width", widthText,
+                    "--height", heightText,
+                    "--fps", targetFpsText,
+                    "--seconds", commonSeconds
+                });
+            }
         }
 
         private static string AutoSelectCamera()
@@ -915,7 +974,7 @@ namespace InkCanvas.Calibration.Tests
             return capabilities;
         }
 
-        private static void RunCapture(
+        private static CaptureStats RunCapture(
             string cameraName,
             int requestedWidth,
             int requestedHeight,
@@ -925,6 +984,7 @@ namespace InkCanvas.Calibration.Tests
             string mode,
             int seconds)
         {
+            CaptureStats result = null;
             Console.WriteLine(
                 $"== capture: camera={cameraName} target={requestedWidth}x{requestedHeight}@" +
                 $"{requestedFps:F3} format={formatName} mode={mode} ==");
@@ -945,7 +1005,7 @@ namespace InkCanvas.Calibration.Tests
                         $"  RESULT camera=\"{cameraName}\" format={formatName} " +
                         $"mode={mode} requested={requestedWidth}x{requestedHeight}@" +
                         $"{requestedFps:F3} status=failed");
-                    return;
+                    return null;
                 }
 
                 Console.WriteLine(
@@ -956,9 +1016,13 @@ namespace InkCanvas.Calibration.Tests
                 session.Start();
                 Thread.Sleep(TimeSpan.FromSeconds(Math.Max(1, seconds)));
                 CaptureStats stats = session.StopAndSnapshot();
+                result = stats;
                 Console.WriteLine(
                     $"  frames={stats.Frames} elapsed={stats.ElapsedMs:F1} ms " +
-                    $"delivered={stats.DeliveredFps:F2} fps");
+                    $"startup={stats.StartupMs:F1} ms " +
+                    $"active={stats.ActiveSpanMs:F1} ms " +
+                    $"delivered={stats.DeliveredFps:F2} fps " +
+                    $"steady={stats.ActiveFps:F2} fps");
                 Console.WriteLine(
                     $"  interval ms p50={stats.P50IntervalMs:F2} " +
                     $"p95={stats.P95IntervalMs:F2} p99={stats.P99IntervalMs:F2} " +
@@ -977,11 +1041,14 @@ namespace InkCanvas.Calibration.Tests
                     $"mode={mode} requested={requestedWidth}x{requestedHeight}@" +
                     $"{requestedFps:F3} negotiated={session.Width}x{session.Height}@" +
                     $"{session.Fps:F3} delivered={stats.DeliveredFps:F2} " +
+                    $"steady={stats.ActiveFps:F2} " +
+                    $"startupMs={stats.StartupMs:F1} " +
                     $"intervalP95={stats.P95IntervalMs:F2} " +
                     $"callbackP95={stats.P95CallbackMs:F3} " +
                     $"copyBandwidthMiBs={stats.CopyMiBps:F1}");
             }
             Thread.Sleep(150);
+            return result;
         }
 
         private static string ArgumentValue(string[] args, string name)
@@ -1225,11 +1292,54 @@ namespace InkCanvas.Calibration.Tests
             public bool TopDown;
         }
 
+        private sealed class PresentationTarget
+        {
+            public PresentationTarget(
+                int width,
+                int height,
+                double fps,
+                string description)
+            {
+                Width = width;
+                Height = height;
+                Fps = fps;
+                Description = description;
+            }
+
+            public int Width { get; }
+            public int Height { get; }
+            public double Fps { get; }
+            public string Description { get; private set; }
+            public List<string> CameraNames { get; } = new();
+
+            public bool Matches(int width, int height, double fps)
+            {
+                return Width == width
+                    && Height == height
+                    && Math.Abs(Fps - fps) < 0.01d;
+            }
+
+            public void AddCameraTop(string camera, string formatName)
+            {
+                if (!CameraNames.Contains(camera))
+                    CameraNames.Add(camera);
+                string entry =
+                    $"camera-top \"{camera}\" ({formatName} mode)";
+                if (Description == "camera-top")
+                    Description = entry;
+                else
+                    Description += "; " + entry;
+            }
+        }
+
         private sealed class CaptureStats
         {
             public long Frames;
             public double ElapsedMs;
+            public double StartupMs;
+            public double ActiveSpanMs;
             public double DeliveredFps;
+            public double ActiveFps;
             public double P50IntervalMs;
             public double P95IntervalMs;
             public double P99IntervalMs;
@@ -1389,6 +1499,7 @@ namespace InkCanvas.Calibration.Tests
             private readonly CaptureCallback _callback;
             private readonly ExposureState _exposure;
             private readonly Stopwatch _clock = new();
+            private long _startTick;
             private bool _started;
             private bool _disposed;
 
@@ -1667,6 +1778,7 @@ namespace InkCanvas.Calibration.Tests
                 if (_started || _disposed)
                     return;
                 _clock.Restart();
+                _startTick = Stopwatch.GetTimestamp();
                 int hr = _control.Run();
                 if (hr < 0)
                     throw new InvalidOperationException($"IMediaControl.Run failed: 0x{hr:X8}");
@@ -1682,7 +1794,9 @@ namespace InkCanvas.Calibration.Tests
                     catch { }
                     _started = false;
                 }
-                return _callback.Snapshot(_clock.Elapsed.TotalMilliseconds);
+                return _callback.Snapshot(
+                    _clock.Elapsed.TotalMilliseconds,
+                    _startTick);
             }
 
             public void Dispose()
@@ -1930,11 +2044,20 @@ namespace InkCanvas.Calibration.Tests
                 }
             }
 
-            internal CaptureStats Snapshot(double elapsedMs)
+            internal CaptureStats Snapshot(double elapsedMs, long startTick)
             {
                 lock (_lock)
                 {
                     double tickToMs = 1000d / Stopwatch.Frequency;
+                    double startupMs = _frames > 0 && startTick > 0
+                        ? Math.Max(0d, (_arrivalTicks[0] - startTick) * tickToMs)
+                        : 0d;
+                    double activeSpanMs = _frames > 1
+                        ? (_arrivalTicks[^1] - _arrivalTicks[0]) * tickToMs
+                        : 0d;
+                    double activeFps = _frames > 1 && activeSpanMs > 0
+                        ? (_frames - 1) * 1000d / activeSpanMs
+                        : 0d;
                     var intervals = new List<double>(Math.Max(0, _arrivalTicks.Count - 1));
                     for (int i = 1; i < _arrivalTicks.Count; i++)
                         intervals.Add((_arrivalTicks[i] - _arrivalTicks[i - 1]) * tickToMs);
@@ -1945,7 +2068,10 @@ namespace InkCanvas.Calibration.Tests
                     {
                         Frames = _frames,
                         ElapsedMs = elapsedMs,
+                        StartupMs = startupMs,
+                        ActiveSpanMs = activeSpanMs,
                         DeliveredFps = elapsedMs > 0 ? _frames * 1000d / elapsedMs : 0d,
+                        ActiveFps = activeFps,
                         P50IntervalMs = Percentile(intervals, 50),
                         P95IntervalMs = Percentile(intervals, 95),
                         P99IntervalMs = Percentile(intervals, 99),

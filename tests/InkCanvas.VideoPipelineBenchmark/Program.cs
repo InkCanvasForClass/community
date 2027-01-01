@@ -98,10 +98,9 @@ namespace InkCanvas.VideoPipelineBenchmark
                 $"cpuThreads={Environment.ProcessorCount} " +
                 $"culture={CultureInfo.CurrentCulture.Name}");
             Console.WriteLine(
-                "tips: close OBS/DroidCam/video apps before running; " +
-                "use --camera \"name\" to select a camera explicitly; " +
-                "full mode auto-uses that camera's top mode for the GPU matrix " +
-                "unless --width/--height/--fps is given.");
+                "tips: default run is the complete suite; no flags are required. " +
+                "It scans every camera and mode, forces shortest manual exposure, " +
+                "runs all GPU variants at 4K60 and each camera's top mode.");
             Console.WriteLine();
         }
 
