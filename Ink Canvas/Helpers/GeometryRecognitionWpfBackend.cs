@@ -242,72 +242,68 @@ namespace Ink_Canvas.Helpers
             RecognitionResult recognition,
             string activeStrokeId = null)
         {
-            if (recognition == null)
+            if (recognition == null || recognition.Candidates.Count == 0)
                 return InkShapeRecognitionResult.Empty;
 
-            var wpfRoundFallback = TryRecognizeWpfRoundContour(snapshot, activeStrokeId);
-            if (recognition.Candidates.Count == 0)
-                return wpfRoundFallback ?? InkShapeRecognitionResult.Empty;
-
-            // Filter before ranking: a low-confidence semantic hypothesis must not
-            // hide a stronger usable candidate. When the caller identifies the stroke
-            // just completed, only candidates containing that exact source stroke are
-            // eligible; otherwise an older shape in the rolling context can be chosen.
-            var evaluated = recognition.Candidates.Select(shape =>
-            {
-                var sources = snapshot.ResolveSourceStrokes(shape);
-                bool hasActiveStroke = string.IsNullOrEmpty(activeStrokeId) ||
-                    shape.SourceStrokes.Any(source => source.Id == activeStrokeId);
-                string rejection = shape.Dimension != GeometryDimension.TwoD
-                    ? "wrong-dimension"
-                    : shape.Confidence < Minimum2DConfidence
-                        ? "below-confidence"
-                        : MapShapeName(shape.Kind) == null
-                            ? "unsupported-kind"
-                            : sources.Count == 0
-                                ? "source-map-empty"
-                                : !hasActiveStroke
-                                    ? "active-stroke-not-in-candidate"
-                                    : null;
-                return new
+            // Recognition and geometric fitting are owned by GeometryRecognition.
+            // This adapter only selects the active-stroke candidate and maps its
+            // immutable geometry back to the original WPF Stroke instances.
+            var selected = recognition.Candidates
+                .Where(shape => shape.Dimension == GeometryDimension.TwoD)
+                .Where(shape => shape.Confidence >= Minimum2DConfidence)
+                .Where(shape => MapShapeName(shape.Kind) != null)
+                .Where(shape => string.IsNullOrEmpty(activeStrokeId) ||
+                    shape.SourceStrokes.Any(source => source.Id == activeStrokeId))
+                .Select(shape => new
                 {
                     Shape = shape,
-                    Sources = sources,
-                    Rejection = rejection
-                };
-            }).ToArray();
-
-
-            var selected = evaluated
-                .Where(item => item.Rejection == null)
+                    Sources = snapshot.ResolveSourceStrokes(shape)
+                })
+                .Where(item => item.Sources.Count > 0)
                 .OrderByDescending(item => IsSemantic2DShape(item.Shape.Kind))
-                // Prefer concrete, correctable shape classes over the generic Polygon
-                // fallback when both describe the same contour.
                 .ThenByDescending(item => IsSpecific2DShape(item.Shape.Kind))
                 .ThenByDescending(item => item.Shape.Confidence)
                 .FirstOrDefault();
 
             if (selected == null)
-            {
-                return wpfRoundFallback ?? InkShapeRecognitionResult.Empty;
-            }
+                return InkShapeRecognitionResult.Empty;
 
             var candidate = selected.Shape;
             var sourceStrokes = selected.Sources;
-            bool canUseRoundFallback = candidate.Kind == ShapeKind.Circle ||
-                candidate.Kind == ShapeKind.Ellipse ||
-                candidate.Kind == ShapeKind.Arc ||
-                candidate.Kind == ShapeKind.Polygon ||
-                candidate.Kind == ShapeKind.RegularPolygon;
-            if (wpfRoundFallback != null && canUseRoundFallback)
+            IReadOnlyList<GeoPoint2> points;
+
+            if ((candidate.Kind == ShapeKind.Circle || candidate.Kind == ShapeKind.Ellipse) &&
+                candidate.ConicGeometry != null)
             {
-                return wpfRoundFallback;
+                // 0.4.0 returns validated conic parameters and five controls:
+                // center, +major, -major, +minor, -minor. The ink-correction
+                // contract expects four ordered axis endpoints.
+                var conic = candidate.ConicGeometry;
+                points = new[]
+                {
+                    conic.ControlPoints[2],
+                    conic.ControlPoints[4],
+                    conic.ControlPoints[1],
+                    conic.ControlPoints[3]
+                };
+                var associatedRoundStrokes = new StrokeCollection();
+                foreach (var stroke in sourceStrokes)
+                    if (stroke != null && !associatedRoundStrokes.Contains(stroke))
+                        associatedRoundStrokes.Add(stroke);
+
+                return new InkShapeRecognitionResult(
+                    MapShapeName(candidate.Kind),
+                    new WpfPoint(conic.Center.X, conic.Center.Y),
+                    snapshot.CreateFrozenPointCollection(points),
+                    conic.MajorRadius * 2.0,
+                    conic.MinorRadius * 2.0,
+                    associatedRoundStrokes);
             }
 
-            // Polygon vertices are a cyclic topological list. Use those vertices
-            // rather than arbitrary hot points and normalize the optional repeated
-            // closing vertex so WPF's rectangle correction always receives 4 corners.
-            IReadOnlyList<GeoPoint2> points = IsPolygon2DShape(candidate.Kind)
+            // Polygon vertices come from the core topology model. Normalize only
+            // duplicate/collinear graph vertices for the existing WPF correction
+            // contract; do not infer or refit triangle/polygon geometry here.
+            points = IsPolygon2DShape(candidate.Kind)
                 ? NormalizePolygonVertices(candidate.Vertices)
                 : candidate.HotPoints.Count >= 2
                     ? candidate.HotPoints
@@ -315,9 +311,7 @@ namespace Ink_Canvas.Helpers
 
             if (points.Count < 2 ||
                 (IsQuadrilateral2DShape(candidate.Kind) && points.Count != 4))
-            {
                 return InkShapeRecognitionResult.Empty;
-            }
 
             double minX = points.Min(point => point.X);
             double maxX = points.Max(point => point.X);
@@ -326,599 +320,45 @@ namespace Ink_Canvas.Helpers
             double width = maxX - minX;
             double height = maxY - minY;
             if (!IsFinite(width) || !IsFinite(height) || width <= 0 || height <= 0)
-            {
                 return InkShapeRecognitionResult.Empty;
-            }
 
-            WpfPoint centroid = new WpfPoint((minX + maxX) / 2.0, (minY + maxY) / 2.0);
-            if (candidate.Kind == ShapeKind.Circle)
-            {
-                // Circle correction must not inherit an oval aspect ratio from rough ink bounds.
-                double diameter = (width + height) / 2.0;
-                width = diameter;
-                height = diameter;
-            }
-            else if (candidate.Kind == ShapeKind.Ellipse &&
-                     TryBuildEllipseAxisHotPoints(sourceStrokes, out var ellipseCenter,
-                         out var ellipseMajor, out var ellipseMinor, out var ellipseHotPoints))
-            {
-                centroid = ellipseCenter;
-                width = ellipseMajor * 2.0;
-                height = ellipseMinor * 2.0;
-                points = ellipseHotPoints;
-            }
-
+            var centroid = new WpfPoint((minX + maxX) / 2.0, (minY + maxY) / 2.0);
             var hotPoints = snapshot.CreateFrozenPointCollection(points);
-
             var associatedStrokes = new StrokeCollection();
             foreach (var stroke in sourceStrokes)
                 if (stroke != null && !associatedStrokes.Contains(stroke))
                     associatedStrokes.Add(stroke);
 
             string shapeName = MapShapeName(candidate.Kind);
-            // A graph cycle may retain collinear vertices where multiple independent
-            // short strokes form one side. Once those points collapse to four corners,
-            // expose the supported quadrilateral contract instead of generic Polygon.
             if (shapeName == "Polygon" && hotPoints.Count == 4)
                 shapeName = "Quadrilateral";
 
-            var mappedResult = new InkShapeRecognitionResult(
-                shapeName,
-                centroid,
-                hotPoints,
-                width,
-                height,
-                associatedStrokes);
-
-            return mappedResult;
-        }
-
-
-        private static InkShapeRecognitionResult TryRecognizeWpfRoundContour(
-            WpfInkStrokeSnapshot snapshot,
-            string activeStrokeId)
-        {
-            if (snapshot == null || snapshot.Strokes.Count == 0)
-                return null;
-
-            var coreStrokes = snapshot.Strokes;
-            int activeIndex = -1;
-            var sourceStrokes = new Stroke[coreStrokes.Count];
-            var pathLengths = new double[coreStrokes.Count];
-            for (int i = 0; i < coreStrokes.Count; i++)
-            {
-                snapshot.TryResolveSourceStroke(coreStrokes[i].Id, out sourceStrokes[i]);
-                pathLengths[i] = 0;
-                for (int p = 1; p < coreStrokes[i].Points.Count; p++)
-                    pathLengths[i] += GeoPoint2.Distance(
-                        coreStrokes[i].Points[p - 1], coreStrokes[i].Points[p]);
-
-                if (string.Equals(coreStrokes[i].Id, activeStrokeId, StringComparison.Ordinal))
-                    activeIndex = i;
-            }
-
-            if (!string.IsNullOrEmpty(activeStrokeId) && activeIndex < 0)
-                return null;
-
-            var sortedLengths = pathLengths.Where(length => IsFinite(length) && length > 0)
-                .OrderBy(length => length).ToArray();
-            if (sortedLengths.Length == 0)
-                return null;
-            double medianLength = sortedLengths[sortedLengths.Length / 2];
-            double joinTolerance = Math.Max(24.0, Math.Min(36.0, medianLength * 0.26));
-
-            // Traverse the endpoint-compatibility graph once from the active stroke.
-            // This keeps grouping O(strokes^2), rather than repeatedly rescanning an
-            // expanding component and approaching cubic work on long ink contexts.
-            var included = new bool[coreStrokes.Count];
-            int seedIndex = activeIndex;
-            if (seedIndex < 0)
-                seedIndex = Array.FindIndex(sourceStrokes, source => source != null);
-            if (seedIndex >= 0)
-            {
-                var pending = new Queue<int>();
-                included[seedIndex] = true;
-                pending.Enqueue(seedIndex);
-                while (pending.Count > 0)
-                {
-                    int current = pending.Dequeue();
-                    for (int candidateIndex = 0; candidateIndex < coreStrokes.Count; candidateIndex++)
-                    {
-                        if (included[candidateIndex] || sourceStrokes[candidateIndex] == null)
-                            continue;
-                        if (!CanJoinRoundContourStrokes(
-                                coreStrokes[current], coreStrokes[candidateIndex], joinTolerance))
-                            continue;
-
-                        included[candidateIndex] = true;
-                        pending.Enqueue(candidateIndex);
-                    }
-                }
-            }
-
-            var selectedCore = new List<GeometryRecognition.InkStroke>();
-            var selectedSources = new StrokeCollection();
-            for (int i = 0; i < coreStrokes.Count; i++)
-            {
-                if (!included[i] || sourceStrokes[i] == null)
-                    continue;
-                selectedCore.Add(coreStrokes[i]);
-                if (!selectedSources.Contains(sourceStrokes[i]))
-                    selectedSources.Add(sourceStrokes[i]);
-            }
-
-            if (selectedCore.Count == 0 ||
-                (activeIndex >= 0 && !selectedSources.Contains(sourceStrokes[activeIndex])))
-                return null;
-            if (selectedCore.Count > 1 &&
-                !HasNearClosedRoundStrokeGroup(selectedCore, joinTolerance))
-            {
-                return null;
-            }
-
-            var samples = new List<WpfPoint>(512);
-            double totalPathLength = 0;
-            foreach (var source in selectedSources)
-            {
-                var raw = source.StylusPoints
-                    .Select(point => new WpfPoint(point.X, point.Y)).ToArray();
-                if (raw.Length < 2)
-                    continue;
-                totalPathLength += GetWpfPathLength(raw);
-                AppendDistanceResampledPoints(raw, 4.0, samples);
-            }
-
-            if (samples.Count < 32 || totalPathLength < 180)
-                return null;
-
-            // First try a true circle fit. A nearly complete circle may have a visible
-            // pen-up gap, so closure is decided by angular coverage and radial residual,
-            // not by an arbitrary endpoint-distance cutoff alone.
-            if (TryFitWpfCircle(samples, out var circleCenter, out var circleRadius,
-                    out var circleMedianError, out var circleP90Error, out var circleCoverage) &&
-                circleRadius >= 12 &&
-                circleCoverage >= 295.0 &&
-                circleMedianError <= 0.045 &&
-                circleP90Error <= 0.13)
-            {
-                var circlePoints = new[]
-                {
-                    new GeoPoint2(circleCenter.X - circleRadius, circleCenter.Y),
-                    new GeoPoint2(circleCenter.X, circleCenter.Y - circleRadius),
-                    new GeoPoint2(circleCenter.X + circleRadius, circleCenter.Y),
-                    new GeoPoint2(circleCenter.X, circleCenter.Y + circleRadius)
-                };
-                return new InkShapeRecognitionResult(
-                    "Circle",
-                    circleCenter,
-                    snapshot.CreateFrozenPointCollection(circlePoints),
-                    circleRadius * 2.0,
-                    circleRadius * 2.0,
-                    selectedSources);
-            }
-
-            // Eccentric or rotated curves need an ellipse model. PCA supplies the
-            // principal axes; centering each projected range before computing its
-            // radii avoids the center bias caused by an incomplete but sufficiently
-            // covered contour.
-            if (!TryFitWpfEllipse(samples, out var ellipseCenter,
-                    out var majorAxis, out var minorAxis,
-                    out var majorRadius, out var minorRadius,
-                    out var ellipseMedianError, out var ellipseP90Error,
-                    out var ellipseCoverage))
-                return null;
-
-            double axisRatio = minorRadius / majorRadius;
-            if (majorRadius < 12 || minorRadius < 8 ||
-                axisRatio < 0.35 ||
-                ellipseCoverage < 295.0 ||
-                ellipseMedianError > 0.06 ||
-                ellipseP90Error > 0.18)
-                return null;
-
-            var ellipseCenterValue = new GeoPoint2(ellipseCenter.X, ellipseCenter.Y);
-            var ellipsePoints = new[]
-            {
-                ellipseCenterValue - majorAxis * majorRadius,
-                ellipseCenterValue - minorAxis * minorRadius,
-                ellipseCenterValue + majorAxis * majorRadius,
-                ellipseCenterValue + minorAxis * minorRadius
-            };
             return new InkShapeRecognitionResult(
-                "Ellipse",
-                ellipseCenter,
-                snapshot.CreateFrozenPointCollection(ellipsePoints),
-                majorRadius * 2.0,
-                minorRadius * 2.0,
-                selectedSources);
+                shapeName, centroid, hotPoints, width, height, associatedStrokes);
         }
 
-        private static bool CanJoinRoundContourStrokes(
-            GeometryRecognition.InkStroke first,
-            GeometryRecognition.InkStroke second,
-            double tolerance)
-        {
-            for (int firstEnd = 0; firstEnd < 2; firstEnd++)
-                for (int secondEnd = 0; secondEnd < 2; secondEnd++)
-                    if (IsRoundEndpointPair(first, firstEnd, second, secondEnd, tolerance))
-                        return true;
-            return false;
-        }
 
-        private static bool HasNearClosedRoundStrokeGroup(
-            IReadOnlyList<GeometryRecognition.InkStroke> strokes,
-            double tolerance)
-        {
-            var unmatchedEndpoints = new List<GeoPoint2>(2);
-            for (int strokeIndex = 0; strokeIndex < strokes.Count; strokeIndex++)
-            {
-                for (int endpoint = 0; endpoint < 2; endpoint++)
-                {
-                    int matchCount = 0;
-                    for (int otherIndex = 0; otherIndex < strokes.Count; otherIndex++)
-                    {
-                        if (otherIndex == strokeIndex)
-                            continue;
-                        for (int otherEndpoint = 0; otherEndpoint < 2; otherEndpoint++)
-                        {
-                            if (IsRoundEndpointPair(
-                                    strokes[strokeIndex], endpoint,
-                                    strokes[otherIndex], otherEndpoint, tolerance))
-                                matchCount++;
-                        }
-                    }
 
-                    // A junction with multiple alternatives is ambiguous: do not
-                    // merge neighboring diagrams through the round-contour fallback.
-                    if (matchCount > 1)
-                        return false;
-                    if (matchCount == 0)
-                    {
-                        var stroke = strokes[strokeIndex];
-                        unmatchedEndpoints.Add(endpoint == 0
-                            ? stroke.Points[0]
-                            : stroke.Points[stroke.Points.Count - 1]);
-                    }
-                }
-            }
 
-            if (unmatchedEndpoints.Count == 0)
-                return true;
-            if (unmatchedEndpoints.Count != 2)
-                return false;
 
-            // Permit one small pen-up gap in an otherwise connected multi-stroke
-            // loop, but reject several separate arcs that only happen to cover most
-            // of a circle's angular range.
-            double closingGapTolerance = tolerance;
-            return GeoPoint2.Distance(unmatchedEndpoints[0], unmatchedEndpoints[1]) <=
-                   closingGapTolerance;
-        }
 
-        private static bool IsRoundEndpointPair(
-            GeometryRecognition.InkStroke first,
-            int firstEnd,
-            GeometryRecognition.InkStroke second,
-            int secondEnd,
-            double tolerance)
-        {
-            if (first == null || second == null ||
-                first.IsClosed || second.IsClosed ||
-                first.Points.Count < 2 || second.Points.Count < 2)
-                return false;
 
-            GeoPoint2 firstPoint = firstEnd == 0
-                ? first.Points[0]
-                : first.Points[first.Points.Count - 1];
-            GeoPoint2 secondPoint = secondEnd == 0
-                ? second.Points[0]
-                : second.Points[second.Points.Count - 1];
-            if (GeoPoint2.Distance(firstPoint, secondPoint) > tolerance)
-                return false;
 
-            GeoPoint2 firstRay = firstEnd == 0
-                ? first.Points[1] - first.Points[0]
-                : first.Points[first.Points.Count - 2] - first.Points[first.Points.Count - 1];
-            GeoPoint2 secondRay = secondEnd == 0
-                ? second.Points[1] - second.Points[0]
-                : second.Points[second.Points.Count - 2] - second.Points[second.Points.Count - 1];
-            if (firstRay.Length <= 1e-6 || secondRay.Length <= 1e-6)
-                return false;
 
-            // At a smooth pen-up join, the two rays pointing into their
-            // respective strokes face away from the join. Require a clearly obtuse
-            // angle so nearby perpendicular or parallel diagram fragments are not
-            // pulled into the same curved-contour component.
-            return GeoPoint2.Dot(firstRay.Normalized, secondRay.Normalized) <= -0.25;
-        }
 
-        private static double GetWpfPathLength(IReadOnlyList<WpfPoint> points)
-        {
-            double length = 0;
-            for (int i = 1; i < points.Count; i++)
-            {
-                double dx = points[i].X - points[i - 1].X;
-                double dy = points[i].Y - points[i - 1].Y;
-                length += Math.Sqrt(dx * dx + dy * dy);
-            }
-            return length;
-        }
 
-        private static void AppendDistanceResampledPoints(
-            IReadOnlyList<WpfPoint> points,
-            double spacing,
-            List<WpfPoint> output)
-        {
-            if (points == null || points.Count == 0 || output == null)
-                return;
 
-            if (output.Count == 0 || (output[output.Count - 1] - points[0]).Length > 1e-6)
-                output.Add(points[0]);
 
-            double carried = 0;
-            for (int i = 1; i < points.Count; i++)
-            {
-                WpfPoint start = points[i - 1];
-                WpfPoint end = points[i];
-                double dx = end.X - start.X;
-                double dy = end.Y - start.Y;
-                double length = Math.Sqrt(dx * dx + dy * dy);
-                if (!IsFinite(length) || length <= 1e-6)
-                    continue;
 
-                double distance = spacing - carried;
-                while (distance < length)
-                {
-                    double fraction = distance / length;
-                    output.Add(new WpfPoint(
-                        start.X + dx * fraction,
-                        start.Y + dy * fraction));
-                    distance += spacing;
-                }
 
-                carried = (carried + length) % spacing;
-            }
 
-            WpfPoint last = points[points.Count - 1];
-            if (output.Count == 0 || (output[output.Count - 1] - last).Length > spacing * 0.5)
-                output.Add(last);
-        }
 
-        private static bool TryFitWpfCircle(
-            IReadOnlyList<WpfPoint> points,
-            out WpfPoint center,
-            out double radius,
-            out double medianError,
-            out double p90Error,
-            out double angularCoverage)
-        {
-            center = new WpfPoint();
-            radius = medianError = p90Error = angularCoverage = 0;
-            if (points == null || points.Count < 12)
-                return false;
 
-            double meanX = points.Average(point => point.X);
-            double meanY = points.Average(point => point.Y);
-            double sumXX = 0, sumXY = 0, sumX = 0;
-            double sumYY = 0, sumY = 0, sumZ = 0;
-            double sumXZ = 0, sumYZ = 0;
-            foreach (var point in points)
-            {
-                double x = point.X - meanX;
-                double y = point.Y - meanY;
-                double z = x * x + y * y;
-                sumXX += x * x;
-                sumXY += x * y;
-                sumX += x;
-                sumYY += y * y;
-                sumY += y;
-                sumZ += z;
-                sumXZ += x * z;
-                sumYZ += y * z;
-            }
 
-            double[,] matrix =
-            {
-                { sumXX, sumXY, sumX },
-                { sumXY, sumYY, sumY },
-                { sumX, sumY, points.Count }
-            };
-            double[] rhs = { -sumXZ, -sumYZ, -sumZ };
-            if (!TrySolveWpf3x3(matrix, rhs, out var solution))
-                return false;
 
-            double offsetX = -solution[0] / 2.0;
-            double offsetY = -solution[1] / 2.0;
-            double radiusSquared = offsetX * offsetX + offsetY * offsetY - solution[2];
-            if (!IsFinite(radiusSquared) || radiusSquared <= 0)
-                return false;
 
-            center = new WpfPoint(meanX + offsetX, meanY + offsetY);
-            radius = Math.Sqrt(radiusSquared);
-            var errors = new List<double>(points.Count);
-            var angles = new List<double>(points.Count);
-            foreach (var point in points)
-            {
-                double dx = point.X - center.X;
-                double dy = point.Y - center.Y;
-                double distance = Math.Sqrt(dx * dx + dy * dy);
-                errors.Add(Math.Abs(distance - radius) / radius);
-                double angle = Math.Atan2(dy, dx);
-                if (angle < 0) angle += Math.PI * 2.0;
-                angles.Add(angle);
-            }
 
-            errors.Sort();
-            medianError = GetPercentile(errors, 0.50);
-            p90Error = GetPercentile(errors, 0.90);
-            angularCoverage = ComputeAngularCoverage(angles);
-            return IsFinite(radius) && radius > 0;
-        }
 
-        private static bool TryFitWpfEllipse(
-            IReadOnlyList<WpfPoint> points,
-            out WpfPoint center,
-            out GeoPoint2 majorAxis,
-            out GeoPoint2 minorAxis,
-            out double majorRadius,
-            out double minorRadius,
-            out double medianError,
-            out double p90Error,
-            out double angularCoverage)
-        {
-            center = new WpfPoint();
-            majorAxis = new GeoPoint2(1, 0);
-            minorAxis = new GeoPoint2(0, 1);
-            majorRadius = minorRadius = medianError = p90Error = angularCoverage = 0;
-            if (points == null || points.Count < 12)
-                return false;
-
-            double meanX = points.Average(point => point.X);
-            double meanY = points.Average(point => point.Y);
-            double covarianceXX = 0, covarianceYY = 0, covarianceXY = 0;
-            foreach (var point in points)
-            {
-                double dx = point.X - meanX;
-                double dy = point.Y - meanY;
-                covarianceXX += dx * dx;
-                covarianceYY += dy * dy;
-                covarianceXY += dx * dy;
-            }
-
-            double angle = 0.5 * Math.Atan2(
-                2.0 * covarianceXY, covarianceXX - covarianceYY);
-            majorAxis = new GeoPoint2(Math.Cos(angle), Math.Sin(angle));
-            minorAxis = new GeoPoint2(-majorAxis.Y, majorAxis.X);
-
-            var projectedMajor = new double[points.Count];
-            var projectedMinor = new double[points.Count];
-            for (int i = 0; i < points.Count; i++)
-            {
-                var relative = new GeoPoint2(points[i].X - meanX, points[i].Y - meanY);
-                projectedMajor[i] = GeoPoint2.Dot(relative, majorAxis);
-                projectedMinor[i] = GeoPoint2.Dot(relative, minorAxis);
-            }
-            Array.Sort(projectedMajor);
-            Array.Sort(projectedMinor);
-
-            double majorLow = GetPercentile(projectedMajor, 0.02);
-            double majorHigh = GetPercentile(projectedMajor, 0.98);
-            double minorLow = GetPercentile(projectedMinor, 0.02);
-            double minorHigh = GetPercentile(projectedMinor, 0.98);
-            double majorOffset = (majorLow + majorHigh) / 2.0;
-            double minorOffset = (minorLow + minorHigh) / 2.0;
-            majorRadius = (majorHigh - majorLow) / 2.0;
-            minorRadius = (minorHigh - minorLow) / 2.0;
-            var centerValue = new GeoPoint2(meanX, meanY) +
-                              majorAxis * majorOffset + minorAxis * minorOffset;
-
-            if (minorRadius > majorRadius)
-            {
-                double radiusSwap = majorRadius;
-                majorRadius = minorRadius;
-                minorRadius = radiusSwap;
-                GeoPoint2 axisSwap = majorAxis;
-                majorAxis = minorAxis;
-                minorAxis = axisSwap * -1.0;
-            }
-
-            center = new WpfPoint(centerValue.X, centerValue.Y);
-            var errors = new List<double>(points.Count);
-            var angles = new List<double>(points.Count);
-            foreach (var point in points)
-            {
-                var delta = new GeoPoint2(point.X - center.X, point.Y - center.Y);
-                double u = GeoPoint2.Dot(delta, majorAxis) / majorRadius;
-                double v = GeoPoint2.Dot(delta, minorAxis) / minorRadius;
-                double radial = Math.Sqrt(u * u + v * v);
-                errors.Add(Math.Abs(radial - 1.0));
-                double parameterAngle = Math.Atan2(v, u);
-                if (parameterAngle < 0) parameterAngle += Math.PI * 2.0;
-                angles.Add(parameterAngle);
-            }
-
-            errors.Sort();
-            medianError = GetPercentile(errors, 0.50);
-            p90Error = GetPercentile(errors, 0.90);
-            angularCoverage = ComputeAngularCoverage(angles);
-            return IsFinite(majorRadius) && IsFinite(minorRadius) &&
-                   majorRadius > 0 && minorRadius > 0;
-        }
-
-        private static bool TrySolveWpf3x3(
-            double[,] matrix,
-            double[] values,
-            out double[] solution)
-        {
-            solution = new double[3];
-            var a = new double[3, 4];
-            for (int row = 0; row < 3; row++)
-            {
-                for (int column = 0; column < 3; column++)
-                    a[row, column] = matrix[row, column];
-                a[row, 3] = values[row];
-            }
-
-            for (int column = 0; column < 3; column++)
-            {
-                int pivot = column;
-                for (int row = column + 1; row < 3; row++)
-                    if (Math.Abs(a[row, column]) > Math.Abs(a[pivot, column]))
-                        pivot = row;
-
-                if (Math.Abs(a[pivot, column]) < 1e-10)
-                    return false;
-                if (pivot != column)
-                {
-                    for (int k = column; k < 4; k++)
-                    {
-                        double swap = a[column, k];
-                        a[column, k] = a[pivot, k];
-                        a[pivot, k] = swap;
-                    }
-                }
-
-                double divisor = a[column, column];
-                for (int k = column; k < 4; k++)
-                    a[column, k] /= divisor;
-                for (int row = 0; row < 3; row++)
-                {
-                    if (row == column)
-                        continue;
-                    double factor = a[row, column];
-                    for (int k = column; k < 4; k++)
-                        a[row, k] -= factor * a[column, k];
-                }
-            }
-
-            for (int row = 0; row < 3; row++)
-                solution[row] = a[row, 3];
-            return solution.All(IsFinite);
-        }
-
-        private static double GetPercentile(IReadOnlyList<double> sortedValues, double percentile)
-        {
-            if (sortedValues == null || sortedValues.Count == 0)
-                return 0;
-            double index = Math.Max(0, Math.Min(sortedValues.Count - 1,
-                percentile * (sortedValues.Count - 1)));
-            int lower = (int)Math.Floor(index);
-            int upper = (int)Math.Ceiling(index);
-            double fraction = index - lower;
-            return sortedValues[lower] * (1.0 - fraction) + sortedValues[upper] * fraction;
-        }
-
-        private static double ComputeAngularCoverage(List<double> angles)
-        {
-            if (angles == null || angles.Count < 3)
-                return 0;
-            angles.Sort();
-            double maximumGap = 0;
-            for (int i = 1; i < angles.Count; i++)
-                maximumGap = Math.Max(maximumGap, angles[i] - angles[i - 1]);
-            maximumGap = Math.Max(maximumGap, angles[0] + Math.PI * 2.0 - angles[angles.Count - 1]);
-            return Math.Max(0, (Math.PI * 2.0 - maximumGap) * 180.0 / Math.PI);
-        }
 
         private static WpfInkStrokeSnapshot CaptureWpfSnapshot(
             StrokeCollection sourceStrokes,
@@ -959,90 +399,7 @@ namespace Ink_Canvas.Helpers
         }
 
 
-        private static bool TryBuildEllipseAxisHotPoints(
-            IReadOnlyList<Stroke> sourceStrokes,
-            out WpfPoint center,
-            out double majorRadius,
-            out double minorRadius,
-            out IReadOnlyList<GeoPoint2> hotPoints)
-        {
-            center = new WpfPoint();
-            majorRadius = 0;
-            minorRadius = 0;
-            hotPoints = Array.Empty<GeoPoint2>();
 
-            var raw = sourceStrokes
-                .Where(stroke => stroke?.StylusPoints != null)
-                .SelectMany(stroke => stroke.StylusPoints)
-                .Select(point => new GeoPoint2(point.X, point.Y))
-                .Where(point => point.IsFinite)
-                .ToArray();
-            if (raw.Length < 20)
-                return false;
-
-            double meanX = raw.Average(point => point.X);
-            double meanY = raw.Average(point => point.Y);
-            double covarianceXX = 0;
-            double covarianceYY = 0;
-            double covarianceXY = 0;
-            foreach (var point in raw)
-            {
-                double dx = point.X - meanX;
-                double dy = point.Y - meanY;
-                covarianceXX += dx * dx;
-                covarianceYY += dy * dy;
-                covarianceXY += dx * dy;
-            }
-
-            double angle = 0.5 * Math.Atan2(
-                2.0 * covarianceXY, covarianceXX - covarianceYY);
-            var majorAxis = new GeoPoint2(Math.Cos(angle), Math.Sin(angle));
-            var minorAxis = new GeoPoint2(-majorAxis.Y, majorAxis.X);
-            double minMajor = double.MaxValue;
-            double maxMajor = double.MinValue;
-            double minMinor = double.MaxValue;
-            double maxMinor = double.MinValue;
-            foreach (var point in raw)
-            {
-                var relative = point - new GeoPoint2(meanX, meanY);
-                double majorProjection = GeoPoint2.Dot(relative, majorAxis);
-                double minorProjection = GeoPoint2.Dot(relative, minorAxis);
-                minMajor = Math.Min(minMajor, majorProjection);
-                maxMajor = Math.Max(maxMajor, majorProjection);
-                minMinor = Math.Min(minMinor, minorProjection);
-                maxMinor = Math.Max(maxMinor, minorProjection);
-            }
-
-            majorRadius = (maxMajor - minMajor) / 2.0;
-            minorRadius = (maxMinor - minMinor) / 2.0;
-            if (!IsFinite(majorRadius) || !IsFinite(minorRadius) ||
-                majorRadius < 6 || minorRadius < 6)
-                return false;
-
-            double centerMajor = (minMajor + maxMajor) / 2.0;
-            double centerMinor = (minMinor + maxMinor) / 2.0;
-            var centerValue = new GeoPoint2(meanX, meanY) +
-                              majorAxis * centerMajor + minorAxis * centerMinor;
-            if (majorRadius < minorRadius)
-            {
-                double radius = majorRadius;
-                majorRadius = minorRadius;
-                minorRadius = radius;
-                var axis = majorAxis;
-                majorAxis = minorAxis;
-                minorAxis = axis * -1.0;
-            }
-
-            center = new WpfPoint(centerValue.X, centerValue.Y);
-            hotPoints = new[]
-            {
-                centerValue - majorAxis * majorRadius,
-                centerValue - minorAxis * minorRadius,
-                centerValue + majorAxis * majorRadius,
-                centerValue + minorAxis * minorRadius
-            };
-            return true;
-        }
 
         private static bool IsSemantic2DShape(ShapeKind kind)
         {
