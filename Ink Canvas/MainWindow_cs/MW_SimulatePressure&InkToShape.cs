@@ -1021,11 +1021,14 @@ namespace Ink_Canvas
                             double minimumPolygonExtent = (shapeMode ==
                                 ShapeRecognitionEngineMode.GeometryRecognition ? 70.0 : 100.0) *
                                 GetResolutionScale();
+                            double minimumRoundExtent = (shapeMode ==
+                                ShapeRecognitionEngineMode.GeometryRecognition ? 60.0 : 75.0) *
+                                GetResolutionScale();
 
                             if (result.ShapeName == "Circle" &&
                                 Settings.InkToShape.IsInkToShapeRounded)
                             {
-                                if (result.ShapeWidth > 75 * GetResolutionScale())
+                                if (result.ShapeWidth > minimumRoundExtent)
                                 {
                                     foreach (var circle in circles)
                                         //判断是否画同心圆
@@ -1093,7 +1096,7 @@ namespace Ink_Canvas
                                 result.Centroid = new Point((p[0].X + p[2].X) / 2, (p[0].Y + p[2].Y) / 2);
                                 var needRotation = true;
 
-                                if (result.ShapeWidth > 75 * GetResolutionScale() || (result.ShapeHeight > 75 * GetResolutionScale() && p.Count == 4))
+                                if (result.ShapeWidth > minimumRoundExtent || (result.ShapeHeight > minimumRoundExtent && p.Count == 4))
                                 {
                                     var iniP = new Point(result.Centroid.X - result.ShapeWidth / 2,
                                         result.Centroid.Y - result.ShapeHeight / 2);
@@ -2841,11 +2844,9 @@ namespace Ink_Canvas
         }
 
         /// <summary>
-        /// 形状纠正拟合度门禁：把 WinRT/IACore 识别出的理想形状与原始笔画对比，
-        /// 吻合度过低则返回 false（消费端 return，保留原笔画而不强行纠正）。
-        /// 任一度量异常或数据不足时 fail-open 返回 true，避免度量 bug 静默关掉整个形状纠正。
-        /// 阈值固定为默认严格度（等价 strictness=0.5）：多边形归一化残差 ≤0.20，
-        /// 椭圆代数残差 mean|q| ≤0.25 且闭合度 ≤0.25。
+        /// 形状纠正拟合度门禁：比较识别出的理想形状与原始笔画，避免把随手涂鸦强行替换。
+        /// 任一度量异常或数据不足时 fail-open 返回 true，避免度量问题静默关闭形状纠正。
+        /// GeometryRecognition 使用适合多笔闭合轮廓的残差阈值；WinRT/IACore 保持原有严格度。
         /// </summary>
         private bool PassesShapeFitGate(InkShapeRecognitionResult result, ShapeRecognitionEngineMode shapeMode)
         {
@@ -2892,6 +2893,15 @@ namespace Ink_Canvas
                         return true; // 反推失败→不拦，交给既有逻辑
 
                     var residual = MeasureEllipseAlgebraicResidual(result.StrokesToRemove, centroid, a, b, thetaRad);
+                    if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
+                    {
+                        // GeometryRecognition emits round candidates from a closed graph
+                        // contour assembled from the source arcs. The legacy openness
+                        // metric concatenates separate strokes as if pen-up gaps were
+                        // drawn segments, so it incorrectly rejects valid multi-stroke loops.
+                        return residual <= 0.32;
+                    }
+
                     var openness = MeasureOpennessRatio(result.StrokesToRemove);
                     return residual <= 0.25 && openness <= 0.25;
                 }
