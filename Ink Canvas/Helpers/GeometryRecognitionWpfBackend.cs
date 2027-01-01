@@ -277,15 +277,6 @@ namespace Ink_Canvas.Helpers
                 };
             }).ToArray();
 
-            WriteRecognitionLog(
-                "[GeometryRecognition 2D/Map] candidates=" +
-                (evaluated.Length == 0
-                    ? "none"
-                    : string.Join(" | ", evaluated.Take(16).Select(item =>
-                        $"{item.Shape.Dimension}/{item.Shape.Kind} conf={item.Shape.Confidence:P1}" +
-                        $" src={item.Shape.SourceStrokes.Count}/{item.Sources.Count}" +
-                        $" v={item.Shape.Vertices.Count} hp={item.Shape.HotPoints.Count}" +
-                        $" => {item.Rejection ?? "eligible"}"))));
 
             var selected = evaluated
                 .Where(item => item.Rejection == null)
@@ -298,9 +289,6 @@ namespace Ink_Canvas.Helpers
 
             if (selected == null)
             {
-                WriteRecognitionLog(
-                    $"[GeometryRecognition 2D/Map] no correctable candidate; active={activeStrokeId ?? "(not specified)"}, " +
-                    $"inputStrokes={snapshot.Strokes.Count}.");
                 return wpfRoundFallback ?? InkShapeRecognitionResult.Empty;
             }
 
@@ -313,8 +301,6 @@ namespace Ink_Canvas.Helpers
                 candidate.Kind == ShapeKind.RegularPolygon;
             if (wpfRoundFallback != null && canUseRoundFallback)
             {
-                WriteRecognitionLog(
-                    $"[GeometryRecognition 2D/Map] prefer validated WPF round contour over {candidate.Kind} candidate.");
                 return wpfRoundFallback;
             }
 
@@ -330,9 +316,6 @@ namespace Ink_Canvas.Helpers
             if (points.Count < 2 ||
                 (IsQuadrilateral2DShape(candidate.Kind) && points.Count != 4))
             {
-                WriteRecognitionLog(
-                    $"[GeometryRecognition 2D/Map] reject {candidate.Kind}: invalid hot-point count={points.Count}, " +
-                    $"vertices={candidate.Vertices.Count}, sourceStrokes={sourceStrokes.Count}.");
                 return InkShapeRecognitionResult.Empty;
             }
 
@@ -344,8 +327,6 @@ namespace Ink_Canvas.Helpers
             double height = maxY - minY;
             if (!IsFinite(width) || !IsFinite(height) || width <= 0 || height <= 0)
             {
-                WriteRecognitionLog(
-                    $"[GeometryRecognition 2D/Map] reject {candidate.Kind}: invalid bounds {width:0.##}x{height:0.##}.");
                 return InkShapeRecognitionResult.Empty;
             }
 
@@ -389,11 +370,6 @@ namespace Ink_Canvas.Helpers
                 height,
                 associatedStrokes);
 
-            WriteRecognitionLog(
-                $"[GeometryRecognition 2D/Map] selected={candidate.Dimension}/{candidate.Kind}->{shapeName}, " +
-                $"confidence={candidate.Confidence:P1}, sourceStrokes={associatedStrokes.Count}, " +
-                $"vertices={candidate.Vertices.Count}, hotPoints={hotPoints.Count}, size={width:0.#}x{height:0.#}, " +
-                $"center=({centroid.X:0.#},{centroid.Y:0.#}), detail={candidate.Diagnostic ?? "(none)"}.");
             return mappedResult;
         }
 
@@ -477,9 +453,6 @@ namespace Ink_Canvas.Helpers
             if (selectedCore.Count > 1 &&
                 !HasNearClosedRoundStrokeGroup(selectedCore, joinTolerance))
             {
-                WriteRecognitionLog(
-                    $"[GeometryRecognition 2D/WPF-RoundFallback] reject multi-stroke round contour: " +
-                    $"sources={selectedCore.Count}, endpoints do not form a closed or near-closed loop.");
                 return null;
             }
 
@@ -515,11 +488,6 @@ namespace Ink_Canvas.Helpers
                     new GeoPoint2(circleCenter.X + circleRadius, circleCenter.Y),
                     new GeoPoint2(circleCenter.X, circleCenter.Y + circleRadius)
                 };
-                WriteRecognitionLog(
-                    $"[GeometryRecognition 2D/WPF-RoundFallback] selected=Circle, " +
-                    $"sources={selectedSources.Count}, samples={samples.Count}, " +
-                    $"coverage={circleCoverage:0.#}deg, median={circleMedianError:P1}, " +
-                    $"p90={circleP90Error:P1}, radius={circleRadius:0.#}.");
                 return new InkShapeRecognitionResult(
                     "Circle",
                     circleCenter,
@@ -556,11 +524,6 @@ namespace Ink_Canvas.Helpers
                 ellipseCenterValue + majorAxis * majorRadius,
                 ellipseCenterValue + minorAxis * minorRadius
             };
-            WriteRecognitionLog(
-                $"[GeometryRecognition 2D/WPF-RoundFallback] selected=Ellipse, " +
-                $"sources={selectedSources.Count}, samples={samples.Count}, " +
-                $"coverage={ellipseCoverage:0.#}deg, median={ellipseMedianError:P1}, " +
-                $"p90={ellipseP90Error:P1}, axes={majorRadius * 2.0:0.#}x{minorRadius * 2.0:0.#}.");
             return new InkShapeRecognitionResult(
                 "Ellipse",
                 ellipseCenter,
@@ -1027,21 +990,6 @@ namespace Ink_Canvas.Helpers
                   $", arcLoops={d.TwoDArcEndpointLoopCount}" +
                   $", build={d.GraphBuildTotalMilliseconds:0.0}ms, 2D={d.TwoDRecognitionMilliseconds:0.0}ms";
 
-            WriteRecognitionLog(
-                $"[GeometryRecognition 2D/Core] input={snapshot.Strokes.Count} strokes [{input}], " +
-                $"active={activeStrokeId ?? "(none)"}, candidates={recognition.Candidates.Count}: {candidates}; {diagnostics}.");
-        }
-
-        private static void WriteRecognitionLog(string message)
-        {
-            try
-            {
-                LogHelper.WriteLogToFile(message, LogHelper.LogType.Info);
-            }
-            catch
-            {
-                // Diagnostics must never interfere with pen-up recognition.
-            }
         }
 
         private static bool TryBuildEllipseAxisHotPoints(
