@@ -392,6 +392,19 @@ namespace Ink_Canvas.Helpers
                     if (i == j || endpoints[i].StrokeIndex == endpoints[j].StrokeIndex)
                         continue;
 
+                    GeoPoint2 rayI = GetEndpointRay(strokes[endpoints[i].StrokeIndex], endpoints[i].IsFirst);
+                    GeoPoint2 rayJ = GetEndpointRay(strokes[endpoints[j].StrokeIndex], endpoints[j].IsFirst);
+                    if (rayI.Length <= 1e-6 || rayJ.Length <= 1e-6)
+                        continue;
+
+                    // Do not weld endpoints that merely face the same direction on
+                    // nearby parallel strokes (for example, two stacked rectangles).
+                    // Corners and genuine end-to-end joins have a materially different
+                    // pair of inward rays.
+                    double rayAlignment = GeoPoint2.Dot(rayI.Normalized, rayJ.Normalized);
+                    if (rayAlignment > Math.Cos(20.0 * Math.PI / 180.0))
+                        continue;
+
                     double distance = GeoPoint2.Distance(
                         endpoints[i].Position, endpoints[j].Position);
                     if (distance < bestDistance)
@@ -471,6 +484,16 @@ namespace Ink_Canvas.Helpers
             }
 
             return normalized;
+        }
+
+        private static GeoPoint2 GetEndpointRay(
+            GeometryRecognition.InkStroke stroke,
+            bool isFirst)
+        {
+            int lastIndex = stroke.Points.Count - 1;
+            return isFirst
+                ? stroke.Points[1] - stroke.Points[0]
+                : stroke.Points[lastIndex - 1] - stroke.Points[lastIndex];
         }
 
         private static IReadOnlyList<GeoPoint2> NormalizePolygonVertices(
