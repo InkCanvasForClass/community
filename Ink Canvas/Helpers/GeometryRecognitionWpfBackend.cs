@@ -507,7 +507,7 @@ namespace Ink_Canvas.Helpers
             if (TryFitWpfCircle(samples, out var circleCenter, out var circleRadius,
                     out var circleMedianError, out var circleP90Error, out var circleCoverage) &&
                 circleRadius >= 12 &&
-                circleCoverage >= 300.0 &&
+                circleCoverage >= 295.0 &&
                 circleMedianError <= 0.045 &&
                 circleP90Error <= 0.13)
             {
@@ -546,7 +546,7 @@ namespace Ink_Canvas.Helpers
             double axisRatio = minorRadius / majorRadius;
             if (majorRadius < 12 || minorRadius < 8 ||
                 axisRatio < 0.35 ||
-                ellipseCoverage < 300.0 ||
+                ellipseCoverage < 295.0 ||
                 ellipseMedianError > 0.06 ||
                 ellipseP90Error > 0.18)
                 return null;
