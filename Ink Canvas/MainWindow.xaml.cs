@@ -1528,7 +1528,7 @@ namespace Ink_Canvas
             // 这里补一次启动，避免“设置本来是开的，但墨水线程从未启动”。
             try
             {
-                if (Settings?.Advanced?.IsMultithreadedInkEnabled == true)
+                if (InkWetInkRouteResolver.ResolveMultithreadedRealtimeRendering(Settings))
                     MultithreadedInkLayer?.StartRenderThread();
             }
             catch (Exception ex)

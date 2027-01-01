@@ -170,7 +170,8 @@ namespace Ink_Canvas
 
         private bool ShouldUseRealtimeVelocityBrushTipForTouch()
         {
-            return ShouldUseRealtimeVelocityBrushTip()
+            return IsWpfCustomWetInkEffective
+                && ShouldUseRealtimeVelocityBrushTip()
                 && drawingShapeMode == 0
                 && !isPalmEraserActive;
         }
@@ -179,7 +180,34 @@ namespace Ink_Canvas
         {
             // 鼠标实时笔锋启动后会把 InkCanvas 切到 None，由 StrokeVisual 手动采集；
             // 因此不能在持续采样条件中要求 Ink 模式。选择模式由鼠标事件入口拦截。
-            return ShouldUseRealtimeVelocityBrushTip()
+            return IsWpfCustomWetInkEffective
+                   && ShouldUseRealtimeVelocityBrushTip()
+                   && drawingShapeMode == 0
+                   && !isPalmEraserActive;
+        }
+
+        /// <summary>
+        /// 当前是否由 WPF 自绘管线接管普通笔迹。该判断只看湿墨后端，
+        /// 不再把“模拟笔锋”或 RawInput 设置当作管线开关。
+        /// </summary>
+        private bool ShouldUseCustomWpfWetInkForTouch()
+        {
+            return IsWpfCustomWetInkEffective
+                   && drawingShapeMode == 0
+                   && !isPalmEraserActive;
+        }
+
+        internal bool ShouldUseCustomWpfWetInkForMouse()
+        {
+            return IsWpfCustomWetInkEffective
+                   && drawingShapeMode == 0
+                   && !isPalmEraserActive;
+        }
+
+        private bool ShouldUseCustomWpfRealtimeSmoothing()
+        {
+            return IsWpfCustomWetInkEffective
+                   && IsRealtimeInkSmoothingEnabled
                    && drawingShapeMode == 0
                    && !isPalmEraserActive;
         }
@@ -204,7 +232,15 @@ namespace Ink_Canvas
         internal bool ShouldUseWpfLaserSpringSmoothing()
         {
             return ShouldUseManualLaserStrokeCollection()
-                   && Settings?.Input?.RawInputRealtimeSmoothing == true;
+                   && IsRealtimeInkSmoothingEnabled;
+        }
+
+        private void StartWpfCustomRealtimeModeler(int strokeId, Point startPoint, long ticks = 0)
+        {
+            long resolvedTicks = ticks > 0 ? ticks : Stopwatch.GetTimestamp();
+            var modeler = new RealtimeStrokeModeler();
+            modeler.Reset(startPoint.X, startPoint.Y, resolvedTicks);
+            _rawModelers[strokeId] = modeler;
         }
 
         private void BeginWpfLaserSpringStroke(StrokeVisual sv, int strokeId, Point startPoint, long ticks = 0)
@@ -240,7 +276,7 @@ namespace Ink_Canvas
             for (int i = 0; i < added; i++)
                 AppendDirectTouchPoint(sv, strokeId, _rawModelerOutput[i], 0.5f);
 
-            if (Settings?.Input?.RawInputRealtimePrediction == true)
+            if (IsRealtimeInkPredictionEnabled)
             {
                 double ageSeconds = Math.Max(0.0,
                     (Stopwatch.GetTimestamp() - modeler.LastInputTimestamp)
@@ -272,6 +308,139 @@ namespace Ink_Canvas
                 _rawModelers.Remove(strokeId);
             }
             sv?.ClearPrediction();
+        }
+
+        /// <summary>
+        /// 将一条 WPF 输入采样送进共享平滑模型。位置由 RealtimeStrokeModeler 输出，
+        /// 笔宽仍按当前设备策略交给实时笔锋估算器或原始压力处理。
+        /// </summary>
+        private bool AppendWpfCustomSmoothedSample(
+            StrokeVisual strokeVisual,
+            int strokeId,
+            Point point,
+            float rawPressure,
+            long ticks,
+            bool mouseInput = false)
+        {
+            if (strokeVisual == null) return false;
+            if (!_rawModelers.TryGetValue(strokeId, out var modeler))
+                return false;
+
+            long resolvedTicks = ticks > 0 ? ticks : Stopwatch.GetTimestamp();
+            bool hadRawPoint = modeler.HasRawPoint;
+            Point previousRaw = modeler.LastRawPoint;
+            long previousTicks = modeler.LastInputTimestamp;
+
+            _rawModelerOutput.Clear();
+            int added = modeler.Update(point.X, point.Y, resolvedTicks, _rawModelerOutput);
+            if (added <= 0)
+            {
+                AppendDirectTouchPoint(strokeVisual, strokeId, point, rawPressure);
+                strokeVisual.ClearPrediction();
+                return true;
+            }
+
+            float eventSpeed = 0f;
+            if (hadRawPoint)
+            {
+                double elapsedSeconds = Math.Max(
+                    1.0 / 600.0,
+                    (resolvedTicks - previousTicks) / (double)Stopwatch.Frequency);
+                eventSpeed = (float)((point - previousRaw).Length / elapsedSeconds);
+            }
+
+            const float modelerOutputDt = 1f / 360f;
+            bool velocityBrushTip = mouseInput
+                ? ShouldUseRealtimeVelocityBrushTipForMouse()
+                : ShouldUseRealtimeVelocityBrushTipForTouch();
+            for (int i = 0; i < added; i++)
+            {
+                var smoothed = _rawModelerOutput[i];
+                bool appended = velocityBrushTip
+                    && TryAppendRealtimeVelocityBrushTipPointCore(
+                        strokeVisual,
+                        strokeId,
+                        smoothed,
+                        rawPressure,
+                        eventSpeed,
+                        modelerOutputDt,
+                        updateSampleRate: false,
+                        useMidPointChain: false,
+                        usePositionFilter: false);
+                if (!appended)
+                    AppendDirectTouchPoint(strokeVisual, strokeId, smoothed, rawPressure);
+            }
+
+            if (IsRealtimeInkPredictionEnabled)
+            {
+                double ageSeconds = Math.Max(
+                    0.0,
+                    (Stopwatch.GetTimestamp() - modeler.LastInputTimestamp)
+                    / (double)Stopwatch.Frequency);
+                modeler.BuildPrediction(ageSeconds, _rawPredictionOutput);
+                strokeVisual.SetPredictionPoints(_rawPredictionOutput);
+            }
+            else
+            {
+                strokeVisual.ClearPrediction();
+            }
+            return true;
+        }
+
+        private void FinishWpfCustomRealtimeModeler(
+            StrokeVisual strokeVisual,
+            int strokeId,
+            float rawPressure = -1f,
+            bool mouseInput = false)
+        {
+            if (!_rawModelers.TryGetValue(strokeId, out var modeler))
+            {
+                strokeVisual?.ClearPrediction();
+                return;
+            }
+
+            if (rawPressure < 0f)
+            {
+                var points = strokeVisual?.Stroke?.StylusPoints;
+                rawPressure = points != null && points.Count > 0
+                    ? points[points.Count - 1].PressureFactor
+                    : 0.5f;
+            }
+            rawPressure = Math.Clamp(rawPressure, 0f, 1f);
+
+            _rawModelerOutput.Clear();
+            int added = modeler.Finish(_rawModelerOutput);
+            for (int i = 0; i < added; i++)
+            {
+                var tailPoint = _rawModelerOutput[i];
+                bool appended = false;
+                bool velocityBrushTip = mouseInput
+                    ? ShouldUseRealtimeVelocityBrushTipForMouse()
+                    : ShouldUseRealtimeVelocityBrushTipForTouch();
+                if (velocityBrushTip)
+                {
+                    appended = TryAppendRealtimeVelocityBrushTipPointCore(
+                        strokeVisual,
+                        strokeId,
+                        tailPoint,
+                        rawPressure,
+                        0f,
+                        1f / 360f,
+                        updateSampleRate: false,
+                        useMidPointChain: false,
+                        usePositionFilter: false);
+                }
+                if (!appended)
+                    AppendDirectTouchPoint(strokeVisual, strokeId, tailPoint, rawPressure);
+            }
+
+            if (strokeVisual?.Stroke != null
+                && !strokeVisual.Stroke.ContainsPropertyData(RealtimeStrokeModeler.RawRealtimeSmoothedGuid))
+            {
+                strokeVisual.Stroke.AddPropertyData(RealtimeStrokeModeler.RawRealtimeSmoothedGuid, true);
+            }
+            _rawModelers.Remove(strokeId);
+            strokeVisual?.ClearPrediction();
         }
 
         internal bool IsLaserFadeCommitStroke(Stroke stroke)
@@ -437,7 +606,7 @@ namespace Ink_Canvas
 
             // 手动 StrokeVisual 采集（实时笔锋 / 实时激光笔 / 多指书写）要求 InkCanvas 自身不收集笔画；
             // 其余情况保持 Ink，由 InkCanvas 内建采集，两者不可同时生效。
-            var isManualStylusCollection = ShouldUseRealtimeVelocityBrushTip()
+            var isManualStylusCollection = ShouldUseCustomWpfWetInkForTouch()
                                            || ShouldUseManualLaserStrokeCollection()
                                            || isInMultiTouchMode;
             if (isManualStylusCollection
@@ -458,7 +627,7 @@ namespace Ink_Canvas
 
         private void InitializeRealtimeBrushTipState(int stylusId, StylusDownEventArgs e)
         {
-            if (!ShouldUseRealtimeVelocityBrushTip())
+            if (!ShouldUseRealtimeVelocityBrushTipForTouch())
             {
                 _realtimeBrushTipStates.Remove(stylusId);
                 return;
@@ -676,8 +845,14 @@ namespace Ink_Canvas
                 e.GetIntermediateTouchPoints(inkCanvas)?.Select(sample => sample.Position),
                 currentPoint).ToList();
 
-            if (_realtimeBrushTipStates.TryGetValue(strokeId, out var previousState)
-                && previousState.HasTouchPoint)
+            if (_rawModelers.TryGetValue(strokeId, out var existingModeler)
+                && existingModeler.HasRawPoint)
+            {
+                while (points.Count > 0 && AreTouchPointsEqual(points[0], existingModeler.LastRawPoint))
+                    points.RemoveAt(0);
+            }
+            else if (_realtimeBrushTipStates.TryGetValue(strokeId, out var previousState)
+                     && previousState.HasTouchPoint)
             {
                 // Intermediate samples may repeat the last point already appended by the previous
                 // WPF event. Skip only that leading overlap; preserve the order and coordinates
@@ -685,13 +860,6 @@ namespace Ink_Canvas
                 while (points.Count > 0 && AreTouchPointsEqual(points[0], previousState.LastTouchPoint))
                     points.RemoveAt(0);
             }
-            else if (_rawModelers.TryGetValue(strokeId, out var existingModeler)
-                     && existingModeler.HasRawPoint)
-            {
-                while (points.Count > 0 && AreTouchPointsEqual(points[0], existingModeler.LastRawPoint))
-                    points.RemoveAt(0);
-            }
-
             if (points.Count == 0)
                 return false;
 
@@ -715,18 +883,31 @@ namespace Ink_Canvas
                 {
                     var sampleTimestampTicks = startTimestampTicks
                         + (long)(elapsedTicks * ((i + 1d) / points.Count));
-                    appended |= TryAppendRealtimeVelocityBrushTipInterpolatedPoints(
-                        strokeVisual, strokeId, points[i], 0.5f, sampleTimestampTicks);
+                    appended |= _rawModelers.ContainsKey(strokeId)
+                        ? AppendWpfCustomSmoothedSample(
+                            strokeVisual,
+                            strokeId,
+                            points[i],
+                            0.5f,
+                            sampleTimestampTicks)
+                        : TryAppendRealtimeVelocityBrushTipInterpolatedPoints(
+                            strokeVisual, strokeId, points[i], 0.5f, sampleTimestampTicks);
                 }
 
+                if (state != null)
+                {
+                    state.LastTouchInputTimestampTicks = currentTimestampTicks;
+                    state.LastTouchPoint = currentPoint;
+                    state.HasTouchPoint = true;
+                }
                 return appended;
             }
 
             if (_activeTouchStrokeIds.Contains(strokeId))
             {
-                if (strokeVisual.IsLaserStroke && _rawModelers.TryGetValue(strokeId, out var laserModeler))
+                if (_rawModelers.TryGetValue(strokeId, out var modeler))
                 {
-                    var previousTicks = laserModeler.LastInputTimestamp;
+                    var previousTicks = modeler.LastInputTimestamp;
                     var currentTicks = Stopwatch.GetTimestamp();
                     var minElapsed = Math.Max(1L, (long)points.Count);
                     var elapsed = previousTicks > 0
@@ -738,7 +919,15 @@ namespace Ink_Canvas
                     for (var i = 0; i < points.Count; i++)
                     {
                         var sampleTicks = startTicks + (long)(elapsed * ((i + 1d) / points.Count));
-                        AppendWpfLaserSpringPoint(strokeVisual, strokeId, points[i], sampleTicks);
+                        if (strokeVisual.IsLaserStroke)
+                            AppendWpfLaserSpringPoint(strokeVisual, strokeId, points[i], sampleTicks);
+                        else
+                            AppendWpfCustomSmoothedSample(
+                                strokeVisual,
+                                strokeId,
+                                points[i],
+                                0.5f,
+                                sampleTicks);
                     }
                     return true;
                 }
@@ -752,7 +941,7 @@ namespace Ink_Canvas
         }
         private bool TryAppendRealtimeVelocityBrushTipPoints(StrokeVisual strokeVisual, StylusEventArgs e)
         {
-            if (!ShouldUseRealtimeVelocityBrushTip() || strokeVisual == null || e?.StylusDevice == null)
+            if (!ShouldUseRealtimeVelocityBrushTipForTouch() || strokeVisual == null || e?.StylusDevice == null)
                 return false;
 
             if (!_realtimeBrushTipStates.TryGetValue(e.StylusDevice.Id, out var state))
@@ -1501,7 +1690,7 @@ namespace Ink_Canvas
                 {
                     // Ink 模式下 InkCanvas 内建采集笔画（TouchDownPointsList[stylusId]=None 标记归属 InkCanvas），
                     // 实时笔锋模式与实时激光笔模式走手动采集，两者必须同步。
-                    inkCanvas.EditingMode = (ShouldUseRealtimeVelocityBrushTip() || ShouldUseManualLaserStrokeCollection())
+                    inkCanvas.EditingMode = (ShouldUseCustomWpfWetInkForTouch() || ShouldUseManualLaserStrokeCollection())
                         ? InkCanvasEditingMode.None
                         : InkCanvasEditingMode.Ink;
                 }
@@ -1524,7 +1713,7 @@ namespace Ink_Canvas
             SetCursorBasedOnEditingMode(inkCanvas);
 
             var stylusId = e.StylusDevice.Id;
-            if ((ShouldUseRealtimeVelocityBrushTip() || ShouldUseManualLaserStrokeCollection())
+            if ((ShouldUseCustomWpfWetInkForTouch() || ShouldUseManualLaserStrokeCollection())
                 && inkCanvas.EditingMode != InkCanvasEditingMode.EraseByPoint
                 && inkCanvas.EditingMode != InkCanvasEditingMode.EraseByStroke
                 && inkCanvas.EditingMode != InkCanvasEditingMode.Select)
@@ -1552,8 +1741,13 @@ namespace Ink_Canvas
                 RealtimeInkPerformanceMonitor.BeginStroke(sv, RealtimeInkInputKind.Stylus);
                 if (sv.IsLaserStroke && ShouldUseWpfLaserSpringSmoothing())
                     BeginWpfLaserSpringStroke(sv, stylusId, p);
-                else if (!TryAppendRealtimeVelocityBrushTipInterpolatedPoints(sv, stylusId, p))
-                    sv.Add(new StylusPoint(p.X, p.Y, 0.5f));
+                else
+                {
+                    if (!sv.IsLaserStroke && ShouldUseCustomWpfRealtimeSmoothing())
+                        StartWpfCustomRealtimeModeler(stylusId, p);
+                    if (!TryAppendRealtimeVelocityBrushTipInterpolatedPoints(sv, stylusId, p))
+                        AppendDirectTouchPoint(sv, stylusId, p, 0.5f);
+                }
                 RealtimeInkFrameScheduler.RequestRedraw(sv);
                 _pauseStraightenInkModeStartPos = p;
                 _pauseStraightenInkModeTracking = true;
@@ -1628,6 +1822,8 @@ namespace Ink_Canvas
                     sv = GetStrokeVisual(stylusId);
                     if (sv?.IsLaserStroke == true && _rawModelers.ContainsKey(stylusId))
                         FinishWpfLaserSpringStroke(sv, stylusId);
+                    else if (_rawModelers.ContainsKey(stylusId))
+                        FinishWpfCustomRealtimeModeler(sv, stylusId, -1f);
                     RealtimeInkFrameScheduler.Flush(sv);
                     var stroke = sv?.Stroke;
                     if (stroke != null)
@@ -1645,6 +1841,56 @@ namespace Ink_Canvas
                         if (IsLaserFadeCommitStroke(stroke))
                         {
                             ProcessCommittedStroke(stroke);
+                        }
+                        else if (_rawModelers.TryGetValue(stylusId, out var smoothingModeler))
+                        {
+                            var stylusPoints = e.GetStylusPoints(inkCanvas);
+                            var samples = new List<StylusPoint>(
+                                Math.Max(1, stylusPoints?.Count ?? 1));
+                            if (stylusPoints != null && stylusPoints.Count > 0)
+                            {
+                                foreach (StylusPoint sp in stylusPoints)
+                                    samples.Add(sp);
+                            }
+                            else
+                            {
+                                samples.Add(new StylusPoint(
+                                    e.GetPosition(inkCanvas).X,
+                                    e.GetPosition(inkCanvas).Y,
+                                    0.5f));
+                            }
+
+                            if (smoothingModeler.HasRawPoint)
+                            {
+                                while (samples.Count > 0
+                                       && AreTouchPointsEqual(samples[0].ToPoint(), smoothingModeler.LastRawPoint))
+                                    samples.RemoveAt(0);
+                            }
+
+                            if (samples.Count > 0)
+                            {
+                                var previousTicks = smoothingModeler.LastInputTimestamp;
+                                var currentTicks = Stopwatch.GetTimestamp();
+                                var minElapsed = Math.Max(1L, (long)samples.Count);
+                                var elapsed = previousTicks > 0
+                                    ? Math.Max(minElapsed, currentTicks - previousTicks)
+                                    : minElapsed;
+                                var startTicks = previousTicks > 0
+                                    ? previousTicks
+                                    : currentTicks - elapsed;
+                                for (int i = 0; i < samples.Count; i++)
+                                {
+                                    var sampleTicks = startTicks
+                                                      + (long)(elapsed * ((i + 1d) / samples.Count));
+                                    AppendWpfCustomSmoothedSample(
+                                        sv,
+                                        stylusId,
+                                        samples[i].ToPoint(),
+                                        samples[i].PressureFactor,
+                                        sampleTicks);
+                                }
+                                RealtimeInkFrameScheduler.RequestRedraw(sv);
+                            }
                         }
                         else
                         {
@@ -2735,7 +2981,7 @@ namespace Ink_Canvas
                 return;
             }
 
-            if (ShouldUseRealtimeVelocityBrushTipForTouch()
+            if (ShouldUseCustomWpfWetInkForTouch()
                 && !MultiTouchWritingEnabled
                 && inkCanvas.EditingMode != InkCanvasEditingMode.EraseByPoint
                 && inkCanvas.EditingMode != InkCanvasEditingMode.EraseByStroke
@@ -2751,8 +2997,15 @@ namespace Ink_Canvas
                     CancelPauseStraightenTimer(touchId);
                     InitializeRealtimeBrushTipStateFromPoint(touchId, p);
                     var sv = GetStrokeVisual(touchId);
-                    RealtimeInkPerformanceMonitor.BeginStroke(sv, RealtimeInkInputKind.TouchVelocity);
-                    TryAppendRealtimeVelocityBrushTipInterpolatedPoints(sv, touchId, p);
+                    RealtimeInkPerformanceMonitor.BeginStroke(
+                        sv,
+                        ShouldUseRealtimeVelocityBrushTipForTouch()
+                            ? RealtimeInkInputKind.TouchVelocity
+                            : RealtimeInkInputKind.TouchInterpolated);
+                    if (ShouldUseCustomWpfRealtimeSmoothing())
+                        StartWpfCustomRealtimeModeler(touchId, p);
+                    if (!TryAppendRealtimeVelocityBrushTipInterpolatedPoints(sv, touchId, p))
+                        AppendDirectTouchPoint(sv, touchId, p, 0.5f);
                     RealtimeInkFrameScheduler.RequestRedraw(sv);
                 }
                 catch (Exception ex)
@@ -2778,6 +3031,8 @@ namespace Ink_Canvas
                     CancelPauseStraightenTimer(touchId);
                     var sv = GetStrokeVisual(touchId);
                     RealtimeInkPerformanceMonitor.BeginStroke(sv, RealtimeInkInputKind.TouchInterpolated);
+                    if (ShouldUseCustomWpfRealtimeSmoothing())
+                        StartWpfCustomRealtimeModeler(touchId, p);
                     AppendDirectTouchPoint(sv, touchId, p, 0.5f);
                     RealtimeInkFrameScheduler.RequestRedraw(sv);
                 }

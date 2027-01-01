@@ -4365,7 +4365,7 @@ namespace Ink_Canvas
             StopEraserAutoSwitchBackTimer();
 
             bool isRealtimePenState = inkCanvas.EditingMode == InkCanvasEditingMode.None
-                                      && ShouldUseRealtimeVelocityBrushTip()
+                                      && ShouldUseCustomWpfWetInkForTouch()
                                       && string.Equals(GetCurrentSelectedMode(), "pen", StringComparison.OrdinalIgnoreCase);
             bool wasInInkMode = inkCanvas.EditingMode == InkCanvasEditingMode.Ink
                                 || isRealtimePenState
@@ -5550,7 +5550,6 @@ namespace Ink_Canvas
                 bool boothRawPen = _isVideoPresenterSpecialMode
                     && _rawInputInitialized
                     && IsRawInputStackEnabled
-                    && Settings?.Input?.UseRawInputStack == true
                     && (state.ToolMode == "pen" || state.ToolMode == "color");
                 InkCanvasEditingMode targetEditingMode;
                 if (string.Equals(state.ToolMode, "cursor", StringComparison.OrdinalIgnoreCase)

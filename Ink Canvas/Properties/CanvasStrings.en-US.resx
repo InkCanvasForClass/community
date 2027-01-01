@@ -480,6 +480,21 @@
   <data name="Canvas_UseWinRTInkHint" xml:space="preserve">
     <value>Uses system Wet Ink rendering and a dedicated ink thread in pen mode. WinRT and RawInput self-rendering are mutually exclusive: enabling this pauses RawInput and lets the WinRT overlay receive system Pointer input directly; turning it off restores the previous RawInput or WPF ink path. Experimental: may be incompatible with some devices.</value>
   </data>
+  <data name="Canvas_WetInkBackend" xml:space="preserve">
+    <value>Wet ink backend</value>
+  </data>
+  <data name="Canvas_WetInkBackendHint" xml:space="preserve">
+    <value>Selects which renderer draws ink before the stroke is committed. Input source and dry-ink rendering are configured independently. RawInput automatically uses WPF custom wet ink; WinRT uses system Pointer and DComp only.</value>
+  </data>
+  <data name="Canvas_WetInkBackend_WpfNative" xml:space="preserve">
+    <value>WPF InkCanvas native wet ink (WPF input only)</value>
+  </data>
+  <data name="Canvas_WetInkBackend_WpfCustom" xml:space="preserve">
+    <value>WPF custom wet ink (WPF / RawInput input)</value>
+  </data>
+  <data name="Canvas_WetInkBackend_WinRt" xml:space="preserve">
+    <value>WinRT InkPresenter (WM_POINTER / DComp)</value>
+  </data>
   <data name="Canvas_WetInkRendererFailed" xml:space="preserve">
     <value>Ink rendering failed to initialize; reverted to default ink mode</value>
   </data>

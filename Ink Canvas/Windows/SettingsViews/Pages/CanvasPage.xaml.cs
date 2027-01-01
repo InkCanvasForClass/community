@@ -37,8 +37,20 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 {
                     ComboBoxPointerBrushTipMode.SelectedIndex = Math.Clamp(settings.Canvas.PointerBrushTipMode, 0, 1);
                     ComboBoxPenPressureWidthMode.SelectedIndex = Math.Clamp(settings.Canvas.PenPressureWidthMode, 0, 2);
-                    CardUseWinRTInk.IsOn = settings.Canvas.UseWinRTInk;
-                    UpdateInkBackendDependentControls(settings.Canvas.UseWinRTInk);
+                    var requestedWetBackend = InkWetInkRouteResolver.GetRequestedWetInkBackend(settings);
+                    ComboBoxWetInkBackend.SelectedIndex = WetInkBackendToIndex(requestedWetBackend);
+                    if (ComboBoxItemWetInkBackendWinRt != null)
+                    {
+                        ComboBoxItemWetInkBackendWinRt.IsEnabled =
+                            MainWindow.IsWinRtInkPlatformSupported;
+                        if (!ComboBoxItemWetInkBackendWinRt.IsEnabled
+                            && requestedWetBackend == WetInkBackend.WinRtInk)
+                        {
+                            ComboBoxWetInkBackend.SelectedIndex =
+                                WetInkBackendToIndex(ResolveEffectiveWetBackend(settings));
+                        }
+                    }
+                    UpdateInkBackendDependentControls();
 
                     BrushAutoRestoreTimesTextBox.Text = settings.Canvas.BrushAutoRestoreTimes ?? string.Empty;
                     LoadBrushAutoRestoreColor(settings.Canvas.BrushAutoRestoreColor);
@@ -95,6 +107,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (!_isLoaded) return;
 
             bool isOn = ToggleSwitchMultithreadedInk.IsOn;
+            SettingsManager.Settings.RealtimeInk.MultithreadedRendering = isOn;
+            // 兼容旧版本配置读取字段。
             SettingsManager.Settings.Advanced.IsMultithreadedInkEnabled = isOn;
             SettingsManager.SaveSettingsToFile();
 
@@ -139,58 +153,43 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             SettingsManager.SaveSettingsToFile();
         }
 
-        private void ToggleSwitchUseWinRTInk_Toggled(object sender, RoutedEventArgs e)
+        private void ComboBoxWetInkBackend_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!_isLoaded) return;
-            bool enabled = CardUseWinRTInk.IsOn;
-            SettingsManager.Settings.Canvas.UseWinRTInk = enabled;
-            UpdateInkBackendDependentControls(enabled);
+            var selected = IndexToWetInkBackend(ComboBoxWetInkBackend.SelectedIndex);
+            if (selected == WetInkBackend.WinRtInk && !MainWindow.IsWinRtInkPlatformSupported)
+                return;
 
-            bool switchedFromRawInput = false;
-            bool restoredRawInput = false;
-            if (enabled && SettingsManager.Settings.Input?.UseRawInputStack == true)
-            {
-                // WinRT 湿墨覆盖层和 RawInput 自绘会同时出墨，必须二选一。
-                SettingsManager.Settings.Input.UseRawInputStack = false;
-                SettingsManager.Settings.Input.RawInputSuspendedForWinRTInk = true;
-                switchedFromRawInput = true;
-            }
-            else if (!enabled
-                && SettingsManager.Settings.Input?.RawInputSuspendedForWinRTInk == true)
-            {
-                SettingsManager.Settings.Input.UseRawInputStack = true;
-                SettingsManager.Settings.Input.RawInputSuspendedForWinRTInk = false;
-                restoredRawInput = true;
-            }
+            SettingsManager.Settings.Canvas.WetInkBackend = selected;
+            // 兼容旧版本读取字段；二者不再互相修改。
+            SettingsManager.Settings.Canvas.UseWinRTInk = selected == WetInkBackend.WinRtInk;
             SettingsManager.SaveSettingsToFile();
+            UpdateInkBackendDependentControls();
 
             var mainWindow = Application.Current.MainWindow as MainWindow;
             if (mainWindow == null) return;
 
-            if (enabled)
+            if (selected == WetInkBackend.WinRtInk)
                 mainWindow.ResetWinRTInkFailure();
-            if (switchedFromRawInput || restoredRawInput)
-                mainWindow.ApplyRawInputModeChange();
-
-            mainWindow.SyncWinRTInkPipelineWithLogicalTool();
-            if (switchedFromRawInput)
-            {
-                mainWindow.ShowNotification(
-                    "已启用 WinRT 墨迹，RawInput 已停止；墨迹由 WinRT 覆盖层直接接收系统 Pointer，不经过 WPF 触摸。");
-            }
-            else if (restoredRawInput)
-            {
-                mainWindow.ShowNotification(
-                    "已关闭 WinRT 墨迹，并恢复启用前的 RawInput 输入栈。");
-            }
+            mainWindow.ApplyRawInputModeChange();
+            mainWindow.EnsureRealtimeStylusPipelineBinding();
         }
 
-        private void UpdateInkBackendDependentControls(bool winRtInkEnabled)
+        private void UpdateInkBackendDependentControls()
         {
-            bool enabled = !winRtInkEnabled;
-            string tip = winRtInkEnabled
-                ? "此选项只控制 WPF/RawInput 墨迹；WinRT InkPresenter 的平滑、预测和渲染线程由系统管理。"
-                : null;
+            var settings = SettingsManager.Settings;
+            var route = InkWetInkRouteResolver.Resolve(
+                settings,
+                MainWindow.IsWinRtInkPlatformSupported
+                && InkWetInkRouteResolver.GetRequestedWetInkBackend(settings) == WetInkBackend.WinRtInk);
+            bool enabled = route.UsesWpfCustomWetInk;
+            string tip = route.UsesWinRtInk
+                ? "WinRT InkPresenter 的平滑、预测和墨迹线程由系统管理。"
+                : route.UsesWpfInkCanvas
+                    ? "WPF InkCanvas 原生湿墨不使用应用自绘的实时平滑、预测和墨迹线程。"
+                    : route.HasFallback
+                        ? route.FallbackReason
+                        : null;
 
             if (CardRawInputSmoothing != null)
             {
@@ -207,6 +206,29 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 ToggleSwitchMultithreadedInk.IsEnabled = enabled;
                 ToggleSwitchMultithreadedInk.ToolTip = tip;
             }
+        }
+
+        private static int WetInkBackendToIndex(WetInkBackend backend) => backend switch
+        {
+            WetInkBackend.WpfInkCanvas => 0,
+            WetInkBackend.WpfCustom => 1,
+            WetInkBackend.WinRtInk => 2,
+            _ => 1
+        };
+
+        private static WetInkBackend IndexToWetInkBackend(int index) => index switch
+        {
+            0 => WetInkBackend.WpfInkCanvas,
+            2 => WetInkBackend.WinRtInk,
+            _ => WetInkBackend.WpfCustom
+        };
+
+        private static WetInkBackend ResolveEffectiveWetBackend(Settings settings)
+        {
+            var requestedInput = InkWetInkRouteResolver.GetRequestedInputProvider(settings);
+            return requestedInput == InkInputProvider.RawInput
+                ? WetInkBackend.WpfCustom
+                : WetInkBackend.WpfInkCanvas;
         }
 
         private void BrushAutoRestoreTimesTextBox_TextChanged(object sender, TextChangedEventArgs e)

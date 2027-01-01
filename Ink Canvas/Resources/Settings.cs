@@ -11,6 +11,9 @@ namespace Ink_Canvas
 {
     public class Settings
     {
+        [JsonProperty("realtimeInk")]
+        public RealtimeInkSettings RealtimeInk { get; set; } = new RealtimeInkSettings();
+
         [JsonProperty("updatePackageDefaultsMigrated")]
         public bool UpdatePackageDefaultsMigrated { get; set; }
 
@@ -23,6 +26,12 @@ namespace Ink_Canvas
         /// </summary>
         [JsonProperty("inkPerformanceDefaultsMigrated")]
         public bool InkPerformanceDefaultsMigrated { get; set; }
+
+        /// <summary>
+        /// 是否已把旧版 RawInput/WinRT 布尔开关迁移到独立的后端与输入来源字段。
+        /// </summary>
+        [JsonProperty("inkWetInkArchitectureMigrated")]
+        public bool InkWetInkArchitectureMigrated { get; set; }
 
         /// <summary>
         /// 是否已把旧版“画笔光标”设置迁移到“鼠标系统指针 / 自定义光标 + 手写笔圆点”。
@@ -156,6 +165,54 @@ namespace Ink_Canvas
 
         [JsonProperty("miniWhiteboard")]
         public MiniWhiteboardSettings MiniWhiteboard { get; set; } = new MiniWhiteboardSettings();
+    }
+
+    /// <summary>
+    /// WPF 自绘湿墨的实时处理选项，独立于输入来源和湿墨后端保存。
+    /// 未显式写入时回退旧版 RawInput/Advanced 字段，保证旧配置兼容。
+    /// </summary>
+    public class RealtimeInkSettings
+    {
+        private bool _smoothingEnabled = true;
+        private bool _predictionEnabled;
+        private bool _multithreadedRendering = true;
+
+        [JsonProperty("smoothingEnabled")]
+        public bool SmoothingEnabled
+        {
+            get => _smoothingEnabled;
+            set
+            {
+                _smoothingEnabled = value;
+                HasExplicitSmoothing = true;
+            }
+        }
+
+        [JsonProperty("predictionEnabled")]
+        public bool PredictionEnabled
+        {
+            get => _predictionEnabled;
+            set
+            {
+                _predictionEnabled = value;
+                HasExplicitPrediction = true;
+            }
+        }
+
+        [JsonProperty("multithreadedRendering")]
+        public bool MultithreadedRendering
+        {
+            get => _multithreadedRendering;
+            set
+            {
+                _multithreadedRendering = value;
+                HasExplicitMultithreaded = true;
+            }
+        }
+
+        [JsonIgnore] internal bool HasExplicitSmoothing { get; private set; }
+        [JsonIgnore] internal bool HasExplicitPrediction { get; private set; }
+        [JsonIgnore] internal bool HasExplicitMultithreaded { get; private set; }
     }
 
     public class PerformanceSettings
@@ -435,6 +492,13 @@ namespace Ink_Canvas
         public bool UseRawInputStack { get; set; } = true;
 
         /// <summary>
+        /// 输入来源偏好。与湿墨后端独立保存；WinRT 生效时运行时改用 WmPointer，
+        /// 但不覆盖这里保存的 WPF/RawInput 选择。
+        /// </summary>
+        [JsonProperty("inputProvider")]
+        public InkInputProvider? InputProvider { get; set; }
+
+        /// <summary>
         /// 使用独立 UAC helper 读取 RawInput，并通过共享内存把报文交给主进程。
         /// 关闭后回退到当前进程内 RawInput 线程。
         /// </summary>
@@ -452,8 +516,14 @@ namespace Ink_Canvas
         [JsonIgnore]
         public int Mode
         {
-            get => UseRawInputStack ? 1 : 0;
-            set => UseRawInputStack = value == 1;
+            get => InputProvider.HasValue
+                ? InputProvider == InkInputProvider.RawInput ? 1 : 0
+                : UseRawInputStack ? 1 : 0;
+            set
+            {
+                UseRawInputStack = value == 1;
+                InputProvider = value == 1 ? InkInputProvider.RawInput : InkInputProvider.Wpf;
+            }
         }
 
         /// <summary>
@@ -560,6 +630,13 @@ namespace Ink_Canvas
 
     public class Canvas
     {
+        /// <summary>
+        /// 湿墨后端偏好。为空时由旧版 UseWinRTInk/UseRawInputStack/笔锋设置推导，
+        /// 便于旧配置和测试夹具继续按旧方式工作。
+        /// </summary>
+        [JsonProperty("wetInkBackend")]
+        public WetInkBackend? WetInkBackend { get; set; }
+
         [JsonProperty("inkWidth")]
         public double InkWidth { get; set; } = 2.5;
 
@@ -2315,6 +2392,12 @@ namespace Ink_Canvas
         /// </summary>
         [JsonProperty("isMultithreadedInkEnabled")]
         public bool IsMultithreadedInkEnabled { get; set; } = true;
+
+        /// <summary>
+        /// 干墨最终呈现后端偏好。默认自动选择；实际可用后端由运行时能力探测决定。
+        /// </summary>
+        [JsonProperty("dryInkPresenter")]
+        public DryInkPresentationBackend? DryInkPresenter { get; set; }
 
         /// <summary>
         /// 工具栏窗口调试描边：窗口四周画一条细线、中心画一个圆点，

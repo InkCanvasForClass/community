@@ -194,6 +194,12 @@ namespace Ink_Canvas
                 LogHelper.WriteLogToFile("[Ink] 迁移分设备笔锋/压感设置后保存失败", LogHelper.LogType.Warning);
             }
 
+            if (SettingsManager.MigrateInkWetInkArchitectureSettings()
+                && !SettingsManager.TrySaveSettingsToFile())
+            {
+                LogHelper.WriteLogToFile("[Ink] 迁移湿墨输入/后端解耦配置后保存失败", LogHelper.LogType.Warning);
+            }
+
             if (isStartup && !AutoStartHelper.TryReconcile(Settings.Startup.RunAtStartup))
             {
                 LogHelper.WriteLogToFile("[AutoStart] 启动时校验或修复开机自启快捷方式失败", LogHelper.LogType.Warning);

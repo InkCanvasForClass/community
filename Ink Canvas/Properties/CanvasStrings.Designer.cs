@@ -344,6 +344,16 @@ namespace Ink_Canvas.Properties
 
         public static string Canvas_UseWinRTInkHint => ResourceManager.GetString(nameof(Canvas_UseWinRTInkHint), _resourceCulture);
 
+        public static string Canvas_WetInkBackend => ResourceManager.GetString(nameof(Canvas_WetInkBackend), _resourceCulture);
+
+        public static string Canvas_WetInkBackendHint => ResourceManager.GetString(nameof(Canvas_WetInkBackendHint), _resourceCulture);
+
+        public static string Canvas_WetInkBackend_WpfNative => ResourceManager.GetString(nameof(Canvas_WetInkBackend_WpfNative), _resourceCulture);
+
+        public static string Canvas_WetInkBackend_WpfCustom => ResourceManager.GetString(nameof(Canvas_WetInkBackend_WpfCustom), _resourceCulture);
+
+        public static string Canvas_WetInkBackend_WinRt => ResourceManager.GetString(nameof(Canvas_WetInkBackend_WinRt), _resourceCulture);
+
         public static string Canvas_WetInkRendererFailed => ResourceManager.GetString(nameof(Canvas_WetInkRendererFailed), _resourceCulture);
 
         public static string Shape_RemoveAsymptote => ResourceManager.GetString(nameof(Shape_RemoveAsymptote), _resourceCulture);

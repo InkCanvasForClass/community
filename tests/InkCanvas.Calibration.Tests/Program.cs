@@ -76,7 +76,7 @@ namespace InkCanvas.Calibration.Tests
                 AutoStartMigrationRetriesAfterWriteFailure, AutoStartMigrationPreservesInvalidConfig,
                 AutoStartMigrationCreatesMissingConfig, AutoStartMigrationReadsCurrentConfig,
                 AutoStartMigrationHandlesMissingStartup, BackgroundPatternSettingRoundTrips,
-                BoardRoamingTests.RunAll, CanvasGestureTests.RunAll,
+                BoardRoamingTests.RunAll, InkWetInkRoutingTests.RunAll, CanvasGestureTests.RunAll,
                 ToolbarLibraryDefaults, ToolPenEraserGroupModes, ShapeToolButtonFeedbackMovesAndClears,
                 ChickenSoupMigrationDoesNotAddMottosWhenCustomSchemeSelectedOrPresetsEmpty,
                 ChickenSoupMigrationPreservesExistingSelectedPresets,
@@ -124,6 +124,7 @@ namespace InkCanvas.Calibration.Tests
             if (Array.IndexOf(args, "--uink-selection") >= 0) tests = new Action[] { BoardRoamingTests.UInkSelectionTransformBenchmark };
             if (Array.IndexOf(args, "--uink-memory") >= 0) tests = new Action[] { BoardRoamingTests.UInkMemoryAudit };
             if (Array.IndexOf(args, "--gesture-only") >= 0) tests = new Action[] { CanvasGestureTests.RunAll };
+            if (Array.IndexOf(args, "--ink-routing-only") >= 0) tests = new Action[] { InkWetInkRoutingTests.RunAll };
             if (Array.IndexOf(args, "--cache-only") >= 0) tests = new Action[] { InkResourceCacheTests.RunAll };
             if (Array.IndexOf(args, "--hotkey-only") >= 0) tests = new Action[] { HotkeyRegistrationTests.RunAll };
             if (Array.IndexOf(args, "--window-chrome-only") >= 0)

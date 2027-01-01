@@ -2470,7 +2470,7 @@ namespace Ink_Canvas
 
             // 鼠标自由书写：启用实时笔锋（InkStyle==3）或实时激光笔时走实时墨迹收集路径
             if (e.ChangedButton == MouseButton.Left && e.StylusDevice == null
-                && (ShouldUseRealtimeVelocityBrushTipForMouse() || ShouldUseManualLaserStrokeCollection())
+                && (ShouldUseCustomWpfWetInkForMouse() || ShouldUseManualLaserStrokeCollection())
                 && drawingShapeMode == 0)
             {
                 _isMouseRealtimeInking = true;
@@ -2482,8 +2482,13 @@ namespace Ink_Canvas
                 RealtimeInkPerformanceMonitor.BeginStroke(sv, RealtimeInkInputKind.Mouse);
                 if (sv.IsLaserStroke && ShouldUseWpfLaserSpringSmoothing())
                     BeginWpfLaserSpringStroke(sv, MouseRealtimeStrokeId, p);
-                else if (!TryAppendRealtimeVelocityBrushTipPoint(sv, MouseRealtimeStrokeId, p))
-                    sv.Add(new StylusPoint(p.X, p.Y, 0.5f));
+                else
+                {
+                    if (!sv.IsLaserStroke && ShouldUseCustomWpfRealtimeSmoothing())
+                        StartWpfCustomRealtimeModeler(MouseRealtimeStrokeId, p);
+                    if (!TryAppendRealtimeVelocityBrushTipPoint(sv, MouseRealtimeStrokeId, p))
+                        AppendDirectTouchPoint(sv, MouseRealtimeStrokeId, p, 0.5f);
+                }
                 RealtimeInkFrameScheduler.RequestRedraw(sv);
             }
 
@@ -2548,6 +2553,18 @@ namespace Ink_Canvas
                     RealtimeInkFrameScheduler.RequestRedraw(sv);
                     ResetPauseStraightenTimer(MouseRealtimeStrokeId);
                 }
+                else if (_rawModelers.ContainsKey(MouseRealtimeStrokeId))
+                {
+                    AppendWpfCustomSmoothedSample(
+                        sv,
+                        MouseRealtimeStrokeId,
+                        pos,
+                        0.5f,
+                        Stopwatch.GetTimestamp(),
+                        mouseInput: true);
+                    RealtimeInkFrameScheduler.RequestRedraw(sv);
+                    ResetPauseStraightenTimer(MouseRealtimeStrokeId);
+                }
                 else if (TryAppendRealtimeVelocityBrushTipPoint(sv, MouseRealtimeStrokeId, pos))
                 {
                     RealtimeInkFrameScheduler.RequestRedraw(sv);
@@ -2556,6 +2573,12 @@ namespace Ink_Canvas
                 else if (sv.IsLaserStroke)
                 {
                     sv.Add(new StylusPoint(pos.X, pos.Y, 0.5f));
+                    RealtimeInkFrameScheduler.RequestRedraw(sv);
+                    ResetPauseStraightenTimer(MouseRealtimeStrokeId);
+                }
+                else if (ShouldUseCustomWpfWetInkForMouse())
+                {
+                    AppendDirectTouchPoint(sv, MouseRealtimeStrokeId, pos, 0.5f);
                     RealtimeInkFrameScheduler.RequestRedraw(sv);
                     ResetPauseStraightenTimer(MouseRealtimeStrokeId);
                 }
@@ -2646,6 +2669,12 @@ namespace Ink_Canvas
                     sv = GetStrokeVisual(MouseRealtimeStrokeId);
                     if (sv?.IsLaserStroke == true && _rawModelers.ContainsKey(MouseRealtimeStrokeId))
                         FinishWpfLaserSpringStroke(sv, MouseRealtimeStrokeId);
+                    else if (_rawModelers.ContainsKey(MouseRealtimeStrokeId))
+                        FinishWpfCustomRealtimeModeler(
+                            sv,
+                            MouseRealtimeStrokeId,
+                            0.5f,
+                            mouseInput: true);
                     RealtimeInkFrameScheduler.Flush(sv);
                     var stroke = sv?.Stroke;
                     if (stroke != null)

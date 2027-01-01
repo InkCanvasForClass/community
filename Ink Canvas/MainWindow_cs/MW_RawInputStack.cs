@@ -39,7 +39,8 @@ namespace Ink_Canvas
         /// 是否启用共享库输入栈。false = 完全退回 WPF 内置触摸。
         /// 读取设置项，改动后需要重启窗口（输入线程在窗口加载时启动）。
         /// </summary>
-        internal bool IsRawInputStackEnabled => Settings?.Input?.UseRawInputStack == true;
+        internal bool IsRawInputStackEnabled =>
+            ResolveCurrentInkWetInkRoute().EffectiveInputProvider == InkInputProvider.RawInput;
 
         /// <summary>raw 笔画的 id 基址，避开 WPF TouchDevice.Id（通常很小）和鼠标实时笔锋 id。</summary>
         private const int RawStrokeIdBase = 1_000_000;
@@ -946,7 +947,7 @@ namespace Ink_Canvas
         /// </summary>
         private void ClearStalePredictions()
         {
-            if (Settings?.Input?.RawInputRealtimePrediction != true) return;
+            if (!InkWetInkRouteResolver.ResolveRealtimePrediction(Settings)) return;
             if (_rawModelers.Count == 0) return;
 
             double freq = System.Diagnostics.Stopwatch.Frequency;
@@ -1014,17 +1015,22 @@ namespace Ink_Canvas
         {
             try
             {
-                if (IsRawInputStackEnabled)
+                SyncWinRTInkPipelineWithLogicalTool();
+                var route = ResolveCurrentInkWetInkRoute();
+                if (route.EffectiveInputProvider == InkInputProvider.RawInput)
                 {
-                    InitializeRawInputStack();
+                    if (!_rawInputInitialized)
+                        InitializeRawInputStack();
                 }
                 else
                 {
-                    ShutdownRawInputStack();
-                    if (inkCanvas != null) inkCanvas.IsManipulationEnabled = true;
-                    // 回到 WPF 后按用户设置恢复 WinRT 湿墨管线。
-                    try { SyncWinRTInkPipelineWithLogicalTool(); }
-                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+                    if (_rawInputInitialized)
+                        ShutdownRawInputStack();
+                    if (route.EffectiveInputProvider == InkInputProvider.Wpf
+                        && inkCanvas != null)
+                    {
+                        inkCanvas.IsManipulationEnabled = true;
+                    }
                 }
             }
             catch (Exception ex)
@@ -2021,7 +2027,7 @@ namespace Ink_Canvas
             _rawWidthEstimators.TryGetValue(strokeId, out var estimator);
             estimator?.ObserveRawInput(point, pressure, timeSeconds);
 
-            if (Settings?.Input?.RawInputRealtimeSmoothing != true
+            if (!InkWetInkRouteResolver.ResolveRealtimeSmoothing(Settings)
                 || !_rawModelers.TryGetValue(strokeId, out var modeler))
             {
                 float pf = estimator != null
@@ -2057,7 +2063,7 @@ namespace Ink_Canvas
             }
             _rawEstimatorLastTimes[strokeId] = timeSeconds;
 
-            if (Settings?.Input?.RawInputRealtimePrediction != true)
+            if (!InkWetInkRouteResolver.ResolveRealtimePrediction(Settings))
             {
                 strokeVisual.ClearPrediction();
                 return;
@@ -2285,7 +2291,7 @@ namespace Ink_Canvas
                     strokeVisual.Stroke.DrawingAttributes.IgnorePressure = widthMode == InkStrokeWidthMode.Fixed;
                 RealtimeInkFrameScheduler.RequestRedraw(strokeVisual);
 
-                if (Settings?.Input?.RawInputRealtimeSmoothing == true)
+                if (InkWetInkRouteResolver.ResolveRealtimeSmoothing(Settings))
                 {
                     var rawModeler = new RealtimeStrokeModeler();
                     rawModeler.Reset(point.X, point.Y, ticks);
@@ -3189,8 +3195,7 @@ namespace Ink_Canvas
         private bool RawBoothWpfInkMustStayNone =>
             _isVideoPresenterSpecialMode
             && _rawInputInitialized
-            && IsRawInputStackEnabled
-            && Settings?.Input?.UseRawInputStack == true;
+            && IsRawInputStackEnabled;
 
         /// <summary>
         /// PreviewTouchDown 入口：命中画布且属于 raw 接管范围时返回 true，

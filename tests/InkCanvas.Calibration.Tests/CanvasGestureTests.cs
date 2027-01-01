@@ -80,6 +80,7 @@ namespace InkCanvas.Calibration.Tests
                     RealtimeTouchVelocityPreservesRawCoordinates,
                     WpfTouchFallbackRestoresCoalescedSamples,
                     WpfRealtimeTouchFallbackRestoresCoalescedSamples,
+                    WpfCustomBackendUsesSharedRealtimeSmoothing,
                     AdditionalContactsDoNotJump, NonPenToolsIgnoreTwoFingerGestures,
                     DisabledGesturesPreserveMultiTouchWriting,
                     MultiTouchPalmEraseAndWriteWpf,
@@ -2126,6 +2127,9 @@ namespace InkCanvas.Calibration.Tests
         {
             var settings = TranslationSettings();
             settings.Canvas.PointerBrushTipMode = 1;
+            settings.Canvas.WetInkBackend = WetInkBackend.WpfInkCanvas;
+            settings.Input.InputProvider = InkInputProvider.Wpf;
+            settings.Input.UseRawInputStack = false;
             using var fixture = new Fixture(settings);
             const int touchId = 704;
             var start = new Point(10, 12);
@@ -2187,6 +2191,10 @@ namespace InkCanvas.Calibration.Tests
         {
             var settings = TranslationSettings();
             settings.Canvas.InkStyle = 3;
+            settings.Canvas.WetInkBackend = WetInkBackend.WpfCustom;
+            settings.Input.InputProvider = InkInputProvider.Wpf;
+            settings.Input.UseRawInputStack = false;
+            settings.Input.RawInputRealtimeSmoothing = false;
             using var fixture = new Fixture(settings);
             const int touchId = 705;
             var start = new Point(12, 15);
@@ -2224,6 +2232,56 @@ namespace InkCanvas.Calibration.Tests
                     "WPF realtime touch fallback duplicated a stationary TouchUp endpoint");
                 Check(fixture.Canvas.Strokes.Contains(stroke),
                     "WPF realtime touch fallback did not commit the recovered samples");
+            }
+            finally
+            {
+                contact.Up();
+                Pump();
+            }
+        }
+
+        private static void WpfCustomBackendUsesSharedRealtimeSmoothing()
+        {
+            var settings = TranslationSettings();
+            settings.Canvas.WetInkBackend = WetInkBackend.WpfCustom;
+            settings.Canvas.PointerBrushTipMode = 0;
+            settings.Input.InputProvider = InkInputProvider.Wpf;
+            settings.Input.UseRawInputStack = false;
+            settings.Input.RawInputRealtimeSmoothing = true;
+
+            using var fixture = new Fixture(settings);
+            const int touchId = 706;
+            var contact = new Contact(touchId, fixture.Canvas, new Point(14, 18));
+            try
+            {
+                contact.Down();
+                Pump();
+
+                var modelers = Field<Dictionary<int, RealtimeStrokeModeler>>(fixture.Window, "_rawModelers");
+                Check(modelers.ContainsKey(touchId),
+                    "WPF custom wet ink with WPF input did not create a shared RealtimeStrokeModeler");
+                Check(Field<HashSet<int>>(fixture.Window, "_activeRealtimeTouchStrokeIds").Contains(touchId),
+                    "WPF custom backend did not enter manual realtime collection for WPF input");
+
+                var visual = Call(fixture.Window, "GetStrokeVisual", touchId);
+                contact.Move(new Point(64, 58), new[]
+                {
+                    new Point(24, 28),
+                    new Point(38, 40),
+                    new Point(54, 52),
+                    new Point(64, 58)
+                });
+                Pump();
+
+                var stroke = (Stroke)visual.GetType().GetProperty("Stroke", Members).GetValue(visual);
+                Check(stroke.StylusPoints.Count > 5,
+                    "Shared realtime modeler did not resample WPF touch input");
+
+                contact.Up(new Point(64, 58));
+                Pump();
+                Check(fixture.Canvas.Strokes.Contains(stroke)
+                      && stroke.ContainsPropertyData(RealtimeStrokeModeler.RawRealtimeSmoothedGuid),
+                    "Committed WPF-input stroke was not marked as realtime smoothed");
             }
             finally
             {

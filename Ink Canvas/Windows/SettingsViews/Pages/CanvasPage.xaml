@@ -149,13 +149,21 @@
                         </ComboBox>
                     </handy:SettingsCard>
 
-                    <!-- 实验性 WinRT 墨迹引擎：默认关闭，开启后由 MainWindow 挂载系统湿墨管线 -->
-                    <controls:LabeledSettingsCard x:Name="CardUseWinRTInk"
-                            Header="{x:Static props:CanvasStrings.Canvas_UseWinRTInk}"
-                            Description="{x:Static props:CanvasStrings.Canvas_UseWinRTInkHint}"
-                            Icon="{x:Static handy:SettingsIcons.Edit}"
-                            SwitchName="ToggleSwitchUseWinRTInk"
-                            Toggled="ToggleSwitchUseWinRTInk_Toggled" />
+                    <handy:SettingsCard x:Name="CardWetInkBackend"
+                            Header="{x:Static props:CanvasStrings.Canvas_WetInkBackend}"
+                            Description="{x:Static props:CanvasStrings.Canvas_WetInkBackendHint}">
+                        <handy:SettingsCard.HeaderIcon>
+                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.Edit}" />
+                        </handy:SettingsCard.HeaderIcon>
+                        <ComboBox x:Name="ComboBoxWetInkBackend"
+                                  MinWidth="320"
+                                  SelectionChanged="ComboBoxWetInkBackend_SelectionChanged">
+                            <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_WetInkBackend_WpfNative}" />
+                            <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_WetInkBackend_WpfCustom}" />
+                            <ComboBoxItem x:Name="ComboBoxItemWetInkBackendWinRt"
+                                          Content="{x:Static props:CanvasStrings.Canvas_WetInkBackend_WinRt}" />
+                        </ComboBox>
+                    </handy:SettingsCard>
 
                     <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
                                Text="画布与橡皮擦" />
@@ -411,7 +419,7 @@
                         <handy:SettingsCard.HeaderIcon>
                             <handy:Icon Glyph="{x:Static handy:SettingsIcons.InkingTool}" />
                         </handy:SettingsCard.HeaderIcon>
-                        <handy:Switch helpers:SettingsBinder.PropertyPath="Input.RawInputRealtimeSmoothing" />
+                        <handy:Switch helpers:SettingsBinder.PropertyPath="RealtimeInk.SmoothingEnabled" />
                     </handy:SettingsCard>
 
                     <!-- 曲率感知前向预测：只画在独立预测层，不写入提交点 -->
@@ -421,7 +429,7 @@
                         <handy:SettingsCard.HeaderIcon>
                             <handy:Icon Glyph="{x:Static handy:SettingsIcons.InkingTool}" />
                         </handy:SettingsCard.HeaderIcon>
-                        <handy:Switch helpers:SettingsBinder.PropertyPath="Input.RawInputRealtimePrediction" />
+                        <handy:Switch helpers:SettingsBinder.PropertyPath="RealtimeInk.PredictionEnabled" />
                     </handy:SettingsCard>
 
                     <!-- 多线程墨迹渲染：与实时平滑/预测同属 RawInput 实时墨迹管线，放在同一区块 -->
@@ -430,7 +438,7 @@
                         Description="{x:Static props:AdvancedStrings.MultithreadedInkHint}"
                         Icon="{x:Static handy:SettingsIcons.InkingTool}"
                         IsOn="False"
-                        helpers:SettingsBinder.PropertyPath="Advanced.IsMultithreadedInkEnabled"
+                        helpers:SettingsBinder.PropertyPath="RealtimeInk.MultithreadedRendering"
                         Toggled="ToggleSwitchMultithreadedInk_Toggled"/>
 
                     <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
