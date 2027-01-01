@@ -488,6 +488,8 @@ namespace Ink_Canvas.Properties
 
         public static string Canvas_EdgeExpandHint_Button => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Button), _resourceCulture);
 
+        public static string Canvas_EdgeExpandHint_ReturnButton => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_ReturnButton), _resourceCulture);
+
         public static string Canvas_EdgeExpandHint_Settings_Enable => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_Enable), _resourceCulture);
 
         public static string Canvas_EdgeExpandHint_Settings_Threshold => ResourceManager.GetString(nameof(Canvas_EdgeExpandHint_Settings_Threshold), _resourceCulture);

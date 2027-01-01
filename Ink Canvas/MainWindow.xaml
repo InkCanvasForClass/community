@@ -336,12 +336,9 @@
                 </Image>
             </Canvas>
 
-            <!-- 边缘扩展画布提示按钮（书写贴近边缘时浮现）。
-                 用 Popup 实现，确保永远在最顶层且不被 InkCanvasGridForInkReplay 的兄弟节点
-                 （如 GridInkCanvasSelectionCover）遮挡命中测试。PlacementTarget 设为 inkCanvas，
-                 Placement=RelativePoint 让 HorizontalOffset/VerticalOffset 直接对应画布坐标。
-                 按钮贴边停靠（Fluent 胶囊样式、Fade 入场动画），由 ShowEdgeExpandHint
-                 计算位置并避让白板工具栏 / 浮动工具栏等可见 UI。 -->
+            <!-- 边缘扩展画布提示：圆形按钮按最新书写点实时跟随，并向画布内侧偏移。
+                 Popup 保证位于墨迹和选择层之上；Canvas 由 ShowEdgeExpandHint 统一布局，
+                 首次进入白板时显示一次文字说明，扩展后在内侧紧邻显示返回按钮。 -->
             <Popup x:Name="EdgeExpandHintPopup"
                    Placement="RelativePoint"
                    PlacementTarget="{Binding ElementName=inkCanvas}"
@@ -351,62 +348,89 @@
                    PopupAnimation="Fade"
                    HorizontalOffset="0"
                    VerticalOffset="0">
-                <Button x:Name="EdgeExpandHintButton"
-                        Content="..."
-                        MinWidth="56" Height="40"
-                        Padding="8,0"
-                        FontSize="13"
-                        FontWeight="SemiBold"
-                        Foreground="{DynamicResource FloatingBarForegroundBrush}"
-                        Background="{DynamicResource FloatingBarBackgroundBrush}"
-                        BorderBrush="{DynamicResource FloatingBarBorderBrush}"
-                        BorderThickness="1.5"
-                        SnapsToDevicePixels="True"
-                        Visibility="Visible"
-                        IsHitTestVisible="True"
-                        Cursor="Hand"
-                        Click="EdgeExpandHintButton_Click"
-                        MouseEnter="EdgeExpandHintButton_MouseEnter"
-                        MouseLeave="EdgeExpandHintButton_MouseLeave"
-                        ToolTip="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Button}">
-                    <Button.Style>
-                        <Style TargetType="Button">
-                            <Setter Property="Opacity" Value="0.85" />
-                            <Setter Property="Template">
-                                <Setter.Value>
-                                    <ControlTemplate TargetType="Button">
-                                        <Border x:Name="HintBorder"
-                                                CornerRadius="10"
-                                                Background="{TemplateBinding Background}"
-                                                BorderBrush="{TemplateBinding BorderBrush}"
-                                                BorderThickness="{TemplateBinding BorderThickness}"
-                                                Padding="{TemplateBinding Padding}">
-                                            <Border.Effect>
-                                                <DropShadowEffect BlurRadius="14" ShadowDepth="2" Opacity="0.35" />
-                                            </Border.Effect>
-                                            <ContentPresenter HorizontalAlignment="Center"
-                                                              VerticalAlignment="Center" />
-                                        </Border>
-                                        <ControlTemplate.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="HintBorder" Property="BorderBrush"
-                                                        Value="{DynamicResource FloatingBarForegroundBrush}" />
-                                            </Trigger>
-                                        </ControlTemplate.Triggers>
-                                    </ControlTemplate>
-                                </Setter.Value>
-                            </Setter>
-                            <Style.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter Property="Opacity" Value="1" />
-                                </Trigger>
-                                <Trigger Property="IsPressed" Value="True">
-                                    <Setter Property="Opacity" Value="0.95" />
-                                </Trigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                </Button>
+                <Popup.Resources>
+                    <Style TargetType="Button">
+                        <Setter Property="Width" Value="40" />
+                        <Setter Property="Height" Value="40" />
+                        <Setter Property="Padding" Value="0" />
+                        <Setter Property="FontSize" Value="20" />
+                        <Setter Property="FontWeight" Value="SemiBold" />
+                        <Setter Property="Foreground" Value="{DynamicResource FloatingBarForegroundBrush}" />
+                        <Setter Property="Background" Value="{DynamicResource FloatingBarBackgroundBrush}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource FloatingBarBorderBrush}" />
+                        <Setter Property="BorderThickness" Value="1.5" />
+                        <Setter Property="SnapsToDevicePixels" Value="True" />
+                        <Setter Property="Cursor" Value="Hand" />
+                        <Setter Property="Opacity" Value="0.88" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="HintBorder"
+                                            CornerRadius="20"
+                                            Background="{TemplateBinding Background}"
+                                            BorderBrush="{TemplateBinding BorderBrush}"
+                                            BorderThickness="{TemplateBinding BorderThickness}">
+                                        <Border.Effect>
+                                            <DropShadowEffect BlurRadius="12" ShadowDepth="2" Opacity="0.3" />
+                                        </Border.Effect>
+                                        <ContentPresenter HorizontalAlignment="Center"
+                                                          VerticalAlignment="Center" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="HintBorder" Property="BorderBrush"
+                                                    Value="{DynamicResource FloatingBarForegroundBrush}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                        <Style.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Opacity" Value="1" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter Property="Opacity" Value="0.95" />
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </Popup.Resources>
+                <Canvas x:Name="EdgeExpandHintSurface" Width="40" Height="40">
+                    <Border x:Name="EdgeExpandHintLabel"
+                            Padding="10,6"
+                            CornerRadius="8"
+                            Background="{DynamicResource FloatingBarBackgroundBrush}"
+                            BorderBrush="{DynamicResource FloatingBarBorderBrush}"
+                            BorderThickness="1"
+                            Visibility="Collapsed"
+                            IsHitTestVisible="False">
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="10" ShadowDepth="1" Opacity="0.25" />
+                        </Border.Effect>
+                        <TextBlock Text="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Button}"
+                                   FontSize="13"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource FloatingBarForegroundBrush}" />
+                    </Border>
+                    <Button x:Name="EdgeExpandHintButton"
+                            Content="…"
+                            Visibility="Visible"
+                            IsHitTestVisible="True"
+                            Click="EdgeExpandHintButton_Click"
+                            MouseEnter="EdgeExpandHintButton_MouseEnter"
+                            MouseLeave="EdgeExpandHintButton_MouseLeave"
+                            AutomationProperties.Name="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Button}"
+                            ToolTip="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_Button}" />
+                    <Button x:Name="EdgeExpandReturnButton"
+                            Content="…"
+                            Visibility="Collapsed"
+                            IsHitTestVisible="True"
+                            Click="EdgeExpandReturnButton_Click"
+                            MouseEnter="EdgeExpandHintButton_MouseEnter"
+                            MouseLeave="EdgeExpandHintButton_MouseLeave"
+                            AutomationProperties.Name="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_ReturnButton}"
+                            ToolTip="{x:Static props:FloatingBarStrings.Canvas_EdgeExpandHint_ReturnButton}" />
+                </Canvas>
             </Popup>
 
             <!-- 批注状态指示小圆点：带圆角容器的短促渐显/渐隐图标，指示当前处于批注状态。

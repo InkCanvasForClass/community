@@ -2102,6 +2102,9 @@ namespace Ink_Canvas
                     return;
                 }
 
+                // 笔触点仅写入轻量坐标快照，由独立采样计时器统一驱动提示，不在这里做布局。
+                FeedEdgeExpandHintExternalSample(e.GetPosition(inkCanvas));
+
                 var stylusId = e.StylusDevice.Id;
                 if (_activeRealtimeStylusStrokeIds.Contains(stylusId))
                 {
@@ -3121,6 +3124,9 @@ namespace Ink_Canvas
             if (TryHandlePalmTouch(e, false)) return;
 
             var touchId = e.TouchDevice.Id;
+            // 已通过漫游、选区、双指手势和手掌擦除分流，仅缓存真实书写位置，不做同步布局。
+            FeedEdgeExpandHintExternalSample(e.GetTouchPoint(inkCanvas).Position);
+
             if (_activeRealtimeTouchStrokeIds.Contains(touchId))
             {
                 if (!StrokeVisualList.TryGetValue(touchId, out var sv)) return;

@@ -475,6 +475,7 @@ namespace Ink_Canvas.Properties
             dict["MiniWhiteboard_Settings_DefaultSize"] = ("FloatingBarStrings", "MiniWhiteboard_Settings_DefaultSize");
             dict["MiniWhiteboard_Settings_Opacity"] = ("FloatingBarStrings", "MiniWhiteboard_Settings_Opacity");
             dict["Canvas_EdgeExpandHint_Button"] = ("FloatingBarStrings", "Canvas_EdgeExpandHint_Button");
+            dict["Canvas_EdgeExpandHint_ReturnButton"] = ("FloatingBarStrings", "Canvas_EdgeExpandHint_ReturnButton");
             dict["Canvas_EdgeExpandHint_Settings_Enable"] = ("FloatingBarStrings", "Canvas_EdgeExpandHint_Settings_Enable");
             dict["Canvas_EdgeExpandHint_Settings_Threshold"] = ("FloatingBarStrings", "Canvas_EdgeExpandHint_Settings_Threshold");
             dict["Canvas_EdgeExpandHint_Settings_TranslateStep"] = ("FloatingBarStrings", "Canvas_EdgeExpandHint_Settings_TranslateStep");

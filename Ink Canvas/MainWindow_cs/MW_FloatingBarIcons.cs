@@ -5976,7 +5976,14 @@ namespace Ink_Canvas
                 QueueToolStateRestore();
 
             if (currentMode == 0)
+            {
                 ClearAnnotationStateBeforeBoard();
+                HideEdgeExpandHint();
+            }
+            else
+            {
+                ResetEdgeExpandHintForBoardEntry();
+            }
         }
 
         public int BoundsWidth = 5;
