@@ -122,6 +122,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     Math.Max(0, Math.Min(2, settings.Appearance.ToolbarMotionPreset));
             }
 
+            if (ComboBoxToolbarHideButtonMode != null)
+            {
+                ComboBoxToolbarHideButtonMode.SelectedIndex =
+                    Math.Max(0, Math.Min(1, (int)settings.Appearance.ToolbarHideButtonMode));
+            }
+
             // 加载旧版浮动栏 UI 设置
             if (CardUseLegacyFloatingBarUI != null)
                 CardUseLegacyFloatingBarUI.IsOn = settings.Appearance.UseLegacyFloatingBarUI;
@@ -362,6 +368,19 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (SettingsManager.Settings.Appearance.ToolbarMotionPreset == preset) return;
 
             SettingsManager.Settings.Appearance.ToolbarMotionPreset = preset;
+            SettingsManager.SaveSettingsToFile();
+        }
+
+        private void ComboBoxToolbarHideButtonMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_isLoaded) return;
+            if (ComboBoxToolbarHideButtonMode == null) return;
+
+            var mode = (ToolbarHideButtonMode)Math.Max(0,
+                Math.Min(1, ComboBoxToolbarHideButtonMode.SelectedIndex));
+            if (SettingsManager.Settings.Appearance.ToolbarHideButtonMode == mode) return;
+
+            SettingsManager.Settings.Appearance.ToolbarHideButtonMode = mode;
             SettingsManager.SaveSettingsToFile();
         }
 

@@ -1301,6 +1301,12 @@ namespace Ink_Canvas
         Bottom = 3
     }
 
+    public enum ToolbarHideButtonMode
+    {
+        HideEntireInterface = 0,
+        HideToolbarOnly = 1
+    }
+
     public enum HorizontalToolbarDockEdge
     {
         Bottom = 0,
@@ -1559,6 +1565,13 @@ namespace Ink_Canvas
         /// </summary>
         [JsonProperty("toolbarMotionPreset")]
         public int ToolbarMotionPreset { get; set; } = 1;
+
+        /// <summary>
+        /// 浮动工具栏“隐藏”按钮的行为：退出批注并隐藏界面，或只收起工具栏。
+        /// 默认沿用原有行为。
+        /// </summary>
+        [JsonProperty("toolbarHideButtonMode")]
+        public ToolbarHideButtonMode ToolbarHideButtonMode { get; set; } = ToolbarHideButtonMode.HideEntireInterface;
 
         // Issue #285 —— 更小批注栏（闲置状态下的紧凑圆角批注栏）
         [JsonProperty("enableIdleMiniBar")]

@@ -1211,6 +1211,10 @@ namespace Ink_Canvas.Properties
             dict["Theme_ToolbarIconStyle_Outline"] = ("ThemeStrings", "Theme_ToolbarIconStyle_Outline");
             dict["Theme_ToolbarIconStyle_Solid"] = ("ThemeStrings", "Theme_ToolbarIconStyle_Solid");
             dict["Theme_ToolbarIconStyle_Original"] = ("ThemeStrings", "Theme_ToolbarIconStyle_Original");
+            dict["Theme_HideButtonMode"] = ("ThemeStrings", "Theme_HideButtonMode");
+            dict["Theme_HideButtonModeHint"] = ("ThemeStrings", "Theme_HideButtonModeHint");
+            dict["Theme_HideButtonMode_EntireInterface"] = ("ThemeStrings", "Theme_HideButtonMode_EntireInterface");
+            dict["Theme_HideButtonMode_ToolbarOnly"] = ("ThemeStrings", "Theme_HideButtonMode_ToolbarOnly");
             dict["Theme_WindowBackdrop"] = ("ThemeStrings", "Theme_WindowBackdrop");
             dict["Theme_WindowBackdrop_Acrylic"] = ("ThemeStrings", "Theme_WindowBackdrop_Acrylic");
             dict["Theme_WindowBackdrop_Acrylic10"] = ("ThemeStrings", "Theme_WindowBackdrop_Acrylic10");

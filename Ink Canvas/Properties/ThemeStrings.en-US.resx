@@ -716,4 +716,16 @@
   <data name="Theme_RestartRequired" xml:space="preserve">
     <value>You need to restart the app for theme changes to fully take effect. Restart now?</value>
   </data>
+  <data name="Theme_HideButtonMode" xml:space="preserve">
+    <value>Hide button behavior</value>
+  </data>
+  <data name="Theme_HideButtonModeHint" xml:space="preserve">
+    <value>Choose whether the floating toolbar's Hide button exits annotation and hides the interface, or only folds the toolbar while keeping writing and slide controls available.</value>
+  </data>
+  <data name="Theme_HideButtonMode_EntireInterface" xml:space="preserve">
+    <value>Hide entire interface</value>
+  </data>
+  <data name="Theme_HideButtonMode_ToolbarOnly" xml:space="preserve">
+    <value>Hide toolbar only</value>
+  </data>
 </root>

@@ -85,6 +85,7 @@ namespace InkCanvas.FloatingBar.Tests
             appearance.EnableFloatingBarShadow = true;
             appearance.CompactFloatingBar = false;
             MainWindow.Settings.Automation.ThoroughlyHideWhenFolded = false;
+            appearance.ToolbarHideButtonMode = ToolbarHideButtonMode.HideEntireInterface;
             MainWindow.Settings.Automation.IsAutoEnterAnnotationModeWhenExitFoldMode = false;
             MainWindow.Settings.Advanced.FollowMouseForScreenSelection = false;
             MainWindow.Settings.Advanced.IsEnableAvoidFullScreenHelper = false;

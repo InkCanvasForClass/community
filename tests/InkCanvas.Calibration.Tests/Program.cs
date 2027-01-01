@@ -81,6 +81,7 @@ namespace InkCanvas.Calibration.Tests
                 AutoStartMigrationRetriesAfterWriteFailure, AutoStartMigrationPreservesInvalidConfig,
                 AutoStartMigrationCreatesMissingConfig, AutoStartMigrationReadsCurrentConfig,
                 AutoStartMigrationHandlesMissingStartup, BackgroundPatternSettingRoundTrips,
+                ToolbarHideButtonModeSetting,
                 BoardRoamingTests.RunAll, InkWetInkRoutingTests.RunAll, CanvasGestureTests.RunAll,
                 ToolbarLibraryDefaults, ToolPenEraserGroupModes, ShapeToolButtonFeedbackMovesAndClears,
                 ChickenSoupMigrationDoesNotAddMottosWhenCustomSchemeSelectedOrPresetsEmpty,
@@ -586,6 +587,47 @@ namespace InkCanvas.Calibration.Tests
             var restored = JsonConvert.DeserializeObject<Settings>(json);
             Check(restored?.Canvas?.CustomBackgroundPattern == 1,
                 "Background pattern did not round-trip through settings JSON");
+        }
+
+        private static void ToolbarHideButtonModeSetting()
+        {
+            var previousSettings = SettingsManager.Settings;
+            try
+            {
+                SettingsManager.Settings = new Settings();
+                var appearance = SettingsManager.Settings.Appearance;
+                Check(appearance.ToolbarHideButtonMode == ToolbarHideButtonMode.HideEntireInterface,
+                    "toolbar hide button mode must default to the existing hide-interface behavior");
+
+                var page = new ToolbarAppearancePage();
+                var modeCombo = page.FindName("ComboBoxToolbarHideButtonMode") as ComboBox;
+                Check(modeCombo != null && modeCombo.Items.Count == 2,
+                    "toolbar appearance page is missing the two-option hide button mode selector");
+
+                appearance.ToolbarHideButtonMode = ToolbarHideButtonMode.HideToolbarOnly;
+                Call(page, "LoadSettings");
+                Check(modeCombo.SelectedIndex == (int)ToolbarHideButtonMode.HideToolbarOnly,
+                    "hide button mode selector did not load the persisted toolbar-only option");
+
+                Set(page, "_isLoaded", true);
+                modeCombo.SelectedIndex = (int)ToolbarHideButtonMode.HideEntireInterface;
+                Check(appearance.ToolbarHideButtonMode == ToolbarHideButtonMode.HideEntireInterface,
+                    "changing the hide button mode selector did not update settings");
+
+                appearance.ToolbarHideButtonMode = ToolbarHideButtonMode.HideToolbarOnly;
+                string json = JsonConvert.SerializeObject(SettingsManager.Settings);
+                var raw = ParseRawSettings(json);
+                Check(raw["appearance"]?["toolbarHideButtonMode"]?.Value<int>()
+                      == (int)ToolbarHideButtonMode.HideToolbarOnly,
+                    "toolbar hide button mode was not saved under appearance.toolbarHideButtonMode");
+                var restored = JsonConvert.DeserializeObject<Settings>(json);
+                Check(restored?.Appearance?.ToolbarHideButtonMode == ToolbarHideButtonMode.HideToolbarOnly,
+                    "toolbar hide button mode did not round-trip through settings JSON");
+            }
+            finally
+            {
+                SettingsManager.Settings = previousSettings;
+            }
         }
 
         private static void PageConstruction()
