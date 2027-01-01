@@ -672,7 +672,14 @@ namespace Ink_Canvas
                         try
                         {
                             newStrokes.Add(e.Stroke);
-                            if (newStrokes.Count > 4) newStrokes.RemoveAt(0);
+                            // GeometryRecognition composes independent strokes into one contour.
+                            // Keep a larger bounded context for multi-stroke polygons; legacy
+                            // WinRT/IACore behavior retains its original four-stroke window.
+                            int maxShapeContext = ShapeRecognitionRouter.FromSettingsInt(
+                                Settings.InkToShape.ShapeRecognitionEngine) ==
+                                ShapeRecognitionEngineMode.GeometryRecognition ? 12 : 4;
+                            while (newStrokes.Count > maxShapeContext)
+                                newStrokes.RemoveAt(0);
                             for (var i = 0; i < newStrokes.Count; i++)
                                 if (!inkCanvas.Strokes.Contains(newStrokes[i]))
                                     newStrokes.RemoveAt(i--);
@@ -968,11 +975,17 @@ namespace Ink_Canvas
                             else
                             {
                                 var strokeReco = new StrokeCollection();
-                                result = await InkRecognizeHelper.RecognizeShapeUnifiedAsync(newStrokes, shapeMode);
+                                result = shapeMode == ShapeRecognitionEngineMode.GeometryRecognition
+                                    ? await GeometryRecognitionWpfBackend.Recognize2DAsync(newStrokes, e.Stroke).ConfigureAwait(true)
+                                    : await InkRecognizeHelper.RecognizeShapeUnifiedAsync(newStrokes, shapeMode).ConfigureAwait(true);
                                 for (var i = newStrokes.Count - 1; i >= 0; i--)
                                 {
                                     strokeReco.Add(newStrokes[i]);
-                                    var newResult = await InkRecognizeHelper.RecognizeShapeUnifiedAsync(strokeReco, shapeMode);
+                                    var newResult = shapeMode == ShapeRecognitionEngineMode.GeometryRecognition
+                                        ? await GeometryRecognitionWpfBackend.Recognize2DAsync(
+                                            strokeReco,
+                                            strokeReco.Contains(e.Stroke) ? e.Stroke : null).ConfigureAwait(true)
+                                        : await InkRecognizeHelper.RecognizeShapeUnifiedAsync(strokeReco, shapeMode).ConfigureAwait(true);
                                     if (newResult.IsSuccess &&
                                         (newResult.ShapeName == "Circle" || newResult.ShapeName == "Ellipse"))
                                     {
@@ -1226,11 +1239,11 @@ namespace Ink_Canvas
                                      Settings.InkToShape.IsInkToShapeRectangle)
                             {
                                 var p = result.HotPoints;
-                                if ((Math.Max(Math.Max(Math.Max(p[0].X, p[1].X), p[2].X), p[3].X) -
+                                if (result.HotPoints != null && result.HotPoints.Count == 4 &&
+                                    (Math.Max(Math.Max(Math.Max(p[0].X, p[1].X), p[2].X), p[3].X) -
                                      Math.Min(Math.Min(Math.Min(p[0].X, p[1].X), p[2].X), p[3].X) >= 100 * GetResolutionScale() ||
                                      Math.Max(Math.Max(Math.Max(p[0].Y, p[1].Y), p[2].Y), p[3].Y) -
-                                     Math.Min(Math.Min(Math.Min(p[0].Y, p[1].Y), p[2].Y), p[3].Y) >= 100 * GetResolutionScale()) &&
-                                    result.HotPoints.Count == 4)
+                                     Math.Min(Math.Min(Math.Min(p[0].Y, p[1].Y), p[2].Y), p[3].Y) >= 100 * GetResolutionScale()))
                                 {
                                     //纠正垂直与水平关系
                                     var newPoints = FixPointsDirection(p[0], p[1]);
