@@ -287,7 +287,7 @@ namespace InkCanvas.Calibration.Tests
             {
                 CreateRoundArcStroke(82, 82, 0, 0, 110 * Math.PI / 180.0, 70),
                 CreateRoundArcStroke(82, 82, 0, 115 * Math.PI / 180.0, 225 * Math.PI / 180.0, 70),
-                CreateRoundArcStroke(82, 82, 0, 230 * Math.PI / 180.0, 330 * Math.PI / 180.0, 65)
+                CreateRoundArcStroke(82, 82, 0, 230 * Math.PI / 180.0, 320 * Math.PI / 180.0, 65)
             };
             var active = strokes[strokes.Count - 1];
             var result = WaitWithDispatcher(GeometryRecognitionWpfBackend.Recognize2DAsync(
