@@ -119,6 +119,7 @@ namespace Ink_Canvas.Windows
             _sidePicker = new ComboBox { Height = 34, Width = 78, SelectedIndex = 3, VerticalContentAlignment = VerticalAlignment.Center };
             foreach (int side in new[] { 3, 4, 5, 6, 8, 10, 12 })
                 _sidePicker.Items.Add(side);
+            _sidePicker.SelectedIndex = 3;
             Grid.SetColumn(_sidePicker, 3);
             toolbar.Children.Add(_sidePicker);
             _sidePicker.SelectionChanged += (s, e) => RenderPreview();
@@ -491,7 +492,6 @@ namespace Ink_Canvas.Windows
 
             _apply(strokes);
             DialogResult = true;
-            Close();
         }
 
         private StrokeCollection BuildStrokes(List<GeometryConstructionPath> paths)

@@ -91,8 +91,17 @@ namespace InkCanvas.Calibration.Tests.UInk
             IccShapeDescriptor.Commit(combined, 0);
             c.That(combined.Count > 1, "coordinate construction creates multiple parts");
             c.That(combined[0].ContainsPropertyData(IccShapeDescriptor.Property), "first path stores construction object descriptor");
-            c.That(combined[1].ContainsPropertyData(IccShapeDescriptor.Property), "following path stores object part index");
-            c.Equal(1, (int)combined[1].GetPropertyData(IccShapeDescriptor.Property), "construction part order");
+            c.That(combined[1].ContainsPropertyData(IccShapeDescriptor.Property), "following path stores object part descriptor");
+            var firstPart = IccShapeDescriptor.Read((string)combined[0].GetPropertyData(IccShapeDescriptor.Property));
+            var secondPart = IccShapeDescriptor.Read((string)combined[1].GetPropertyData(IccShapeDescriptor.Property));
+            c.That(firstPart != null && secondPart != null, "compound path descriptors can be read");
+            if (firstPart != null && secondPart != null)
+            {
+                c.That(!string.IsNullOrEmpty(firstPart.ObjectId), "construction has a stable object id");
+                c.Equal(firstPart.ObjectId, secondPart.ObjectId, "all paths share one object id");
+                c.Equal(1, secondPart.Part, "construction part order");
+                c.Equal(combined.Count, firstPart.Count, "construction part count");
+            }
         }
 
         private static byte[] SnapshotBytes(StrokeCollection strokes)
