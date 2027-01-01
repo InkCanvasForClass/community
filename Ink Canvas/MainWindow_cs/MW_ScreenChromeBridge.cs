@@ -36,6 +36,7 @@ namespace Ink_Canvas
         private SidePanelChromeWindow _rightSidePanelChromeWindow;
         private bool _chromeWindowHooksAttached;
         private bool _popupShadowHostsAttached;
+        private Action _companionZOrderSynchronizer;
         private readonly Dictionary<Popup, ClickThroughShadowHost> _popupShadowHosts = new();
 
         internal ScreenChromeWindow ScreenChromeWindowInstance => _screenChromeWindow;
@@ -285,6 +286,29 @@ namespace Ink_Canvas
             hwnd = TryGetVisibleHwnd(_screenChromeWindow);
             if (hwnd != IntPtr.Zero) return hwnd;
             return new WindowInteropHelper(this).Handle;
+        }
+
+        internal void InitializeCompanionZOrderSynchronizer()
+        {
+            if (_companionZOrderSynchronizer != null)
+                return;
+            _companionZOrderSynchronizer = SynchronizeCompanionWindowOrder;
+            WindowTopmostManager.RegisterCompanionZOrderSynchronizer(
+                _companionZOrderSynchronizer);
+        }
+
+        internal void ShutdownCompanionZOrderSynchronizer()
+        {
+            var synchronizer = _companionZOrderSynchronizer;
+            _companionZOrderSynchronizer = null;
+            WindowTopmostManager.UnregisterCompanionZOrderSynchronizer(synchronizer);
+        }
+
+        private void SynchronizeCompanionWindowOrder()
+        {
+            // 置顶管理器在同一个 UI 回调里完成主窗/子窗排序后，
+            // 立即把排除窗（工具栏、侧栏、光标层等）同步到同一层级，避免下一帧才修复造成闪动。
+            EnsureChromeWindowZOrderStack();
         }
 
         /// <summary>把所有已打开的菜单 Popup（含未注册的展台/白板选择弹窗）重新排回伴随 chrome 窗口之上。</summary>

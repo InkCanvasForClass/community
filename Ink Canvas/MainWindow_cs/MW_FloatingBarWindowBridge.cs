@@ -273,7 +273,8 @@ namespace Ink_Canvas
 
             if (msg == WM_ACTIVATE || msg == WM_WINDOWPOSCHANGED)
             {
-                QueueFloatingBarZOrderAssert();
+                if (_floatingToolbarWindow?.IsZOrderAboveOwner() != true)
+                    QueueFloatingBarZOrderAssert();
             }
 
             return IntPtr.Zero;

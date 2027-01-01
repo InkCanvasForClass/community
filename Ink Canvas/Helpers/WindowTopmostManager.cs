@@ -22,10 +22,15 @@ namespace Ink_Canvas.Helpers
         private static readonly HashSet<Window> ExcludedWindows = new HashSet<Window>();
         private static readonly HashSet<IntPtr> ExcludedHandles = new HashSet<IntPtr>();
         private static readonly HashSet<IntPtr> MainWindowOverlayHandles = new HashSet<IntPtr>();
+        private static readonly HashSet<IntPtr> MainWindowUnderlayHandles = new HashSet<IntPtr>();
         private static readonly Dictionary<Window, IntPtr> ExcludedWindowHandles = new Dictionary<Window, IntPtr>();
         private static readonly object SyncRoot = new object();
         private static ZOrderWatcher _zOrderWatcher;
         private static Window _mainWindow;
+        private static Action _companionZOrderSynchronizer;
+        private static bool _synchronizingCompanionZOrder;
+        private static bool _windowAutoRegistrationHandlerInstalled;
+        private static bool _managerInitialized;
         private static bool _isPaused;
         private static bool _mainWindowTopmostEnabled;
         private static bool _topmostMaintenanceEnabled;
@@ -50,8 +55,10 @@ namespace Ink_Canvas.Helpers
                 lock (SyncRoot)
                 {
                     _mainWindow = mainWindow;
+                    _managerInitialized = true;
                     _mainWindowTopmostEnabled = SettingsManager.Settings.Advanced.IsAlwaysOnTop;
                     EnsureZOrderWatcher();
+                    EnsureWindowAutoRegistrationHandler();
                 }
 
                 RegisterWindow(mainWindow, true);
@@ -74,9 +81,12 @@ namespace Ink_Canvas.Helpers
                 {
                     _zOrderWatcher?.Dispose();
                     _zOrderWatcher = null;
+                    _companionZOrderSynchronizer = null;
+                    _synchronizingCompanionZOrder = false;
                     _topmostMaintenanceEnabled = false;
                     _mainWindowTopmostEnabled = false;
                     _isPaused = false;
+                    _managerInitialized = false;
 
                     foreach (var managedWindow in ManagedWindows.ToList())
                     {
@@ -93,6 +103,7 @@ namespace Ink_Canvas.Helpers
                     ExcludedWindows.Clear();
                     ExcludedHandles.Clear();
                     MainWindowOverlayHandles.Clear();
+                    MainWindowUnderlayHandles.Clear();
                     ExcludedWindowHandles.Clear();
 
                     ManagedWindows.Clear();
@@ -293,6 +304,69 @@ namespace Ink_Canvas.Helpers
             });
         }
 
+        /// <summary>
+        /// 注册主窗口下方的原生合成窗。它必须与主窗同处一个 Topmost 层并紧贴主窗下方，
+        /// 不能被当成普通 Popup 抬到主窗上面。
+        /// </summary>
+        public static void RegisterMainWindowUnderlay(IntPtr handle)
+        {
+            if (handle == IntPtr.Zero) return;
+
+            RunOnDispatcher(() =>
+            {
+                lock (SyncRoot)
+                {
+                    MainWindowUnderlayHandles.Add(handle);
+                    ExcludedHandles.Add(handle);
+                    if (_mainWindowTopmostEnabled || _topmostMaintenanceEnabled)
+                        ApplyZOrderCore();
+                }
+            });
+        }
+
+        public static void UnregisterMainWindowUnderlay(IntPtr handle)
+        {
+            if (handle == IntPtr.Zero) return;
+
+            RunOnDispatcher(() =>
+            {
+                lock (SyncRoot)
+                {
+                    MainWindowUnderlayHandles.Remove(handle);
+                    ExcludedHandles.Remove(handle);
+                }
+            });
+        }
+
+        /// <summary>
+        /// 排除窗（浮动工具栏、侧栏等）自己负责窗口外观，但重排时机仍由中央管理器统一同步，
+        /// 避免管理器刚把主窗抬高、下一帧才由伴随窗的异步看门狗补回来，形成一次 Z 序闪动。
+        /// </summary>
+        public static void RegisterCompanionZOrderSynchronizer(Action synchronizer)
+        {
+            if (synchronizer == null) return;
+            RunOnDispatcher(() =>
+            {
+                lock (SyncRoot)
+                {
+                    _companionZOrderSynchronizer = synchronizer;
+                }
+            });
+        }
+
+        public static void UnregisterCompanionZOrderSynchronizer(Action synchronizer)
+        {
+            if (synchronizer == null) return;
+            RunOnDispatcher(() =>
+            {
+                lock (SyncRoot)
+                {
+                    if (ReferenceEquals(_companionZOrderSynchronizer, synchronizer))
+                        _companionZOrderSynchronizer = null;
+                }
+            });
+        }
+
         public static void UnexcludeWindow(Window window)
         {
             if (window == null) return;
@@ -396,6 +470,18 @@ namespace Ink_Canvas.Helpers
                     return true;
                 }
             }
+
+            if (_mainWindowTopmostEnabled)
+            {
+                foreach (IntPtr underlay in MainWindowUnderlayHandles)
+                {
+                    if (NativeWindowHelper.IsWindowReady(underlay)
+                        && !IsTopmostApplied(underlay))
+                    {
+                        return true;
+                    }
+                }
+            }
             return false;
         }
 
@@ -406,6 +492,34 @@ namespace Ink_Canvas.Helpers
                 if (IsWindowExcluded(window)) return;
                 RegisterWindow(window, window == _mainWindow || window == Application.Current?.MainWindow);
             }
+        }
+
+        private static void EnsureWindowAutoRegistrationHandler()
+        {
+            if (_windowAutoRegistrationHandlerInstalled)
+                return;
+            _windowAutoRegistrationHandlerInstalled = true;
+            EventManager.RegisterClassHandler(
+                typeof(Window),
+                FrameworkElement.LoadedEvent,
+                new RoutedEventHandler(Window_AutoLoaded));
+        }
+
+        private static void Window_AutoLoaded(object sender, RoutedEventArgs e)
+        {
+            if (!_managerInitialized)
+                return;
+            if (sender is not Window window || IsWindowExcluded(window))
+                return;
+
+            lock (SyncRoot)
+            {
+                if (ManagedWindows.Any(w => ReferenceEquals(w.Window, window)))
+                    return;
+            }
+            RegisterWindow(
+                window,
+                window == _mainWindow || window == Application.Current?.MainWindow);
         }
 
         private static void Window_Loaded(object sender, RoutedEventArgs e)
@@ -419,7 +533,13 @@ namespace Ink_Canvas.Helpers
 
         private static void Window_Activated(object sender, EventArgs e)
         {
-            if (sender is not Window window) return;
+            if (sender is Window window)
+                HandleWindowActivated(window);
+        }
+
+        internal static void HandleWindowActivated(Window window)
+        {
+            if (window == null) return;
             if (IsWindowExcluded(window)) return;
 
             lock (SyncRoot)
@@ -428,8 +548,12 @@ namespace Ink_Canvas.Helpers
                 if (managedWindow != null)
                 {
                     managedWindow.ZOrder = ++_zOrderSeed;
-                    // 用户点击激活的窗口需要强制重新设置 Z 序（即使已处于 TOPMOST 状态）
-                    managedWindow.AppliedTopmost = false;
+                    // 主窗激活时不要清 AppliedTopmost：已经置顶的主窗再调用一次
+                    // SetWindowPos(HWND_TOPMOST) 会先跳到工具栏上方，下一帧再被修回来，
+                    // 正是首次点击时 AB -> BA -> AB 的一次性闪动来源。
+                    // 子窗口仍按激活顺序提升，保证最后点击的弹窗在同类窗口最上面。
+                    if (!managedWindow.IsMainWindow)
+                        managedWindow.AppliedTopmost = false;
 
                     // 若该窗口存在 Owned 子属窗口（如弹窗/对话框），一并提升其 ZOrder 保证永远在 Parent 之上
                     foreach (var owned in ManagedWindows.Where(w => w.Window != null && w.Window.Owner == window))
@@ -441,7 +565,9 @@ namespace Ink_Canvas.Helpers
 
                 if (!_isPaused && (_mainWindowTopmostEnabled || _topmostMaintenanceEnabled))
                 {
-                    ApplyZOrderCore();
+                    // 主窗被系统激活时可能已由 DWM 临时抬高；在同一次 UI 回调里
+                    // 同步重排子窗和伴随窗，不再等 Dispatcher 的下一轮异步修复。
+                    ApplyZOrderCore(forceRaiseChildren: true);
                 }
             }
         }
@@ -519,6 +645,11 @@ namespace Ink_Canvas.Helpers
 
             var helper = new WindowInteropHelper(window);
             var handle = helper.Handle;
+            if (handle != IntPtr.Zero
+                && (ExcludedHandles.Contains(handle) || IsHandleExcluded(handle)))
+            {
+                return;
+            }
 
             var managedWindow = ManagedWindows.FirstOrDefault(w => w.Window == window);
             if (managedWindow == null && handle != IntPtr.Zero)
@@ -565,7 +696,7 @@ namespace Ink_Canvas.Helpers
             }
         }
 
-        private static void ApplyZOrderCore()
+        private static void ApplyZOrderCore(bool forceRaiseChildren = false)
         {
             CleanupInvalidWindowsCore();
 
@@ -612,13 +743,17 @@ namespace Ink_Canvas.Helpers
                     }
                 }
 
-                // 2) 白板等主窗口覆盖层紧随主窗口，保持在画布背景之上、子窗口/Popup 之下
+                // 2) 原生下层窗与主窗保持同一 Topmost 层，并始终紧贴主窗下方
+                PositionMainWindowUnderlays(topmost: true);
+
+                // 3) 白板等主窗口覆盖层紧随主窗口，保持在画布背景之上、子窗口/Popup 之下
                 bool raisedMainOverlays = RaiseMainWindowOverlays(topmost: true);
 
-                // 3) 子窗口按 ZOrder 升序设为 TOPMOST（后打开的 ZOrder 更大，排在 TOPMOST 队列更高位）
+                // 4) 子窗口按 ZOrder 升序设为 TOPMOST（后打开的 ZOrder 更大，排在 TOPMOST 队列更高位）
+                bool raiseChildren = forceRaiseChildren || raisedMainOverlays;
                 foreach (var childWindow in childWindows)
                 {
-                    if (raisedMainOverlays
+                    if (raiseChildren
                         || !childWindow.AppliedTopmost
                         || !IsTopmostApplied(childWindow.Handle))
                     {
@@ -628,7 +763,10 @@ namespace Ink_Canvas.Helpers
                     }
                 }
 
-                // 4) 最后提升 Popup 窗口（如 ComboBox 下拉），确保它们在所有窗口之上
+                // 5) 排除窗（工具栏/侧栏等）紧跟主窗和受管子窗同步重排；仍然在本次调用内完成
+                SynchronizeCompanionLayersCore();
+
+                // 6) 最后只提升真正的 WPF Popup（如 ComboBox 下拉）
                 BoostPopupWindowsAboveChildren();
             }
             else
@@ -645,6 +783,87 @@ namespace Ink_Canvas.Helpers
 
                 ReleaseManagedChildTopmostCore();
                 RaiseMainWindowOverlays(topmost: false);
+                PositionMainWindowUnderlays(topmost: false);
+                SynchronizeCompanionLayersCore();
+            }
+        }
+
+        private static void PositionMainWindowUnderlays(bool topmost)
+        {
+            if (MainWindowUnderlayHandles.Count == 0)
+                return;
+
+            IntPtr mainHandle = IntPtr.Zero;
+            if (_mainWindow != null)
+            {
+                IntPtr candidate = new WindowInteropHelper(_mainWindow).Handle;
+                if (NativeWindowHelper.IsWindowReady(candidate))
+                    mainHandle = candidate;
+            }
+            foreach (IntPtr underlay in MainWindowUnderlayHandles)
+            {
+                if (!NativeWindowHelper.IsWindowReady(underlay))
+                    continue;
+
+                bool underlayTopmost = IsTopmostApplied(underlay);
+                if (topmost && !underlayTopmost)
+                {
+                    PInvoke.SetWindowPos(
+                        new HWND(underlay),
+                        new HWND(NativeWindowHelper.HWND_TOPMOST),
+                        0, 0, 0, 0,
+                        SET_WINDOW_POS_FLAGS.SWP_NOMOVE
+                        | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
+                        | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
+                        | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
+                }
+                else if (!topmost && underlayTopmost)
+                {
+                    PInvoke.SetWindowPos(
+                        new HWND(underlay),
+                        new HWND(NativeWindowHelper.HWND_NOTOPMOST),
+                        0, 0, 0, 0,
+                        SET_WINDOW_POS_FLAGS.SWP_NOMOVE
+                        | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
+                        | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
+                        | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
+                }
+
+                if (mainHandle != IntPtr.Zero)
+                {
+                    // hWndInsertAfter=主窗：原生层插到主窗正下方，而不是被 Popup 提升流程拉到最上面。
+                    PInvoke.SetWindowPos(
+                        new HWND(underlay),
+                        new HWND(mainHandle),
+                        0, 0, 0, 0,
+                        SET_WINDOW_POS_FLAGS.SWP_NOMOVE
+                        | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
+                        | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
+                        | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
+                }
+            }
+        }
+
+        private static void SynchronizeCompanionLayersCore()
+        {
+            var synchronizer = _companionZOrderSynchronizer;
+            if (synchronizer == null || _synchronizingCompanionZOrder)
+                return;
+
+            _synchronizingCompanionZOrder = true;
+            try
+            {
+                synchronizer();
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile(
+                    $"[Window] 伴随窗 Z 序同步失败: {ex.Message}",
+                    LogHelper.LogType.Warning);
+            }
+            finally
+            {
+                _synchronizingCompanionZOrder = false;
             }
         }
 
@@ -704,7 +923,8 @@ namespace Ink_Canvas.Helpers
         }
 
         /// <summary>
-        /// 提升同线程中所有非 managed Window 的 HWND（如 WPF Popup/ComboBox 下拉）到 TOPMOST 最顶层。
+        /// 只提升同线程中真正的 WPF PopupRoot HWND（菜单、ComboBox 下拉等）到 TOPMOST 最顶层。
+        /// 原生覆盖层、DComp 下垫层和已排除的伴随窗不能混进来。
         /// </summary>
         private static void BoostPopupWindowsAboveChildren()
         {
@@ -718,6 +938,7 @@ namespace Ink_Canvas.Helpers
                     if (!NativeWindowHelper.IsWindowReady(hWnd)) return true;
 
                     if (IsHandleExcluded(hWnd)) return true;
+                    if (!IsWpfPopupWindow(hWnd)) return true;
 
                     var isManaged = ManagedWindows.Any(w => w.Handle == hWnd);
                     if (!isManaged)
@@ -753,6 +974,28 @@ namespace Ink_Canvas.Helpers
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"提升 Popup Z 序失败: {ex.Message}", LogHelper.LogType.Error);
+            }
+        }
+
+        /// <summary>
+        /// 只有真正的 WPF PopupRoot 才是临时菜单/下拉框。未纳管的原生覆盖窗、
+        /// 输入法窗、DComp 下层窗和工具覆盖窗不能被当成 Popup 无条件抬到最上面。
+        /// </summary>
+        private static bool IsWpfPopupWindow(IntPtr handle)
+        {
+            try
+            {
+                HwndSource source = HwndSource.FromHwnd(handle);
+                if (source?.RootVisual == null)
+                    return false;
+                return string.Equals(
+                    source.RootVisual.GetType().FullName,
+                    "System.Windows.Controls.Primitives.PopupRoot",
+                    StringComparison.Ordinal);
+            }
+            catch
+            {
+                return false;
             }
         }
 
@@ -797,6 +1040,14 @@ namespace Ink_Canvas.Helpers
                          .ToList())
             {
                 MainWindowOverlayHandles.Remove(handle);
+                ExcludedHandles.Remove(handle);
+            }
+
+            foreach (IntPtr handle in MainWindowUnderlayHandles
+                         .Where(h => h == IntPtr.Zero || !PInvoke.IsWindow(new HWND(h)))
+                         .ToList())
+            {
+                MainWindowUnderlayHandles.Remove(handle);
                 ExcludedHandles.Remove(handle);
             }
         }

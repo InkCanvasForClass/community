@@ -685,6 +685,8 @@ namespace Ink_Canvas
                 return;
             }
 
+            InitializeCompanionZOrderSynchronizer();
+
             var workingArea = Screen.PrimaryScreen.WorkingArea;
 
             double dpiScaleX = 1, dpiScaleY = 1;
@@ -2041,6 +2043,7 @@ namespace Ink_Canvas
         private void Window_Closed(object sender, EventArgs e)
         {
             LogHelper.WriteLogToFile("[Exit] 主窗口 Closed，开始释放资源", LogHelper.LogType.Info);
+            ShutdownCompanionZOrderSynchronizer();
 
             // 先停输入栈：后续清理会让 inkCanvas/页面陆续失效，输入线程不应再投递新触点。
             DisarmCloseShapeMenuAfterLongPressLift();

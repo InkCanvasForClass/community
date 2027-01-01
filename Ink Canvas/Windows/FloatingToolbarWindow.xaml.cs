@@ -450,9 +450,13 @@ namespace Ink_Canvas.Windows
 
             if (_owner.Topmost)
             {
-                // 主窗口处于 TOPMOST 层时，WindowTopmostManager.BoostPopupWindowsAboveChildren
-                // 会把湿墨覆盖层等未纳管窗口提成 HWND_TOPMOST，工具栏被排除在那套管理外，
-                // 只能自己顶到该层最前面，否则批注落笔后就被覆盖层压住。
+                // 已经严格高于主窗和伴随层时不要重复 HWND_TOPMOST，
+                // 否则会把刚打开的 Popup 菜单反压到工具栏下面。
+                if (IsAboveOwnerAndOverlays(toolbar, owner))
+                {
+                    SyncFloatingBarShadowZOrder();
+                    return;
+                }
                 PInvoke.SetWindowPos(toolbar, new HWND(Helpers.NativeWindowHelper.HWND_TOPMOST), 0, 0, 0, 0,
                     SET_WINDOW_POS_FLAGS.SWP_NOMOVE |
                     SET_WINDOW_POS_FLAGS.SWP_NOSIZE |
@@ -859,6 +863,18 @@ namespace Ink_Canvas.Windows
             EnsureAboveOwner();
             _owner?.ReassertOpenPopupsAboveChrome();
             return false;
+        }
+
+        /// <summary>只读检查工具栏当前是否已高于主窗和伴随覆盖层，不修改 Z 序。</summary>
+        internal bool IsZOrderAboveOwner()
+        {
+            if (!IsLoaded || !IsVisible
+                || PresentationSource.FromVisual(this) is not HwndSource source)
+                return true;
+            IntPtr ownHandle = source.Handle;
+            IntPtr ownerHandle = new WindowInteropHelper(_owner).Handle;
+            return ownHandle == IntPtr.Zero || ownerHandle == IntPtr.Zero
+                || IsAboveOwnerAndOverlays(new HWND(ownHandle), new HWND(ownerHandle));
         }
 
         /// <summary>检查工具栏是否在主窗口以及伴随 chrome 窗口（尤其是 ScreenChromeWindow）上方。</summary>

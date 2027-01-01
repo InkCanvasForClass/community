@@ -91,6 +91,7 @@ namespace InkCanvas.Calibration.Tests
                 HandyWindowChromeKeepsNativeAnimationStyles, InstallationPathGuardRejectsTransferFolders,
                 HandyChromeWindowDefaults, HandyChromeSurfaceCoverage,
                 WindowBackdropOpacityBehavior,
+                WindowTopmostZOrderTests.RunAll,
                 InkResourceCacheTests.RunAll, HotkeyRegistrationTests.RunAll, FloatingBarEdgeFlip,
                 StrokeFileOpenTests.RunAll, CameraProviderRegistryTests.RunAll, CameraPropertyPolicyTests.RunAll,
                 InkGeometrySemanticTests.RunAll,
@@ -142,6 +143,8 @@ namespace InkCanvas.Calibration.Tests
                     HandyChromeSurfaceCoverage,
                     WindowBackdropOpacityBehavior
                 };
+            if (Array.IndexOf(args, "--window-topmost-only") >= 0)
+                tests = new Action[] { WindowTopmostZOrderTests.RunAll };
             if (Array.IndexOf(args, "--path-guard-only") >= 0)
                 tests = new Action[] { InstallationPathGuardRejectsTransferFolders };
             if (Array.IndexOf(args, "--winrt-ink-only") >= 0) tests = new Action[] { WinRTInkHostTests.StartSystemPresenter };
