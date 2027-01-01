@@ -288,14 +288,10 @@ namespace WPFMediaKit.DirectShow.Controls
 
             /* Create our Image and it's D3DImage source */
             m_videoImage = new Image();
-            m_d3dImage = new D3DImage();
 
             /* Set our default stretch value of our video */
             m_videoImage.Stretch = (Stretch)StretchProperty.DefaultMetadata.DefaultValue;
             m_videoImage.StretchDirection = (StretchDirection)StretchProperty.DefaultMetadata.DefaultValue;
-
-            /* Our source of the video image is the D3DImage */
-            m_videoImage.Source = D3DImage;
 
             /* Register the Image as a visual child */
             AddVisualChild(m_videoImage);
@@ -335,11 +331,13 @@ namespace WPFMediaKit.DirectShow.Controls
             if (!m_newSurfaceAvailable)
                 return;
 
-            if (!D3DImage.Dispatcher.CheckAccess())
+            if (!Dispatcher.CheckAccess())
             {
-                D3DImage.Dispatcher.BeginInvoke((Action)(() => SetBackBufferInternal(backBuffer)));
+                Dispatcher.BeginInvoke((Action)(() => SetBackBufferInternal(backBuffer)));
                 return;
             }
+            EnsureD3DImage();
+            D3DImage d3dImage = D3DImage;
 
             /* We have this around a try/catch just in case we
              * lose the device and our Surface is invalid. The
@@ -347,15 +345,15 @@ namespace WPFMediaKit.DirectShow.Controls
              * to take place before it's removed */
             try
             {
-                D3DImage.Lock();
+                d3dImage.Lock();
                 //When front buffer is unavailable, use software render to keep rendering.
-                D3DImage.SetBackBuffer(D3DResourceType.IDirect3DSurface9, backBuffer, true);
+                d3dImage.SetBackBuffer(D3DResourceType.IDirect3DSurface9, backBuffer, true);
             }
             catch
             { }
             finally
             {
-                D3DImage.Unlock();
+                d3dImage.Unlock();
             }
 
             SetNaturalWidthHeight();
@@ -455,8 +453,34 @@ namespace WPFMediaKit.DirectShow.Controls
         {
             get
             {
+                EnsureD3DImage();
                 return m_d3dImage;
             }
+        }
+
+        private void EnsureD3DImage()
+        {
+            if (m_d3dImage != null)
+                return;
+            m_d3dImage = new D3DImage();
+            if (m_videoImage != null)
+                m_videoImage.Source = m_d3dImage;
+        }
+
+        /// <summary>
+        /// Switches the visual child to a plain WPF bitmap source without touching
+        /// D3D9Ex/D3DImage. Used by sample-grabber camera paths that upload frames
+        /// directly into D3D11 and still need a WPF fallback surface.
+        /// </summary>
+        protected void SetVideoBitmapSource(ImageSource source)
+        {
+            if (!Dispatcher.CheckAccess())
+            {
+                Dispatcher.BeginInvoke((Action)(() => SetVideoBitmapSource(source)));
+                return;
+            }
+            if (m_videoImage != null)
+                m_videoImage.Source = source;
         }
 
         protected Image VideoImage
@@ -537,10 +561,13 @@ namespace WPFMediaKit.DirectShow.Controls
         /// </summary>
         protected void InternalInvalidateVideoImage()
         {
+            if (m_d3dImage == null)
+                return;
+            D3DImage d3dImage = m_d3dImage;
             /* Ensure we run on the correct Dispatcher */
-            if(!D3DImage.Dispatcher.CheckAccess())
+            if(!d3dImage.Dispatcher.CheckAccess())
             {
-                D3DImage.Dispatcher.BeginInvoke((Action)(() => InternalInvalidateVideoImage()));
+                d3dImage.Dispatcher.BeginInvoke((Action)(() => InternalInvalidateVideoImage()));
                 return;
             }
 
@@ -559,19 +586,19 @@ namespace WPFMediaKit.DirectShow.Controls
             {
                 try
                 {
-                    if (!D3DImage.TryLock(InvalidateVideoImageLockDuration))
+                    if (!d3dImage.TryLock(InvalidateVideoImageLockDuration))
                         return;
                     /* Invalidate the entire image */
-                    D3DImage.AddDirtyRect(new Int32Rect(0, /* Left */
+                    d3dImage.AddDirtyRect(new Int32Rect(0, /* Left */
                                                         0, /* Top */
-                                                        D3DImage.PixelWidth, /* Width */
-                                                        D3DImage.PixelHeight /* Height */));
+                                                        d3dImage.PixelWidth, /* Width */
+                                                        d3dImage.PixelHeight /* Height */));
                 }
                 catch (Exception)
                 { }
                 finally
                 {
-                    D3DImage.Unlock();
+                    d3dImage.Unlock();
                 }
             }
 

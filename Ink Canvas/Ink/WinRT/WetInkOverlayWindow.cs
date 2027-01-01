@@ -231,6 +231,7 @@ namespace Ink_Canvas.Ink.WinRT
                     Marshal.GetLastWin32Error(),
                     "CreateWindowEx failed for WinRT ink overlay.");
             }
+            WindowTopmostManager.ExcludeWindow(_overlayHwnd);
 
             // Born cloaked with DWM transitions disabled: both attribute calls happen before
             // returning to the message loop, so no un-cloaked frame can ever be composited.
@@ -464,6 +465,7 @@ namespace Ink_Canvas.Ink.WinRT
             {
                 var hwnd = _overlayHwnd;
                 _overlayHwnd = IntPtr.Zero;
+                WindowTopmostManager.UnexcludeWindow(hwnd);
                 DestroyWindow(hwnd);
             }
 

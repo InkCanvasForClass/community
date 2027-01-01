@@ -18,6 +18,7 @@ namespace Ink_Canvas
         private Random random = new Random();
         private int autoCloseWaitTime = 2500; // 自动关闭等待时间（毫秒）
         private List<string> nameList = new List<string>(); // 名单列表
+        private int _totalStudents = RandSettings.DefaultTotalStudents; // 无名单时学号池人数
 
         private bool _finalJumpEnabled;               // "最后一跳"开关
         private double _finalJumpProbability = 0.3;   // 最后一跳触发概率（0-1）
@@ -50,6 +51,7 @@ namespace Ink_Canvas
                 if (MainWindow.Settings?.RandSettings != null)
                 {
                     autoCloseWaitTime = (int)MainWindow.Settings.RandSettings.RandWindowOnceCloseLatency * 1000;
+                    _totalStudents = RollCallNumberPool.GetTotalStudents(MainWindow.Settings);
                     _finalJumpEnabled = MainWindow.Settings.RandSettings.EnableQuickDrawFinalJump;
                     _finalJumpProbability = Math.Max(0, Math.Min(1, MainWindow.Settings.RandSettings.QuickDrawFinalJumpProbability));
                     _finalJumpSettleDelaySeconds = Math.Max(0, MainWindow.Settings.RandSettings.QuickDrawFinalJumpSettleDelaySeconds);
@@ -148,7 +150,7 @@ namespace Ink_Canvas
                 }
                 else
                 {
-                    // 没有名单时，从1-60数字中抽选
+                    // 没有名单时，从配置的学号池中抽选
                     StartNumberDrawAnimation(animationTimes, sleepTime);
                 }
             }).Start();
@@ -221,7 +223,7 @@ namespace Ink_Canvas
                 int randomNumber;
                 do
                 {
-                    randomNumber = random.Next(1, 61); // 1-60
+                    randomNumber = RollCallNumberPool.NextRandomNumber(random, _totalStudents);
                 } while (usedNumbers.Count > 0 && usedNumbers[usedNumbers.Count - 1] == randomNumber);
 
                 usedNumbers.Add(randomNumber);
@@ -235,12 +237,14 @@ namespace Ink_Canvas
             }
 
             // 动画结束：真最终走正常路径（降重抽选）
-            var numberList = Enumerable.Range(1, 60).Select(n => n.ToString()).ToList();
+            var numberList = RollCallNumberPool.Create(_totalStudents);
             string finalNumber = Application.Current.Dispatcher.Invoke(() =>
             {
                 // 使用降重抽选方法选择最终数字
                 var selectedNumbers = NewStyleRollCallWindow.SelectNamesWithML(numberList, 1, random);
-                return selectedNumbers.Count > 0 ? selectedNumbers[0] : random.Next(1, 61).ToString();
+                return selectedNumbers.Count > 0
+                    ? selectedNumbers[0]
+                    : RollCallNumberPool.NextRandomNumber(random, _totalStudents).ToString();
             });
 
             // "快抽结果滑动"（若命中）：先快速随机亮一个假最终，停顿后滑到真最终

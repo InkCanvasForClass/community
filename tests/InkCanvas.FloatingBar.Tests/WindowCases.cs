@@ -58,6 +58,8 @@ namespace InkCanvas.FloatingBar.Tests
                 await Until("restore windows", () => Idle && _window.IsVisible && _window.FloatingToolbarWindowInstance.IsVisible);
                 await Hold("restored", Expanded);
             });
+            await Case("hide button: entire interface keeps legacy behavior", HideButtonEntireInterface);
+            await Case("hide button: toolbar-only preserves annotation and PPT controls", HideButtonToolbarOnly);
             await Case("floating bar shadow is a separate click-through window", FloatingBarShadowWindow);
             await Case("floating bar shadow follows motion without yielding", FloatingBarShadowMotion);
             await Case("floating bar shadow follows layout changes", FloatingBarShadowLayoutFollow);
@@ -1808,6 +1810,137 @@ namespace InkCanvas.FloatingBar.Tests
             Check(CanHit(_window.BorderFloatingBarMoveControls, Root), "expanded handle cannot be clicked");
             Check(!_window.LeftSidePanel.IsVisible && !_window.RightSidePanel.IsVisible && !_window.LeftUnFoldButtonQuickPanel.IsVisible &&
                 !_window.RightUnFoldButtonQuickPanel.IsVisible, "side handles and quick panels must be hidden after unfolding");
+        }
+
+        private async Task HideButtonEntireInterface()
+        {
+            await Prepare();
+            FrameworkElement[] pptPanels =
+            {
+                _window.LeftBottomPanelForPPTNavigation,
+                _window.RightBottomPanelForPPTNavigation,
+                _window.LeftSidePanelForPPTNavigation,
+                _window.RightSidePanelForPPTNavigation
+            };
+
+            try
+            {
+                MainWindow.Settings.Appearance.ToolbarHideButtonMode = ToolbarHideButtonMode.HideEntireInterface;
+                MainWindow.Settings.Automation.ThoroughlyHideWhenFolded = false;
+                _window.IsInPPTPresentationMode = true;
+                EnterWritableAnnotationForHideButtonTest();
+                await Until("annotation active before legacy hide",
+                    () => _window.IsAnnotating
+                          && _window.GetCurrentSelectedMode() == "pen"
+                          && _window.inkCanvas.EditingMode == System.Windows.Controls.InkCanvasEditingMode.Ink);
+                foreach (var panel in pptPanels)
+                    panel.Visibility = Visibility.Visible;
+
+                ClickToolbarTool("fold");
+                await Until("legacy hide settled",
+                    () => _window.isFloatingBarFolded && Idle && !OwnerBar.IntersectsWith(OwnerViewport));
+
+                await Hold("legacy hide exits annotation and collapses PPT controls", () =>
+                {
+                    Folded();
+                    Check(_window.IsVisible, "legacy hide without thorough-hide must keep the main window visible");
+                    Check(_window.GetCurrentSelectedMode() == "cursor",
+                        "entire-interface mode must leave annotation mode");
+                    Check(pptPanels.All(panel => panel.Visibility == Visibility.Collapsed),
+                        "entire-interface mode must collapse PPT navigation panels");
+                });
+            }
+            finally
+            {
+                MainWindow.Settings.Appearance.ToolbarHideButtonMode = ToolbarHideButtonMode.HideEntireInterface;
+                MainWindow.Settings.Automation.ThoroughlyHideWhenFolded = false;
+                _window.IsInPPTPresentationMode = false;
+                foreach (var panel in pptPanels)
+                    panel.Visibility = Visibility.Collapsed;
+                _window.UpdateToolbarComponentVisibility();
+                _window.SetAnnotationModeFromAutomation(false);
+                await _window.UnFoldFloatingBar(_window).WaitAsync(Deadline);
+                await Until("legacy hide restored",
+                    () => _window.IsVisible && _window.FloatingToolbarWindowInstance.IsVisible && !_window.isFloatingBarFolded);
+            }
+        }
+
+        private async Task HideButtonToolbarOnly()
+        {
+            await Prepare();
+            FrameworkElement[] pptPanels =
+            {
+                _window.LeftBottomPanelForPPTNavigation,
+                _window.RightBottomPanelForPPTNavigation,
+                _window.LeftSidePanelForPPTNavigation,
+                _window.RightSidePanelForPPTNavigation
+            };
+
+            try
+            {
+                MainWindow.Settings.Appearance.ToolbarHideButtonMode = ToolbarHideButtonMode.HideToolbarOnly;
+                MainWindow.Settings.Automation.ThoroughlyHideWhenFolded = true;
+                _window.IsInPPTPresentationMode = true;
+                EnterWritableAnnotationForHideButtonTest();
+                await Until("annotation active before toolbar-only hide",
+                    () => _window.IsAnnotating
+                          && _window.GetCurrentSelectedMode() == "pen"
+                          && _window.inkCanvas.EditingMode == System.Windows.Controls.InkCanvasEditingMode.Ink
+                          && _window.inkCanvas.IsHitTestVisible
+                          && _window.inkCanvas.Visibility == Visibility.Visible);
+                foreach (var panel in pptPanels)
+                    panel.Visibility = Visibility.Visible;
+
+                ClickToolbarTool("fold");
+                await Until("toolbar-only hide settled",
+                    () => _window.isFloatingBarFolded && Idle && !OwnerBar.IntersectsWith(OwnerViewport));
+
+                await Hold("toolbar-only hide preserves interactive canvas and PPT controls", () =>
+                {
+                    Folded();
+                    Check(_window.IsVisible && _window.FloatingToolbarWindowInstance.IsVisible,
+                        "toolbar-only mode must keep both windows visible");
+                    Check(_window.IsAnnotating
+                          && _window.GetCurrentSelectedMode() == "pen"
+                          && _window.inkCanvas.EditingMode == System.Windows.Controls.InkCanvasEditingMode.Ink
+                          && _window.inkCanvas.IsHitTestVisible
+                          && _window.inkCanvas.Visibility == Visibility.Visible,
+                        "toolbar-only mode must keep the annotation canvas writable");
+                    Check(pptPanels.All(panel => panel.Visibility == Visibility.Visible),
+                        "toolbar-only mode must keep PPT navigation panels visible");
+                });
+
+                await _window.UnFoldFloatingBar(_window).WaitAsync(Deadline);
+                await Until("toolbar-only unfold settled",
+                    () => !_window.isFloatingBarFolded && Idle && OwnerBar.IntersectsWith(OwnerViewport));
+                await Hold("annotation tool remains selected after unfolding", () =>
+                    Check(_window.GetCurrentSelectedMode() == "pen" && _window.IsAnnotating,
+                        "unfolding must keep the active annotation tool"));
+            }
+            finally
+            {
+                MainWindow.Settings.Appearance.ToolbarHideButtonMode = ToolbarHideButtonMode.HideEntireInterface;
+                MainWindow.Settings.Automation.ThoroughlyHideWhenFolded = false;
+                _window.IsInPPTPresentationMode = false;
+                foreach (var panel in pptPanels)
+                    panel.Visibility = Visibility.Collapsed;
+                _window.UpdateToolbarComponentVisibility();
+                _window.SetAnnotationModeFromAutomation(false);
+                await _window.UnFoldFloatingBar(_window).WaitAsync(Deadline);
+                await Until("toolbar-only hide restored",
+                    () => _window.IsVisible && !_window.isFloatingBarFolded);
+            }
+        }
+
+        private void EnterWritableAnnotationForHideButtonTest()
+        {
+            _window.SetAnnotationModeFromAutomation(true);
+            _window.GridTransparencyFakeBackground.Visibility = Visibility.Visible;
+            _window.GridTransparencyFakeBackground.Opacity = 1;
+            _window.GridTransparencyFakeBackground.Background = Brushes.White;
+            _window.SetTransparentNotHitThrough();
+            _window.inkCanvas.IsHitTestVisible = true;
+            _window.inkCanvas.Visibility = Visibility.Visible;
         }
 
         private async Task FoldRoundTrip(ToolbarPosition position, int preset, bool animate)

@@ -26,5 +26,6 @@
     <!-- 依赖 WPF：缩放原点换算与过冲留白 -->
     <Compile Include="..\..\Ink Canvas\Helpers\PopupScaleOrigin.cs" Link="Linked\PopupScaleOrigin.cs" />
     <Compile Include="..\..\Ink Canvas\Helpers\PopupOverflowRoom.cs" Link="Linked\PopupOverflowRoom.cs" />
+    <Compile Include="..\..\InkCanvas.Controls\Helpers\TapClickHelper.cs" Link="Linked\Controls\TapClickHelper.cs" />
   </ItemGroup>
 </Project>

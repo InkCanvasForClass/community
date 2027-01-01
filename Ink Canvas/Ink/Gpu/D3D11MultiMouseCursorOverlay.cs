@@ -198,6 +198,7 @@ namespace Ink_Canvas.Ink.Gpu
 
             if (_overlayHwnd == IntPtr.Zero)
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateWindowEx failed for cursor overlay.");
+            WindowTopmostManager.ExcludeWindow(_overlayHwnd);
 
             int disableTransitions = 1;
             DwmSetWindowAttribute(_overlayHwnd, DwmwaTransitionsForcedDisabled, ref disableTransitions, sizeof(int));
@@ -555,6 +556,7 @@ namespace Ink_Canvas.Ink.Gpu
             {
                 var hwnd = _overlayHwnd;
                 _overlayHwnd = IntPtr.Zero;
+                WindowTopmostManager.UnexcludeWindow(hwnd);
                 try { DestroyWindow(hwnd); } catch { }
             }
         }
@@ -801,6 +803,7 @@ namespace Ink_Canvas.Ink.Gpu
                     IntPtr.Zero, IntPtr.Zero,
                     GetModuleHandle(null), IntPtr.Zero);
                 if (hwnd == IntPtr.Zero) return;
+                WindowTopmostManager.ExcludeWindow(hwnd);
 
                 var dstPt = new NativePoint { X = x, Y = y };
                 var size = new NativeSize { Cx = _cursorWidth, Cy = _cursorHeight };
@@ -894,7 +897,10 @@ namespace Ink_Canvas.Ink.Gpu
             foreach (var entry in _sprites.Values)
             {
                 if (entry.Hwnd != IntPtr.Zero)
+                {
+                    WindowTopmostManager.UnexcludeWindow(entry.Hwnd);
                     try { DestroyWindow(entry.Hwnd); } catch { }
+                }
             }
             _sprites.Clear();
             _handles.Clear();

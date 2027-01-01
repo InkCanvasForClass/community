@@ -302,6 +302,7 @@ namespace Ink_Canvas
             WireShapeButtonEvents(content.DrawParabolaWithFocalPointBtn, BtnDrawParabolaWithFocalPoint_Click);
             WireShapeButtonEvents(content.DrawParabola2Btn, BtnDrawParabola2_Click);
             content.CloseButtonControl.Click += CloseBordertools_Click;
+            content.AutoSelectDrawnShapeToggle.Toggled += ToggleSwitchAutoSelectDrawnShape_Toggled;
             content.ShowCircleCenterToggle.Toggled += ToggleSwitchShowCircleCenter_Toggled;
         }
 
@@ -484,6 +485,7 @@ namespace Ink_Canvas
             WireShapeButtonEvents(content.DrawParabolaWithFocalPointBtn, BtnDrawParabolaWithFocalPoint_Click);
             WireShapeButtonEvents(content.DrawParabola2Btn, BtnDrawParabola2_Click);
             content.CloseButtonControl.Click += CloseBordertools_Click;
+            content.AutoSelectDrawnShapeToggle.Toggled += ToggleSwitchAutoSelectDrawnShape_Toggled;
             content.ShowCircleCenterToggle.Toggled += ToggleSwitchShowCircleCenter_Toggled;
         }
 
@@ -682,6 +684,8 @@ namespace Ink_Canvas
                 Closed -= Window_Closed;
                 return;
             }
+
+            InitializeCompanionZOrderSynchronizer();
 
             var workingArea = Screen.PrimaryScreen.WorkingArea;
 
@@ -2041,6 +2045,7 @@ namespace Ink_Canvas
         private void Window_Closed(object sender, EventArgs e)
         {
             LogHelper.WriteLogToFile("[Exit] 主窗口 Closed，开始释放资源", LogHelper.LogType.Info);
+            ShutdownCompanionZOrderSynchronizer();
 
             // 先停输入栈：后续清理会让 inkCanvas/页面陆续失效，输入线程不应再投递新触点。
             DisarmCloseShapeMenuAfterLongPressLift();
@@ -3704,6 +3709,21 @@ namespace Ink_Canvas
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"切换圆心显示时出错: {ex.Message}", LogHelper.LogType.Error);
+            }
+        }
+
+        private void ToggleSwitchAutoSelectDrawnShape_Toggled(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var toggle = sender as SettingsSwitch;
+                if (toggle == null) return;
+                Settings.Canvas.AutoSelectDrawnShape = toggle.IsOn;
+                SaveSettingsToFile();
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"切换绘制后自动选中时出错: {ex.Message}", LogHelper.LogType.Error);
             }
         }
 

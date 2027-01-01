@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Threading;
 using DirectShowLib;
 
 namespace WPFMediaKit.DirectShow.MediaPlayers
@@ -9,6 +10,74 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
     public class VideoSampleArgs : EventArgs
     {
         public Bitmap VideoFrame { get; internal set; }
+    }
+
+    public enum RawVideoPixelFormat
+    {
+        Unknown,
+        Bgrx32,
+        Bgr24,
+        Yuy2,
+        Nv12,
+        Mjpeg
+    }
+
+    public sealed class RawVideoFrameEventArgs : EventArgs
+    {
+        public RawVideoFrameEventArgs(
+            IntPtr buffer,
+            int width,
+            int height,
+            int stride,
+            long frameId)
+            : this(
+                buffer,
+                width,
+                height,
+                stride,
+                frameId,
+                RawVideoPixelFormat.Bgrx32)
+        {
+        }
+
+        public RawVideoFrameEventArgs(
+            IntPtr buffer,
+            int width,
+            int height,
+            int stride,
+            long frameId,
+            RawVideoPixelFormat pixelFormat)
+            : this(buffer, width, height, stride, frameId, pixelFormat,
+                Math.Max(0, stride) * Math.Max(0, height))
+        {
+        }
+
+        public RawVideoFrameEventArgs(
+            IntPtr buffer,
+            int width,
+            int height,
+            int stride,
+            long frameId,
+            RawVideoPixelFormat pixelFormat,
+            int bufferLength)
+        {
+            Buffer = buffer;
+            Width = width;
+            Height = height;
+            Stride = stride;
+            FrameId = frameId;
+            PixelFormat = pixelFormat;
+            BufferLength = bufferLength;
+        }
+
+        /// <summary>Pointer is valid only for the duration of the callback.</summary>
+        public IntPtr Buffer { get; }
+        public int Width { get; }
+        public int Height { get; }
+        public int Stride { get; }
+        public long FrameId { get; }
+        public RawVideoPixelFormat PixelFormat { get; }
+        public int BufferLength { get; }
     }
 
     /// <summary>
@@ -76,10 +145,17 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
         /// The sample grabber interface used for getting samples in a callback
         /// </summary>
         private ISampleGrabber m_sampleGrabber;
+        private IBaseFilter m_sampleGrabberFilter;
 
         private IBaseFilter m_lavVideoDecoder;
 
         private string m_fileName;
+        private int m_rawFrameWidth;
+        private int m_rawFrameHeight;
+        private int m_rawFrameStride;
+        private long m_rawFrameId;
+        private RawVideoPixelFormat m_rawFramePixelFormat = RawVideoPixelFormat.Unknown;
+        private Guid m_rawCaptureSubType = Guid.Empty;
 
 #if DEBUG
         private DsROTEntry m_rotEntry;
@@ -95,6 +171,24 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
         /// Fires when a new video sample is ready
         /// </summary>
         public event EventHandler<VideoSampleArgs> NewVideoSample;
+
+        /// <summary>
+        /// When enabled, no D3D9/VMR9 renderer is inserted. The capture graph ends in
+        /// SampleGrabber -> NullRenderer and emits top-down RGB32 frames for direct D3D11 upload.
+        /// </summary>
+        public bool EnableRawFrameOutput { get; set; }
+
+        /// <summary>
+        /// Prefer a capture pin format that can be uploaded directly (YUY2/RGB)
+        /// instead of forcing an RGB32 conversion inside DirectShow.
+        /// </summary>
+        public bool PreferNativeRawFormat { get; set; } = true;
+
+        public bool RawFrameOutputTopDown { get; private set; }
+
+        public RawVideoPixelFormat RawFramePixelFormat => m_rawFramePixelFormat;
+
+        public event EventHandler<RawVideoFrameEventArgs> RawVideoFrameAvailable;
 
         private void InvokeNewVideoSample(VideoSampleArgs e)
         {
@@ -423,7 +517,11 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
 
                 InitializeCaptureInterfaces(graphBuilder, m_captureDevice);
 
-                if (UseYuv && !EnableSampleGrabbing)
+                if (EnableRawFrameOutput && PreferNativeRawFormat)
+                {
+                    SelectNativeRawFormat(graphBuilder);
+                }
+                else if (UseYuv && !EnableSampleGrabbing)
                 {
                     /* Configure the video output pin with our parameters and if it fails
                      * then just use the default media subtype*/
@@ -439,12 +537,16 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
                         m_captureDevice, MediaSubType.RGB24)
                         || CheckVideoFormatSupported(m_captureDevice, MediaSubType.RGB32);
 
+                    bool lavDecoderAdded;
                     if (supportsMjpeg || !supportsRgb)
-                        AddLavVideoDecoder();
+                        lavDecoderAdded = AddLavVideoDecoder();
+                    else
+                        lavDecoderAdded = m_lavVideoDecoder != null;
 
                     bool selected;
                     if (PreferH264 && CheckVideoFormatSupported(
-                            m_captureDevice, MediaSubType.Video.H264))
+                            m_captureDevice, MediaSubType.Video.H264)
+                            && lavDecoderAdded)
                     {
                         selected = SetVideoCaptureParameters(
                             graphBuilder, m_captureDevice, MediaSubType.Video.H264);
@@ -473,32 +575,39 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
                     }
                 }
 
-                var rendererType = VideoRendererType.VideoMixingRenderer9;
-
-                /* Creates a video renderer and register the allocator with the base class */
-                m_renderer = CreateVideoRenderer(rendererType, m_graph, 1);
-
-                if (rendererType == VideoRendererType.VideoMixingRenderer9)
+                if (EnableRawFrameOutput)
                 {
-                    var mixer = m_renderer as IVMRMixerControl9;
-
-                    if (mixer != null && !EnableSampleGrabbing && UseYuv)
-                    {
-                        VMR9MixerPrefs dwPrefs;
-                        mixer.GetMixingPrefs(out dwPrefs);
-                        dwPrefs &= ~VMR9MixerPrefs.RenderTargetMask;
-                        dwPrefs |= VMR9MixerPrefs.RenderTargetYUV;
-                        /* Prefer YUV */
-                        mixer.SetMixingPrefs(dwPrefs);
-                    }
+                    SetupRawFrameOutput(graphBuilder);
                 }
-
-                if (EnableSampleGrabbing)
+                else
                 {
-                    m_sampleGrabber = (ISampleGrabber)new SampleGrabber();
-                    SetupSampleGrabber(m_sampleGrabber);
-                    hr = m_graph.AddFilter(m_sampleGrabber as IBaseFilter, "SampleGrabber");
-                    DsError.ThrowExceptionForHR(hr);
+                    var rendererType = VideoRendererType.VideoMixingRenderer9;
+
+                    /* Creates a video renderer and register the allocator with the base class */
+                    m_renderer = CreateVideoRenderer(rendererType, m_graph, 1);
+
+                    if (rendererType == VideoRendererType.VideoMixingRenderer9)
+                    {
+                        var mixer = m_renderer as IVMRMixerControl9;
+
+                        if (mixer != null && !EnableSampleGrabbing && UseYuv)
+                        {
+                            VMR9MixerPrefs dwPrefs;
+                            mixer.GetMixingPrefs(out dwPrefs);
+                            dwPrefs &= ~VMR9MixerPrefs.RenderTargetMask;
+                            dwPrefs |= VMR9MixerPrefs.RenderTargetYUV;
+                            /* Prefer YUV */
+                            mixer.SetMixingPrefs(dwPrefs);
+                        }
+                    }
+
+                    if (EnableSampleGrabbing)
+                    {
+                        m_sampleGrabber = (ISampleGrabber)new SampleGrabber();
+                        SetupSampleGrabber(m_sampleGrabber);
+                        hr = m_graph.AddFilter(m_sampleGrabber as IBaseFilter, "SampleGrabber");
+                        DsError.ThrowExceptionForHR(hr);
+                    }
                 }
 
                 IBaseFilter mux = null;
@@ -534,35 +643,38 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
                     }
                 }
 
-                bool manuallyConnected = false;
-                if (m_lavVideoDecoder != null)
+                if (!EnableRawFrameOutput)
                 {
-                    try
+                    bool manuallyConnected = false;
+                    if (m_lavVideoDecoder != null)
                     {
-                        manuallyConnected =
-                            ConnectFilters(m_captureDevice, m_lavVideoDecoder, m_graph)
-                            && ConnectFilters(m_lavVideoDecoder, m_renderer, m_graph);
+                        try
+                        {
+                            manuallyConnected =
+                                ConnectFilters(m_captureDevice, m_lavVideoDecoder, m_graph)
+                                && ConnectFilters(m_lavVideoDecoder, m_renderer, m_graph);
+                        }
+                        catch (Exception)
+                        {
+                            manuallyConnected = false;
+                        }
                     }
-                    catch (Exception)
+
+                    if (!manuallyConnected)
                     {
-                        manuallyConnected = false;
+                        ActiveDecoderName = "System";
+                        hr = graphBuilder.RenderStream(PinCategory.Preview,
+                                                       MediaType.Video,
+                                                       m_captureDevice,
+                                                       null,
+                                                       m_renderer);
+
+                        DsError.ThrowExceptionForHR(hr);
                     }
-                }
-
-                if (!manuallyConnected)
-                {
-                    ActiveDecoderName = "System";
-                    hr = graphBuilder.RenderStream(PinCategory.Preview,
-                                                   MediaType.Video,
-                                                   m_captureDevice,
-                                                   null,
-                                                   m_renderer);
-
-                    DsError.ThrowExceptionForHR(hr);
-                }
-                else
-                {
-                    ActiveDecoderName = "LAV";
+                    else
+                    {
+                        ActiveDecoderName = "LAV";
+                    }
                 }
 
                 /* Register the filter graph
@@ -570,7 +682,15 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
                 SetupFilterGraph(m_graph);
 
                 /* Sets the NaturalVideoWidth/Height */
-                SetNativePixelSizes(m_renderer);
+                if (EnableRawFrameOutput)
+                {
+                    NaturalVideoWidth = m_rawFrameWidth;
+                    NaturalVideoHeight = m_rawFrameHeight;
+                }
+                else
+                {
+                    SetNativePixelSizes(m_renderer);
+                }
 
                 HasVideo = true;
 
@@ -623,6 +743,188 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
         /// <summary>
         /// Sets the capture parameters for the video capture device
         /// </summary>
+        private void SelectNativeRawFormat(ICaptureGraphBuilder2 capGraph)
+        {
+            if (TrySetVideoFormat(
+                    capGraph, m_captureDevice, MediaSubType.YUY2,
+                    DesiredWidth, DesiredHeight, FPS))
+            {
+                m_rawCaptureSubType = MediaSubType.YUY2;
+                ActiveVideoSubType = "YUY2";
+                return;
+            }
+
+            if (TrySetVideoFormat(
+                    capGraph, m_captureDevice, MediaSubType.RGB32,
+                    DesiredWidth, DesiredHeight, FPS))
+            {
+                m_rawCaptureSubType = MediaSubType.RGB32;
+                ActiveVideoSubType = "RGB32";
+                return;
+            }
+
+            if (TrySetVideoFormat(
+                    capGraph, m_captureDevice, MediaSubType.RGB24,
+                    DesiredWidth, DesiredHeight, FPS))
+            {
+                m_rawCaptureSubType = MediaSubType.RGB24;
+                ActiveVideoSubType = "RGB24";
+                return;
+            }
+
+            if (!DisableMjpegAsDefault
+                && TrySetVideoFormat(
+                    capGraph, m_captureDevice, MediaSubType.MJPG,
+                    DesiredWidth, DesiredHeight, FPS))
+            {
+                AddLavVideoDecoder();
+                m_rawCaptureSubType = MediaSubType.RGB32;
+                ActiveVideoSubType = "MJPG";
+                return;
+            }
+
+            SetVideoCaptureParameters(capGraph, m_captureDevice, Guid.Empty);
+            m_rawCaptureSubType = MediaSubType.RGB32;
+            ActiveVideoSubType = "DriverDefault";
+        }
+
+        private bool TrySetVideoFormat(
+            ICaptureGraphBuilder2 capGraph,
+            IBaseFilter captureFilter,
+            Guid mediaSubType,
+            int desiredWidth,
+            int desiredHeight,
+            int desiredFps)
+        {
+            if (desiredWidth <= 0 || desiredHeight <= 0)
+                return false;
+
+            object streamConfig = null;
+            try
+            {
+                int hr = capGraph.FindInterface(
+                    PinCategory.Capture,
+                    MediaType.Video,
+                    captureFilter,
+                    typeof(IAMStreamConfig).GUID,
+                    out streamConfig);
+                if (hr < 0 || streamConfig is not IAMStreamConfig config)
+                    return false;
+
+                hr = config.GetNumberOfCapabilities(out int count, out int size);
+                if (hr < 0 || count <= 0 || size <= 0)
+                    return false;
+
+                IntPtr caps = Marshal.AllocHGlobal(size);
+                try
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        AMMediaType media = null;
+                        try
+                        {
+                            hr = config.GetStreamCaps(i, out media, caps);
+                            if (hr < 0 || media == null || media.subType != mediaSubType
+                                || media.formatPtr == IntPtr.Zero)
+                            {
+                                continue;
+                            }
+
+                            int width;
+                            int height;
+                            if (media.formatType == FormatType.VideoInfo2)
+                            {
+                                var video = Marshal.PtrToStructure<VideoInfoHeader2>(media.formatPtr);
+                                width = video.BmiHeader.Width;
+                                height = Math.Abs(video.BmiHeader.Height);
+                            }
+                            else if (media.formatType == FormatType.VideoInfo)
+                            {
+                                var video = Marshal.PtrToStructure<VideoInfoHeader>(media.formatPtr);
+                                width = video.BmiHeader.Width;
+                                height = Math.Abs(video.BmiHeader.Height);
+                            }
+                            else
+                            {
+                                continue;
+                            }
+
+                            if (width != desiredWidth || height != desiredHeight)
+                                continue;
+
+                            long originalTicks = ReadAvgTimePerFrame(media);
+                            long requestedTicks = desiredFps > 0
+                                ? Math.Max(1L, (long)Math.Round(
+                                    10_000_000d / desiredFps,
+                                    MidpointRounding.AwayFromZero))
+                                : 0L;
+                            if (requestedTicks > 0 && requestedTicks != originalTicks)
+                            {
+                                ApplyAvgTimePerFrame(media, requestedTicks);
+                                if (config.SetFormat(media) >= 0)
+                                    return true;
+                                ApplyAvgTimePerFrame(media, originalTicks);
+                            }
+
+                            // Software virtual cameras often expose a continuous
+                            // range but only one nominal capability entry.
+                            if (config.SetFormat(media) >= 0)
+                                return true;
+                        }
+                        finally
+                        {
+                            if (media != null)
+                                DsUtils.FreeAMMediaType(media);
+                        }
+                    }
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(caps);
+                }
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                if (streamConfig != null)
+                    Marshal.ReleaseComObject(streamConfig);
+            }
+
+            return false;
+        }
+
+        private static void ApplyAvgTimePerFrame(AMMediaType media, long ticks)
+        {
+            if (media?.formatPtr == IntPtr.Zero || ticks <= 0)
+                return;
+            if (media.formatType == FormatType.VideoInfo2)
+            {
+                var video = Marshal.PtrToStructure<VideoInfoHeader2>(media.formatPtr);
+                video.AvgTimePerFrame = ticks;
+                Marshal.StructureToPtr(video, media.formatPtr, false);
+            }
+            else if (media.formatType == FormatType.VideoInfo)
+            {
+                var video = Marshal.PtrToStructure<VideoInfoHeader>(media.formatPtr);
+                video.AvgTimePerFrame = ticks;
+                Marshal.StructureToPtr(video, media.formatPtr, false);
+            }
+        }
+
+        private static long ReadAvgTimePerFrame(AMMediaType media)
+        {
+            if (media?.formatPtr == IntPtr.Zero)
+                return 0;
+            if (media.formatType == FormatType.VideoInfo2)
+                return Marshal.PtrToStructure<VideoInfoHeader2>(media.formatPtr).AvgTimePerFrame;
+            if (media.formatType == FormatType.VideoInfo)
+                return Marshal.PtrToStructure<VideoInfoHeader>(media.formatPtr).AvgTimePerFrame;
+            return 0;
+        }
+
         private bool SetVideoCaptureParameters(ICaptureGraphBuilder2 capGraph, IBaseFilter captureFilter, Guid mediaSubType)
         {
             /* The stream config interface */
@@ -743,21 +1045,26 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
             return false;
         }
 
-        private void AddLavVideoDecoder()
+        private bool AddLavVideoDecoder()
         {
-            if (!EnableLavDecoder || m_lavVideoDecoder != null) return;
+            if (!EnableLavDecoder)
+                return false;
+            if (m_lavVideoDecoder != null)
+                return true;
             try
             {
                 var decoder = new LAVVideoDecoder() as IBaseFilter;
-                if (decoder == null) return;
+                if (decoder == null) return false;
 
                 int hr = m_graph.AddFilter(decoder, "LAV Video Decoder");
                 DsError.ThrowExceptionForHR(hr);
                 m_lavVideoDecoder = decoder;
+                return true;
             }
             catch
             {
                 m_lavVideoDecoder = null;
+                return false;
             }
         }
 
@@ -881,6 +1188,25 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
 
         int ISampleGrabberCB.SampleCB(double sampleTime, IMediaSample pSample)
         {
+            if (EnableRawFrameOutput)
+            {
+                try
+                {
+                    EmitRawFrame(pSample);
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine(
+                        "VideoCapturePlayer raw sample callback failed: " + ex.Message);
+                }
+                finally
+                {
+                    if (pSample != null)
+                        Marshal.ReleaseComObject(pSample);
+                }
+                return 0;
+            }
+
             var mediaType = new AMMediaType();
             try
             {
@@ -942,7 +1268,56 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
 
         int ISampleGrabberCB.BufferCB(double sampleTime, IntPtr pBuffer, int bufferLen)
         {
-            throw new NotImplementedException();
+            try
+            {
+                EmitRawFrame(pBuffer, bufferLen);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine(
+                    "VideoCapturePlayer raw frame callback failed: " + ex.Message);
+            }
+            return 0;
+        }
+
+        private void EmitRawFrame(IMediaSample sample)
+        {
+            if (sample == null || !EnableRawFrameOutput)
+                return;
+            if (sample.GetPointer(out IntPtr pointer) < 0)
+                return;
+            EmitRawFrame(pointer, sample.GetActualDataLength());
+        }
+
+        private void EmitRawFrame(IntPtr pointer, int bufferLength)
+        {
+            if (!EnableRawFrameOutput || pointer == IntPtr.Zero
+                || m_rawFrameWidth <= 0 || m_rawFrameHeight <= 0
+                || m_rawFramePixelFormat == RawVideoPixelFormat.Unknown)
+            {
+                return;
+            }
+
+            int stride = m_rawFrameStride > 0
+                ? m_rawFrameStride
+                : m_rawFrameWidth * 4;
+            int required = m_rawFramePixelFormat == RawVideoPixelFormat.Mjpeg
+                ? 1
+                : checked(stride * m_rawFrameHeight);
+            if (bufferLength < required)
+                return;
+
+            RawVideoFrameAvailable?.Invoke(
+                this,
+                new RawVideoFrameEventArgs(
+                    pointer,
+                    m_rawFrameWidth,
+                    m_rawFrameHeight,
+                    stride,
+                    Interlocked.Increment(ref m_rawFrameId),
+                    m_rawFramePixelFormat,
+                    bufferLength));
+            InvokeNewAllocatorFrame();
         }
 
         #endregion
@@ -963,6 +1338,222 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
 
             hr = sampleGrabber.SetCallback(this, 0);
             DsError.ThrowExceptionForHR(hr);
+        }
+
+        private void SetupRawFrameOutput(ICaptureGraphBuilder2 graphBuilder)
+        {
+            m_sampleGrabberFilter = (IBaseFilter)new SampleGrabber();
+            m_sampleGrabber = (ISampleGrabber)m_sampleGrabberFilter;
+            ConfigureRawSampleGrabber(m_sampleGrabber);
+            int hr = m_graph.AddFilter(m_sampleGrabberFilter, "SampleGrabber");
+            DsError.ThrowExceptionForHR(hr);
+
+            var nullRenderer = (IBaseFilter)new NullRenderer();
+            hr = m_graph.AddFilter(nullRenderer, "NullRenderer");
+            DsError.ThrowExceptionForHR(hr);
+            m_renderer = nullRenderer;
+
+            bool connected = false;
+            bool usedLav = false;
+            if (m_lavVideoDecoder != null)
+            {
+                try
+                {
+                    connected =
+                        ConnectFilters(m_captureDevice, m_lavVideoDecoder, m_graph)
+                        && ConnectFilters(m_lavVideoDecoder, m_sampleGrabberFilter, m_graph);
+                    usedLav = connected;
+                }
+                catch
+                {
+                    connected = false;
+                }
+            }
+
+            if (!connected && m_lavVideoDecoder != null)
+            {
+                IBaseFilter failedDecoder = m_lavVideoDecoder;
+                m_lavVideoDecoder = null;
+                try { m_graph.RemoveFilter(failedDecoder); } catch { }
+                try { Marshal.FinalReleaseComObject(failedDecoder); } catch { }
+            }
+
+            if (!connected && graphBuilder != null)
+            {
+                try
+                {
+                    connected = graphBuilder.RenderStream(
+                        PinCategory.Capture,
+                        MediaType.Video,
+                        m_captureDevice,
+                        null,
+                        m_sampleGrabberFilter) >= 0;
+                }
+                catch
+                {
+                    connected = false;
+                }
+            }
+
+            if (!connected
+                && !ConnectFilters(m_captureDevice, m_sampleGrabberFilter, m_graph))
+            {
+                throw new WPFMediaKitException(
+                    "Unable to connect capture source to the raw frame SampleGrabber.");
+            }
+            if (!ConnectFilters(m_sampleGrabberFilter, nullRenderer, m_graph))
+            {
+                throw new WPFMediaKitException(
+                    "Unable to connect the raw frame SampleGrabber to NullRenderer.");
+            }
+
+            ActiveDecoderName = usedLav ? "LAV" : "System";
+            ReadRawFrameFormat();
+        }
+
+        private void ConfigureRawSampleGrabber(ISampleGrabber grabber)
+        {
+            Guid subtype = m_rawCaptureSubType == Guid.Empty
+                ? MediaSubType.RGB32
+                : m_rawCaptureSubType;
+            int bitCount = subtype == MediaSubType.YUY2
+                ? 16
+                : subtype == MediaSubType.RGB24
+                    ? 24
+                    : 32;
+            int width = Math.Max(0, DesiredWidth);
+            int height = Math.Max(0, DesiredHeight);
+            int imageSize = width > 0 && height > 0
+                ? ((width * bitCount + 31) / 32) * 4 * height
+                : 0;
+            var videoInfo = new VideoInfoHeader
+            {
+                AvgTimePerFrame = FPS > 0 ? 10_000_000L / FPS : 0L,
+                BmiHeader = new BitmapInfoHeader
+                {
+                    Size = Marshal.SizeOf<BitmapInfoHeader>(),
+                    Width = width,
+                    Height = height,
+                    Planes = 1,
+                    BitCount = (short)bitCount,
+                    Compression = subtype == MediaSubType.RGB24
+                        || subtype == MediaSubType.RGB32
+                        ? 0
+                        : BitConverter.ToInt32(subtype.ToByteArray(), 0),
+                    ImageSize = imageSize
+                }
+            };
+            IntPtr format = Marshal.AllocHGlobal(Marshal.SizeOf<VideoInfoHeader>());
+            Marshal.StructureToPtr(videoInfo, format, false);
+            var mediaType = new AMMediaType
+            {
+                majorType = MediaType.Video,
+                subType = subtype,
+                formatType = FormatType.VideoInfo,
+                formatPtr = format,
+                formatSize = Marshal.SizeOf<VideoInfoHeader>(),
+                fixedSizeSamples = true,
+                sampleSize = imageSize
+            };
+            int hr;
+            try
+            {
+                hr = grabber.SetMediaType(mediaType);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(format);
+            }
+            DsError.ThrowExceptionForHR(hr);
+            hr = grabber.SetBufferSamples(false);
+            DsError.ThrowExceptionForHR(hr);
+            grabber.SetOneShot(false);
+            hr = grabber.SetCallback(this, 0);
+            DsError.ThrowExceptionForHR(hr);
+        }
+
+        private void ReadRawFrameFormat()
+        {
+            var mediaType = new AMMediaType();
+            try
+            {
+                int hr = m_sampleGrabber.GetConnectedMediaType(mediaType);
+                DsError.ThrowExceptionForHR(hr);
+                if (mediaType.formatPtr == IntPtr.Zero)
+                    throw new WPFMediaKitException("SampleGrabber has no negotiated video format.");
+
+                int width;
+                int signedHeight;
+                if (mediaType.formatType == FormatType.VideoInfo2)
+                {
+                    var videoInfo = Marshal.PtrToStructure<VideoInfoHeader2>(mediaType.formatPtr);
+                    width = videoInfo.BmiHeader.Width;
+                    signedHeight = videoInfo.BmiHeader.Height;
+                }
+                else
+                {
+                    var videoInfo = Marshal.PtrToStructure<VideoInfoHeader>(mediaType.formatPtr);
+                    width = videoInfo.BmiHeader.Width;
+                    signedHeight = videoInfo.BmiHeader.Height;
+                }
+                int height = Math.Abs(signedHeight);
+                if (width <= 0 || height <= 0)
+                    throw new WPFMediaKitException("SampleGrabber negotiated an invalid frame size.");
+
+                RawVideoPixelFormat pixelFormat = GetRawPixelFormat(mediaType.subType);
+                if (pixelFormat == RawVideoPixelFormat.Unknown)
+                    throw new WPFMediaKitException(
+                        $"Unsupported raw capture subtype {mediaType.subType}.");
+
+                m_rawFrameWidth = width;
+                m_rawFrameHeight = height;
+                m_rawFramePixelFormat = pixelFormat;
+                m_rawFrameStride = CalculateRawStride(
+                    pixelFormat, width, height, mediaType.sampleSize);
+                RawFrameOutputTopDown = signedHeight < 0;
+            }
+            finally
+            {
+                DsUtils.FreeAMMediaType(mediaType);
+            }
+        }
+
+        private static RawVideoPixelFormat GetRawPixelFormat(Guid subtype)
+        {
+            if (subtype == MediaSubType.YUY2)
+                return RawVideoPixelFormat.Yuy2;
+            if (subtype == MediaSubType.RGB24)
+                return RawVideoPixelFormat.Bgr24;
+            if (subtype == MediaSubType.RGB32)
+                return RawVideoPixelFormat.Bgrx32;
+            if (subtype == MediaSubType.NV12)
+                return RawVideoPixelFormat.Nv12;
+            if (subtype == MediaSubType.MJPG)
+                return RawVideoPixelFormat.Mjpeg;
+            return RawVideoPixelFormat.Unknown;
+        }
+
+        private static int CalculateRawStride(
+            RawVideoPixelFormat format,
+            int width,
+            int height,
+            int sampleSize)
+        {
+            switch (format)
+            {
+                case RawVideoPixelFormat.Yuy2:
+                    return ((width * 16 + 31) / 32) * 4;
+                case RawVideoPixelFormat.Bgr24:
+                    return ((width * 24 + 31) / 32) * 4;
+                case RawVideoPixelFormat.Bgrx32:
+                    return width * 4;
+                case RawVideoPixelFormat.Nv12:
+                    return ((width + 3) / 4) * 4;
+                case RawVideoPixelFormat.Mjpeg:
+                    return Math.Max(1, sampleSize);
+                default:
+                    return width * 4;
+            }
         }
 
         protected override void FreeResources()
@@ -1022,6 +1613,13 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
                 Marshal.FinalReleaseComObject(m_lavVideoDecoder);
                 m_lavVideoDecoder = null;
             }
+            m_rawFrameWidth = 0;
+            m_rawFrameHeight = 0;
+            m_rawFrameStride = 0;
+            m_rawFramePixelFormat = RawVideoPixelFormat.Unknown;
+            m_rawCaptureSubType = Guid.Empty;
+            m_sampleGrabberFilter = null;
+            RawFrameOutputTopDown = false;
             if (m_graph != null)
             {
                 Marshal.FinalReleaseComObject(m_graph);

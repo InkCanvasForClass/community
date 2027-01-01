@@ -38,6 +38,9 @@ namespace InkCanvas.Calibration.Tests
         [STAThread]
         private static int Main(string[] args)
         {
+            if (CameraPipelineBenchmarkTests.TryDispatch(args, out int benchmarkExit))
+                return benchmarkExit;
+
             var app = new Application();
             app.Resources.MergedDictionaries.Add(new HandyControl.Themes.ThemeResources());
             app.Resources.MergedDictionaries.Add(new HandyControl.Themes.Theme());
@@ -65,6 +68,8 @@ namespace InkCanvas.Calibration.Tests
             App.RootPath = testRoot;
             SettingsManager.Settings = new Settings();
             if (UInk.UInkReaderTests.IsRequested(args)) return UInk.UInkReaderTests.Dispatch(args);
+            if (Array.IndexOf(args, "--camera-element-smoke") >= 0)
+                return CameraRawElementSmokeTests.Run(args);
             int failed = 0;
             var tests = new Action[] { TouchCalibrationTests.RunAll, PageConstruction, PointRouteSaves, AreaRouteSaves, FailedSaveRetainsDraft,
                 SpringSolverTests.RunAll, InkeysMotionMathTests.RunAll, PopupCurveTests.RunAll, PopupTimingTests.RunAll,
@@ -76,6 +81,8 @@ namespace InkCanvas.Calibration.Tests
                 AutoStartMigrationRetriesAfterWriteFailure, AutoStartMigrationPreservesInvalidConfig,
                 AutoStartMigrationCreatesMissingConfig, AutoStartMigrationReadsCurrentConfig,
                 AutoStartMigrationHandlesMissingStartup, BackgroundPatternSettingRoundTrips,
+                RandomDrawSettingsTests.RunAll,
+                ToolbarHideButtonModeSetting,
                 BoardRoamingTests.RunAll, InkWetInkRoutingTests.RunAll, CanvasGestureTests.RunAll, EdgeExpandHintTests.RunAll,
                 ToolbarLibraryDefaults, ToolPenEraserGroupModes, ShapeToolButtonFeedbackMovesAndClears,
                 ChickenSoupMigrationDoesNotAddMottosWhenCustomSchemeSelectedOrPresetsEmpty,
@@ -84,6 +91,7 @@ namespace InkCanvas.Calibration.Tests
                 HandyWindowChromeKeepsNativeAnimationStyles, InstallationPathGuardRejectsTransferFolders,
                 HandyChromeWindowDefaults, HandyChromeSurfaceCoverage,
                 WindowBackdropOpacityBehavior,
+                WindowTopmostZOrderTests.RunAll,
                 InkResourceCacheTests.RunAll, HotkeyRegistrationTests.RunAll, FloatingBarEdgeFlip,
                 StrokeFileOpenTests.RunAll, CameraProviderRegistryTests.RunAll, CameraPropertyPolicyTests.RunAll,
                 InkGeometrySemanticTests.RunAll,
@@ -95,7 +103,7 @@ namespace InkCanvas.Calibration.Tests
             if (Array.IndexOf(args, "--toolbar-edge-only") >= 0) tests = new Action[] { InkeysMotionMathTests.RunAll, FloatingBarEdgeFlip };
             if (Array.IndexOf(args, "--motion-only") >= 0) tests = new Action[] { SpringSolverTests.RunAll, InkeysMotionMathTests.RunAll, PopupCurveTests.RunAll, PopupTimingTests.RunAll };
             if (Array.IndexOf(args, "--stroke-file-only") >= 0) tests = new Action[] { StrokeFileOpenTests.RunAll };
-            if (Array.IndexOf(args, "--pages-only") >= 0) tests = new Action[] { PageConstruction, VideoBoothToolbarDefaults, ToolbarLibraryDefaults, ToolPenEraserGroupModes, ShapeToolButtonFeedbackMovesAndClears, ToolbarGroupLayoutDirection, SettingsWindowNavigationState };
+            if (Array.IndexOf(args, "--pages-only") >= 0) tests = new Action[] { PageConstruction, RandomDrawSettingsTests.RunAll, VideoBoothToolbarDefaults, ToolbarLibraryDefaults, ToolPenEraserGroupModes, ShapeToolButtonFeedbackMovesAndClears, ToolbarGroupLayoutDirection, SettingsWindowNavigationState };
             if (Array.IndexOf(args, "--settings-window-ui") >= 0) return ShowSettingsWindow(app);
             if (Array.IndexOf(args, "--settings-window-ui-light") >= 0)
             {
@@ -128,6 +136,7 @@ namespace InkCanvas.Calibration.Tests
             if (Array.IndexOf(args, "--ink-routing-only") >= 0) tests = new Action[] { InkWetInkRoutingTests.RunAll };
             if (Array.IndexOf(args, "--cache-only") >= 0) tests = new Action[] { InkResourceCacheTests.RunAll };
             if (Array.IndexOf(args, "--hotkey-only") >= 0) tests = new Action[] { HotkeyRegistrationTests.RunAll };
+            if (Array.IndexOf(args, "--rollcall-only") >= 0) tests = new Action[] { RandomDrawSettingsTests.RunAll };
             if (Array.IndexOf(args, "--window-chrome-only") >= 0)
                 tests = new Action[] {
                     HandyWindowChromeKeepsNativeAnimationStyles,
@@ -135,6 +144,8 @@ namespace InkCanvas.Calibration.Tests
                     HandyChromeSurfaceCoverage,
                     WindowBackdropOpacityBehavior
                 };
+            if (Array.IndexOf(args, "--window-topmost-only") >= 0)
+                tests = new Action[] { WindowTopmostZOrderTests.RunAll };
             if (Array.IndexOf(args, "--path-guard-only") >= 0)
                 tests = new Action[] { InstallationPathGuardRejectsTransferFolders };
             if (Array.IndexOf(args, "--winrt-ink-only") >= 0) tests = new Action[] { WinRTInkHostTests.StartSystemPresenter };
@@ -582,6 +593,47 @@ namespace InkCanvas.Calibration.Tests
             var restored = JsonConvert.DeserializeObject<Settings>(json);
             Check(restored?.Canvas?.CustomBackgroundPattern == 1,
                 "Background pattern did not round-trip through settings JSON");
+        }
+
+        private static void ToolbarHideButtonModeSetting()
+        {
+            var previousSettings = SettingsManager.Settings;
+            try
+            {
+                SettingsManager.Settings = new Settings();
+                var appearance = SettingsManager.Settings.Appearance;
+                Check(appearance.ToolbarHideButtonMode == ToolbarHideButtonMode.HideEntireInterface,
+                    "toolbar hide button mode must default to the existing hide-interface behavior");
+
+                var page = new ToolbarAppearancePage();
+                var modeCombo = page.FindName("ComboBoxToolbarHideButtonMode") as ComboBox;
+                Check(modeCombo != null && modeCombo.Items.Count == 2,
+                    "toolbar appearance page is missing the two-option hide button mode selector");
+
+                appearance.ToolbarHideButtonMode = ToolbarHideButtonMode.HideToolbarOnly;
+                Call(page, "LoadSettings");
+                Check(modeCombo.SelectedIndex == (int)ToolbarHideButtonMode.HideToolbarOnly,
+                    "hide button mode selector did not load the persisted toolbar-only option");
+
+                Set(page, "_isLoaded", true);
+                modeCombo.SelectedIndex = (int)ToolbarHideButtonMode.HideEntireInterface;
+                Check(appearance.ToolbarHideButtonMode == ToolbarHideButtonMode.HideEntireInterface,
+                    "changing the hide button mode selector did not update settings");
+
+                appearance.ToolbarHideButtonMode = ToolbarHideButtonMode.HideToolbarOnly;
+                string json = JsonConvert.SerializeObject(SettingsManager.Settings);
+                var raw = ParseRawSettings(json);
+                Check(raw["appearance"]?["toolbarHideButtonMode"]?.Value<int>()
+                      == (int)ToolbarHideButtonMode.HideToolbarOnly,
+                    "toolbar hide button mode was not saved under appearance.toolbarHideButtonMode");
+                var restored = JsonConvert.DeserializeObject<Settings>(json);
+                Check(restored?.Appearance?.ToolbarHideButtonMode == ToolbarHideButtonMode.HideToolbarOnly,
+                    "toolbar hide button mode did not round-trip through settings JSON");
+            }
+            finally
+            {
+                SettingsManager.Settings = previousSettings;
+            }
         }
 
         private static void PageConstruction()

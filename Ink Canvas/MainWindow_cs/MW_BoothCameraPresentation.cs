@@ -114,7 +114,7 @@ namespace Ink_Canvas
             if (_boothCameraUsingDirect3D11)
             {
                 BitmapSource d3d11Frame =
-                    _gpuInkHost?.CaptureDirectCompositionVideoFrame();
+                    _gpuInkHost?.CaptureNativeVideoFrame();
                 if (d3d11Frame != null)
                     return d3d11Frame;
             }
@@ -137,7 +137,7 @@ namespace Ink_Canvas
             }
             _boothCameraPresentationEventsHooked = false;
             _boothCameraUsingDirect3D11 = false;
-            _gpuInkHost?.ClearDirectCompositionVideo();
+            _gpuInkHost?.ClearNativeVideo();
             ApplyBoothCameraPresentationSurface(false);
             if (VideoPresenterFullCanvasImage != null)
             {

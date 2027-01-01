@@ -71,7 +71,9 @@ namespace Ink_Canvas
                 {
                     BorderDrawShape.PlacementTarget = ToolsFloatingBarBtn ?? ShapeDrawFloatingBarBtn;
                 }
-                // 同步圆心显示开关状态
+                // 同步几何选项开关状态
+                if (ShapeDrawPopupContent?.AutoSelectDrawnShapeToggle != null)
+                    ShapeDrawPopupContent.AutoSelectDrawnShapeToggle.IsOn = Settings.Canvas.AutoSelectDrawnShape;
                 if (ShapeDrawPopupContent?.ShowCircleCenterToggle != null)
                     ShapeDrawPopupContent.ShowCircleCenterToggle.IsOn = Settings.Canvas.ShowCircleCenter;
                 AnimationsHelper.ShowPopupWithSlideAndFade(BorderDrawShape);
@@ -87,7 +89,9 @@ namespace Ink_Canvas
                     if (boardToolsBtn != null)
                         BoardBorderDrawShape.PlacementTarget = boardToolsBtn;
                 }
-                // 同步圆心显示开关状态
+                // 同步几何选项开关状态
+                if (BoardShapeDrawPopupContent?.AutoSelectDrawnShapeToggle != null)
+                    BoardShapeDrawPopupContent.AutoSelectDrawnShapeToggle.IsOn = Settings.Canvas.AutoSelectDrawnShape;
                 if (BoardShapeDrawPopupContent?.ShowCircleCenterToggle != null)
                     BoardShapeDrawPopupContent.ShowCircleCenterToggle.IsOn = Settings.Canvas.ShowCircleCenter;
                 AnimationsHelper.ShowPopupWithSlideAndFade(BoardBorderDrawShape);
@@ -544,6 +548,29 @@ namespace Ink_Canvas
             drawMultiStepShapeSpecialStrokeCollection = null;
         }
 
+        private void AutoSelectCompletedShapeIfEnabled(StrokeCollection strokes)
+        {
+            if (!Settings.Canvas.AutoSelectDrawnShape || strokes == null || strokes.Count == 0 || inkCanvas == null)
+                return;
+
+            var selectableStrokes = new StrokeCollection();
+            foreach (var stroke in strokes)
+            {
+                if (stroke != null && inkCanvas.Strokes.Contains(stroke) && !selectableStrokes.Contains(stroke))
+                    selectableStrokes.Add(stroke);
+            }
+
+            if (selectableStrokes.Count == 0) return;
+
+            if (drawingShapeMode == 0)
+            {
+                SetCurrentToolMode(InkCanvasEditingMode.Select);
+                UpdateCurrentToolMode("select");
+            }
+
+            inkCanvas.Select(selectableStrokes);
+        }
+
         /// <summary>收尾单根手指的几何图形并写入撤销记录。</summary>
         private bool TryCompleteMultiTouchShapeSession(int touchId)
         {
@@ -553,6 +580,7 @@ namespace Ink_Canvas
             _shapeDrawSessions.Remove(touchId);
             LoadShapeDrawSession(session);
             var completedMode = drawingShapeMode;
+            StrokeCollection completedCollection = null;
             try
             {
                 if (completedMode == 5 && lastTempStroke != null)
@@ -579,6 +607,7 @@ namespace Ink_Canvas
                 {
                     _currentCommitType = CommitReason.UserInput;
                     CommitDrawnShape(timeMachine, collection, completedMode);
+                    completedCollection = collection;
                 }
 
                 if (completedMode == 1 && lastTempStroke != null
@@ -603,6 +632,7 @@ namespace Ink_Canvas
                 isWaitUntilNextTouchDown = false;
                 RestoreShapeToolAfterCompletedStroke();
             }
+            AutoSelectCompletedShapeIfEnabled(completedCollection);
             return true;
         }
 
@@ -2738,6 +2768,11 @@ namespace Ink_Canvas
             BlackboardUIGridForInkReplay.IsHitTestVisible = true;
 
             int completedMode = drawingShapeMode;
+            StrokeCollection completedShapeCollection = null;
+            if (lastTempStrokeCollection != null && lastTempStrokeCollection.Count > 0)
+                completedShapeCollection = lastTempStrokeCollection;
+            else if (lastTempStroke != null)
+                completedShapeCollection = new StrokeCollection { lastTempStroke };
             if (drawingShapeMode == 5)
             {
                 if (lastTempStroke != null)
@@ -2776,6 +2811,7 @@ namespace Ink_Canvas
 
             if (drawingShapeMode == 9)
             {
+                StrokeCollection completedCuboidStrokes = null;
                 if (isFirstTouchCuboid)
                 {
                     if (CuboidStrokeCollection == null) CuboidStrokeCollection = new StrokeCollection();
@@ -2815,10 +2851,12 @@ namespace Ink_Canvas
                         }
 
                         _currentCommitType = CommitReason.UserInput;
+                        completedCuboidStrokes = CuboidStrokeCollection;
                         CommitDrawnShape(timeMachine, CuboidStrokeCollection, completedMode);
                         CuboidStrokeCollection = null;
                     }
                     RestoreShapeToolAfterCompletedStroke();
+                    AutoSelectCompletedShapeIfEnabled(completedCuboidStrokes);
                 }
             }
 
@@ -2864,6 +2902,7 @@ namespace Ink_Canvas
                                     if (pendingCollection != null && pendingCollection.Count > 0)
                                     {
                                         CommitDrawnShape(timeMachine, pendingCollection, completedMode);
+                                        AutoSelectCompletedShapeIfEnabled(pendingCollection);
                                     }
                                 }));
                                 break;
@@ -2895,7 +2934,16 @@ namespace Ink_Canvas
                 if (lastTempStrokeCollection != null && lastTempStrokeCollection.Count > 0)
                     collection = lastTempStrokeCollection;
                 else if (lastTempStroke != null) collection = new StrokeCollection { lastTempStroke };
-                if (collection != null) CommitDrawnShape(timeMachine, collection, completedMode);
+                if (collection != null)
+                {
+                    CommitDrawnShape(timeMachine, collection, completedMode);
+                    AutoSelectCompletedShapeIfEnabled(collection);
+                }
+                else if (completedShapeCollection != null)
+                {
+                    // 临时几何工具恢复原工具时会清空 lastTempStroke*，但仍应选中本次图形。
+                    AutoSelectCompletedShapeIfEnabled(completedShapeCollection);
+                }
             }
 
             if (completedShapeMode == 1 && lastTempStroke != null &&

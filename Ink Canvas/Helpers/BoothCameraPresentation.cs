@@ -1,14 +1,17 @@
 using System;
 using System.Numerics;
+using System.Threading;
 using System.Windows;
 using System.Windows.Media;
 using Ink_Canvas.Ink.Gpu;
+using WPFMediaKit.DirectShow.MediaPlayers;
 
 namespace Ink_Canvas.Helpers
 {
     /// <summary>
-    /// Display backend for the video-booth live camera. The capture graph is identical for
-    /// both modes; only the final composition path changes.
+    /// Display backend for the video-booth live camera. Capture and presentation
+    /// are independent: WPF uses the CPU fallback bitmap, while D3D11 consumes
+    /// the original DirectShow callback buffer directly on the capture thread.
     /// </summary>
     internal enum BoothCameraPresentationBackend
     {
@@ -32,6 +35,7 @@ namespace Ink_Canvas.Helpers
         {
             _capture = capture;
             _capture.EnableSharedTextureOutput = false;
+            _capture.SuppressWpfPreviewUpdate = false;
             _capture.Opacity = 1.0;
         }
 
@@ -44,30 +48,26 @@ namespace Ink_Canvas.Helpers
 
     internal sealed class D3D11BoothCameraPresentationLayer : IBoothCameraPresentationLayer
     {
-        private sealed class PendingFrame
-        {
-            public IntPtr SharedHandle;
-            public int Width;
-            public int Height;
-            public long FrameId;
-        }
-
         private readonly CapturableVideoCaptureElement _capture;
         private readonly FrameworkElement _layoutReference;
         private readonly FrameworkElement _hostWindow;
         private readonly GpuInkCanvasHost _gpuHost;
-        private readonly object _frameLock = new object();
-        private PendingFrame _pendingFrame;
         private long _lastPresentedFrameId;
         private int _consecutiveFailures;
-        private int _presentedWidth;
-        private int _presentedHeight;
-        private int _presentedOutputWidth;
-        private int _presentedOutputHeight;
-        private bool _attached;
-        private bool _visible;
-        private bool _hasPresented;
-        private bool _disposed;
+        private volatile int _presentedWidth;
+        private volatile int _presentedHeight;
+        private volatile int _presentedOutputWidth;
+        private volatile int _presentedOutputHeight;
+        private volatile int _outputWidth;
+        private volatile int _outputHeight;
+        private volatile bool _attached;
+        private volatile bool _visible;
+        private volatile bool _hasPresented;
+        private volatile bool _transformDirty = true;
+        private volatile bool _disposed;
+        private bool _failureSignaled;
+        private Matrix3x2 _lastTransform = Matrix3x2.Identity;
+        private bool _hasLastTransform;
 
         public event Action<string> Failed;
 
@@ -92,16 +92,18 @@ namespace Ink_Canvas.Helpers
             if (_attached) return true;
             if (_capture == null || _layoutReference == null
                 || _hostWindow == null || _gpuHost == null
-                || !_gpuHost.CanRenderDirectCompositionVideoPreview)
+                || !_gpuHost.CanRenderNativeVideoPreview)
             {
                 return false;
             }
 
             try
             {
-                _capture.EnableSharedTextureOutput = true;
-                _capture.SharedTextureFrameAvailable += OnSharedTextureFrameAvailable;
+                _capture.EnableSharedTextureOutput = false;
+                _capture.SuppressWpfPreviewUpdate = true;
                 _capture.Opacity = 0.0;
+                _capture.SetDirectRawFrameConsumer(OnDirectRawFrame);
+                UpdateOutputSize();
                 CompositionTarget.Rendering += OnRendering;
                 _attached = true;
                 return true;
@@ -118,100 +120,172 @@ namespace Ink_Canvas.Helpers
         {
             if (_disposed) return;
             _visible = visible;
-            if (!visible)
-                _gpuHost?.SetDirectCompositionVideoVisible(false);
+            _gpuHost?.SetNativeVideoVisible(visible);
+            if (visible)
+            {
+                _transformDirty = true;
+            }
+            else
+            {
+                _gpuHost?.RefreshNativeVideoPresentation();
+            }
         }
 
         public void UpdateTransform()
         {
-            if (_disposed || !_attached || !_hasPresented || !_visible) return;
-            if (TryBuildPhysicalTransform(
-                    _presentedWidth, _presentedHeight,
-                    _presentedOutputWidth, _presentedOutputHeight,
-                    out Matrix3x2 transform))
-                _gpuHost?.SetDirectCompositionVideoTransform(transform);
+            if (_disposed || !_attached || !_visible || !_hasPresented)
+                return;
+            UpdateOutputSize();
+            UpdateTransformCore();
         }
 
-        private void OnSharedTextureFrameAvailable(
-            object sender,
-            WPFMediaKit.DirectShow.MediaPlayers.SharedVideoTextureFrameEventArgs e)
+        private bool OnDirectRawFrame(
+            IntPtr buffer,
+            int width,
+            int height,
+            int stride,
+            RawVideoPixelFormat rawFormat,
+            bool topDown,
+            long frameId)
         {
-            if (_disposed || e == null || e.SharedHandle == IntPtr.Zero
-                || e.Width <= 0 || e.Height <= 0)
-                return;
-            lock (_frameLock)
+            if (_disposed || !_attached)
+                return false;
+            if (!_visible)
+                return true;
+
+            GpuVideoPixelFormat format = MapPixelFormat(rawFormat);
+            int outputWidth = _outputWidth;
+            int outputHeight = _outputHeight;
+            if (format == GpuVideoPixelFormat.Unknown
+                || outputWidth <= 0 || outputHeight <= 0)
             {
-                if (_pendingFrame == null)
-                    _pendingFrame = new PendingFrame();
-                if (e.FrameId <= _pendingFrame.FrameId)
-                    return;
-                _pendingFrame.SharedHandle = e.SharedHandle;
-                _pendingFrame.Width = e.Width;
-                _pendingFrame.Height = e.Height;
-                _pendingFrame.FrameId = e.FrameId;
+                return false;
             }
+
+            bool presented = _gpuHost.PresentNativeVideoFrame(
+                buffer,
+                width,
+                height,
+                stride,
+                format,
+                topDown,
+                outputWidth,
+                outputHeight);
+            if (presented)
+            {
+                Volatile.Write(ref _lastPresentedFrameId, frameId);
+                _presentedWidth = width;
+                _presentedHeight = height;
+                _presentedOutputWidth = outputWidth;
+                _presentedOutputHeight = outputHeight;
+                _hasPresented = true;
+                _transformDirty = true;
+                Interlocked.Exchange(ref _consecutiveFailures, 0);
+                lock (this)
+                {
+                    _failureSignaled = false;
+                }
+                return true;
+            }
+
+            RegisterFailure();
+            return false;
         }
 
         private void OnRendering(object sender, EventArgs e)
         {
-            if (_disposed || !_attached) return;
-            if (!_visible || _capture == null || _capture.ActualWidth <= 0 || _capture.ActualHeight <= 0)
+            if (_disposed || !_attached || !_visible)
+                return;
+            UpdateOutputSize();
+            int outputWidth = _outputWidth;
+            int outputHeight = _outputHeight;
+            if (outputWidth <= 0 || outputHeight <= 0)
+                return;
+
+            if (!_hasPresented)
             {
-                _gpuHost?.SetDirectCompositionVideoVisible(false);
+                bool presented = _capture.AccessLatestRawFrame(
+                    (buffer, width, height, stride, rawFormat, topDown, frameId) =>
+                    {
+                        GpuVideoPixelFormat format = MapPixelFormat(rawFormat);
+                        if (format == GpuVideoPixelFormat.Unknown)
+                            return false;
+                        bool ok = _gpuHost.PresentNativeVideoFrame(
+                            buffer,
+                            width,
+                            height,
+                            stride,
+                            format,
+                            topDown,
+                            outputWidth,
+                            outputHeight);
+                        if (ok)
+                        {
+                            Volatile.Write(ref _lastPresentedFrameId, frameId);
+                            _presentedWidth = width;
+                            _presentedHeight = height;
+                            _presentedOutputWidth = outputWidth;
+                            _presentedOutputHeight = outputHeight;
+                            _hasPresented = true;
+                            _transformDirty = true;
+                        }
+                        return ok;
+                    });
+                if (!presented)
+                    return;
+            }
+
+            if (_hasPresented)
+            {
+                UpdateTransformCore();
+                _gpuHost.SetNativeVideoVisible(true);
+            }
+        }
+
+        private void UpdateOutputSize()
+        {
+            if (!TryGetOutputPixelSize(out int width, out int height))
+                return;
+            if (_outputWidth != width || _outputHeight != height)
+            {
+                _outputWidth = width;
+                _outputHeight = height;
+                _transformDirty = true;
+            }
+        }
+
+        private void UpdateTransformCore()
+        {
+            int sourceWidth = _presentedWidth;
+            int sourceHeight = _presentedHeight;
+            int outputWidth = _presentedOutputWidth;
+            int outputHeight = _presentedOutputHeight;
+            if (!_transformDirty || sourceWidth <= 0 || sourceHeight <= 0
+                || outputWidth <= 0 || outputHeight <= 0)
+            {
                 return;
             }
-
-            PendingFrame frame = null;
-            lock (_frameLock)
-            {
-                if (_pendingFrame != null && _pendingFrame.FrameId > _lastPresentedFrameId)
-                {
-                    frame = _pendingFrame;
-                    _pendingFrame = null;
-                }
-            }
-
-            if (frame != null)
-            {
-                if (!TryGetOutputPixelSize(out int outputWidth, out int outputHeight))
-                {
-                    _gpuHost?.SetDirectCompositionVideoVisible(false);
-                    return;
-                }
-                bool presented = _gpuHost.PresentDirectCompositionVideoFrame(
-                    frame.SharedHandle,
-                    frame.Width,
-                    frame.Height,
+            if (!TryBuildPhysicalTransform(
+                    sourceWidth,
+                    sourceHeight,
                     outputWidth,
-                    outputHeight);
-                if (presented)
-                {
-                    _lastPresentedFrameId = frame.FrameId;
-                    _presentedWidth = frame.Width;
-                    _presentedHeight = frame.Height;
-                    _presentedOutputWidth = outputWidth;
-                    _presentedOutputHeight = outputHeight;
-                    _hasPresented = true;
-                    _consecutiveFailures = 0;
-                }
-                else
-                {
-                    _consecutiveFailures++;
-                    if (_consecutiveFailures >= 3)
-                    {
-                        Failed?.Invoke("D3D11 摄像头共享纹理连续呈现失败，已退回 WPF");
-                        return;
-                    }
-                }
-            }
-
-            if (!_hasPresented) return;
-            if (TryBuildPhysicalTransform(
-                    _presentedWidth, _presentedHeight,
-                    _presentedOutputWidth, _presentedOutputHeight,
+                    outputHeight,
                     out Matrix3x2 transform))
-                _gpuHost.SetDirectCompositionVideoTransform(transform);
-            _gpuHost.SetDirectCompositionVideoVisible(true);
+            {
+                return;
+            }
+            if (_hasLastTransform && MatrixNearlyEqual(_lastTransform, transform))
+            {
+                _transformDirty = false;
+                return;
+            }
+            if (_gpuHost.SetNativeVideoTransform(transform))
+            {
+                _lastTransform = transform;
+                _hasLastTransform = true;
+                _transformDirty = false;
+                _gpuHost.RefreshNativeVideoPresentation();
+            }
         }
 
         private bool TryGetOutputPixelSize(out int width, out int height)
@@ -286,6 +360,51 @@ namespace Ink_Canvas.Helpers
             }
         }
 
+        private void RegisterFailure()
+        {
+            int failures = Interlocked.Increment(ref _consecutiveFailures);
+            if (failures < 3)
+                return;
+            lock (this)
+            {
+                if (_failureSignaled)
+                    return;
+                _failureSignaled = true;
+            }
+            try
+            {
+                _hostWindow.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (!_disposed)
+                        Failed?.Invoke("D3D11 摄像头连续呈现失败，已退回 WPF");
+                }));
+            }
+            catch
+            {
+            }
+        }
+
+        private static GpuVideoPixelFormat MapPixelFormat(RawVideoPixelFormat format)
+        {
+            switch (format)
+            {
+                case RawVideoPixelFormat.Bgrx32:
+                    return GpuVideoPixelFormat.Bgrx32;
+                case RawVideoPixelFormat.Yuy2:
+                    return GpuVideoPixelFormat.Yuy2;
+                default:
+                    return GpuVideoPixelFormat.Unknown;
+            }
+        }
+
+        private static bool MatrixNearlyEqual(Matrix3x2 a, Matrix3x2 b)
+            => Math.Abs(a.M11 - b.M11) < 0.00001f
+               && Math.Abs(a.M12 - b.M12) < 0.00001f
+               && Math.Abs(a.M21 - b.M21) < 0.00001f
+               && Math.Abs(a.M22 - b.M22) < 0.00001f
+               && Math.Abs(a.M31 - b.M31) < 0.01f
+               && Math.Abs(a.M32 - b.M32) < 0.01f;
+
         private void Detach()
         {
             if (!_attached) return;
@@ -293,10 +412,11 @@ namespace Ink_Canvas.Helpers
             try
             {
                 CompositionTarget.Rendering -= OnRendering;
-                _capture.SharedTextureFrameAvailable -= OnSharedTextureFrameAvailable;
+                _capture.SetDirectRawFrameConsumer(null);
                 _capture.EnableSharedTextureOutput = false;
+                _capture.SuppressWpfPreviewUpdate = false;
                 _capture.Opacity = 1.0;
-                _gpuHost?.ClearDirectCompositionVideo();
+                _gpuHost?.ClearNativeVideo();
             }
             catch { }
         }
@@ -306,14 +426,11 @@ namespace Ink_Canvas.Helpers
             if (_disposed) return;
             _disposed = true;
             Detach();
-            lock (_frameLock)
-                _pendingFrame = null;
         }
     }
 
     /// <summary>
-    /// Owns the live preview backend choice. Future settings only need to pass a different
-    /// <see cref="BoothCameraPresentationBackend"/> into <see cref="Configure"/>.
+    /// Owns the live preview backend choice.
     /// </summary>
     internal sealed class BoothCameraPresentationController : IDisposable
     {

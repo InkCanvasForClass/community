@@ -146,6 +146,8 @@ namespace Ink_Canvas.Helpers
     /// <summary>基于 Windows.UI.Input.Inking.Analysis 的形状识别（适用于 64 位进程等场景）。</summary>
     internal static class WinRtInkShapeRecognizer
     {
+        private const int MaxRecognizerPointsPerStroke = 1024;
+
         public static bool IsApiAvailable =>
             OSVersion.GetOperatingSystem() >= OSVersionExtension.OperatingSystem.Windows10;
 
@@ -308,10 +310,22 @@ namespace Ink_Canvas.Helpers
             var builder = new global::Windows.UI.Input.Inking.InkStrokeBuilder();
             builder.SetDefaultDrawingAttributes(wda);
 
-            var points = new List<global::Windows.Foundation.Point>(stroke.StylusPoints.Count);
-            foreach (StylusPoint sp in stroke.StylusPoints)
+            // InkAnalyzer over-segments extremely dense synthetic or long coalesced strokes and can
+            // misclassify a circle as a triangle. Keep a bounded, evenly sampled recognition copy while
+            // preserving both endpoints and the original WPF stroke for mapping back to the canvas.
+            var sourcePoints = stroke.StylusPoints;
+            int targetCount = Math.Min(sourcePoints.Count, MaxRecognizerPointsPerStroke);
+            var points = new List<global::Windows.Foundation.Point>(targetCount);
+            double step = targetCount > 1
+                ? (sourcePoints.Count - 1d) / (targetCount - 1d)
+                : 0;
+            for (int i = 0; i < targetCount; i++)
             {
-                var pi = sp.ToPoint();
+                int sourceIndex;
+                if (targetCount == 1) sourceIndex = 0;
+                else if (i == targetCount - 1) sourceIndex = sourcePoints.Count - 1;
+                else sourceIndex = (int)Math.Round(i * step, MidpointRounding.AwayFromZero);
+                var pi = sourcePoints[sourceIndex].ToPoint();
                 points.Add(new global::Windows.Foundation.Point((float)pi.X, (float)pi.Y));
             }
 

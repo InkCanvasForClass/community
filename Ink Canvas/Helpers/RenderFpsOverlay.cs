@@ -178,6 +178,7 @@ namespace Ink_Canvas.Helpers
             _diagnostics.Start();
             RefreshDiagnostics();
             _refreshTimer.Start();
+            WindowTopmostManager.ExcludeWindow(this);
 
             Loaded += (_, _) =>
             {

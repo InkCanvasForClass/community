@@ -67,6 +67,7 @@ namespace InkCanvas.Calibration.Tests
                 TestIncrementalDirectCompositionLiveStrokesAndIdleHudStatus();
                 TestDirectCompositionHostPresent();
                 TestDirectCompositionVideoLayerBelowInkAndReadback();
+                TestNativeHwndYuy2VideoLayerReadback();
                 TestD3D11MultiMouseCursorOverlay();
                 TestWin32LayeredMultiMouseCursorOverlay();
                 TestRealUInkBenchmark();
@@ -1726,6 +1727,16 @@ namespace InkCanvas.Calibration.Tests
                 "Windows 8+ should retain the native HWND fallback when DComp fails");
             Check(!GpuInkD3D11Engine.ResolvePreferDirectCompositionPresentFor(win8Plus, "hwnd"),
                 "Explicit hwnd mode must bypass DirectComposition");
+            long passThroughStyle =
+                Ink_Canvas.Ink.Composition.NativeCompositionWindow.ResolveExStyleForHitTesting(
+                    0x00200080, captureWholeClient: false, canvasHitTestEnabled: false);
+            Check((passThroughStyle & 0x00080020) == 0x00080020,
+                "Passive native composition window must carry both WS_EX_TRANSPARENT and WS_EX_LAYERED");
+            long inputCaptureStyle =
+                Ink_Canvas.Ink.Composition.NativeCompositionWindow.ResolveExStyleForHitTesting(
+                    0x082800A8, captureWholeClient: true, canvasHitTestEnabled: false);
+            Check((inputCaptureStyle & 0x00080020) == 0,
+                "WinRT input capture must remove both transparent and layered styles");
             Console.WriteLine("  [PASS] TestPresentationPolicy");
         }
 
@@ -2166,6 +2177,59 @@ namespace InkCanvas.Calibration.Tests
                         $"Dry ink was not composited above the camera layer: RGB=({inkPixel.R},{inkPixel.G},{inkPixel.B})");
                 }
 
+                byte[] yuy2 = new byte[64 * 64 * 2];
+                for (int i = 0; i < yuy2.Length; i++)
+                    yuy2[i] = 128;
+                GCHandle yuy2Handle = GCHandle.Alloc(yuy2, GCHandleType.Pinned);
+                try
+                {
+                    Check(host.PresentNativeVideoFrame(
+                            yuy2Handle.AddrOfPinnedObject(),
+                            64,
+                            64,
+                            64 * 2,
+                            GpuVideoPixelFormat.Yuy2,
+                            topDown: true,
+                            outputWidth,
+                            outputHeight),
+                        "D3D11 YUY2 camera frame upload failed: "
+                        + host.Engine.LastFailureReason);
+                    PumpDispatcher(TimeSpan.FromMilliseconds(40));
+                    var yuy2Readback = host.CaptureDirectCompositionVideoFrame();
+                    Check(yuy2Readback != null,
+                        "D3D11 YUY2 camera source readback failed");
+                    var yuy2Converted = new FormatConvertedBitmap(
+                        yuy2Readback, PixelFormats.Bgra32, null, 0);
+                    byte[] yuy2Pixels = new byte[64 * 64 * 4];
+                    yuy2Converted.CopyPixels(yuy2Pixels, 64 * 4, 0);
+                    int yuy2Center = (32 * 64 + 32) * 4;
+                    Check(yuy2Pixels[yuy2Center] is > 100 and < 170
+                          && yuy2Pixels[yuy2Center + 1] is > 100 and < 170
+                          && yuy2Pixels[yuy2Center + 2] is > 100 and < 170,
+                        "D3D11 YUY2 conversion returned an unexpected center pixel: " +
+                        $"{yuy2Pixels[yuy2Center]},{yuy2Pixels[yuy2Center + 1]}," +
+                        $"{yuy2Pixels[yuy2Center + 2]}");
+
+                    var yuy2Output = host.CaptureDirectCompositionVideoOutputFrame();
+                    Check(yuy2Output != null
+                          && yuy2Output.PixelWidth == outputWidth
+                          && yuy2Output.PixelHeight == outputHeight,
+                        "D3D11 YUY2 output readback failed");
+                    byte[] yuy2OutputPixels = new byte[outputWidth * outputHeight * 4];
+                    yuy2Output.CopyPixels(
+                        yuy2OutputPixels, outputWidth * 4, 0);
+                    int yuy2OutputCenter =
+                        ((outputHeight / 2) * outputWidth + outputWidth / 2) * 4;
+                    Check(yuy2OutputPixels[yuy2OutputCenter] is > 100 and < 170
+                          && yuy2OutputPixels[yuy2OutputCenter + 1] is > 100 and < 170
+                          && yuy2OutputPixels[yuy2OutputCenter + 2] is > 100 and < 170,
+                        "D3D11 YUY2 scaled output returned an unexpected center pixel");
+                }
+                finally
+                {
+                    yuy2Handle.Free();
+                }
+
                 // Exercise the actual VMR9 allocator shared-output path used by DirectShow.
                 using (var allocator =
                        new WPFMediaKit.DirectShow.MediaPlayers.Vmr9Allocator())
@@ -2238,6 +2302,115 @@ namespace InkCanvas.Calibration.Tests
                 "ClearCursors must remove all visuals and hide overlay");
 
             Console.WriteLine($"  [PASS] TestD3D11MultiMouseCursorOverlay (hw={overlay.IsHardware})");
+        }
+
+        private static void TestNativeHwndYuy2VideoLayerReadback()
+        {
+            bool savedDComp = GpuInkD3D11Engine.PreferDirectCompositionPresent;
+            bool savedNative = GpuInkD3D11Engine.PreferNativeHwndPresentation;
+            bool savedBitmap = GpuInkD3D11Engine.PreferWriteableBitmapPresent;
+            GpuInkD3D11Engine.PreferDirectCompositionPresent = false;
+            GpuInkD3D11Engine.PreferNativeHwndPresentation = true;
+            GpuInkD3D11Engine.PreferWriteableBitmapPresent = false;
+            Window window = null;
+            GpuInkCanvasHost host = null;
+            GCHandle yuy2Handle = default;
+            try
+            {
+                var inkCanvas = new System.Windows.Controls.InkCanvas
+                {
+                    Width = 320,
+                    Height = 200,
+                    Background = Brushes.Transparent
+                };
+                var root = new Grid();
+                root.Children.Add(inkCanvas);
+                window = new PerformanceTransparentWin
+                {
+                    Width = 340,
+                    Height = 240,
+                    Content = root,
+                    ResizeMode = ResizeMode.NoResize,
+                    ShowInTaskbar = false,
+                    WindowStartupLocation = WindowStartupLocation.Manual,
+                    Left = 80,
+                    Top = 80
+                };
+                window.Show();
+                PumpDispatcher(TimeSpan.FromMilliseconds(80));
+                host = GpuInkCanvasHost.TryAttach(
+                    inkCanvas,
+                    new System.Windows.Interop.WindowInteropHelper(window).Handle);
+                Check(host != null && host.IsActive, "HWND video host attach failed");
+                host.FlushNow();
+                PumpDispatcher(TimeSpan.FromMilliseconds(50));
+                Check(host.Engine.UsingNativeHwndPresentation,
+                    "Expected native HWND presenter when DComp is disabled");
+
+                DpiScale dpi = VisualTreeHelper.GetDpi(window);
+                int outputWidth = Math.Max(
+                    1, (int)Math.Round(window.ActualWidth * dpi.DpiScaleX));
+                int outputHeight = Math.Max(
+                    1, (int)Math.Round(window.ActualHeight * dpi.DpiScaleY));
+                byte[] yuy2 = new byte[64 * 64 * 2];
+                Array.Fill(yuy2, (byte)128);
+                yuy2Handle = GCHandle.Alloc(yuy2, GCHandleType.Pinned);
+
+                Check(host.SetNativeVideoVisible(true),
+                    "HWND video layer could not become visible");
+                Check(host.SetNativeVideoTransform(System.Numerics.Matrix3x2.Identity),
+                    "HWND video layer could not accept the identity transform");
+                Check(host.PresentNativeVideoFrame(
+                        yuy2Handle.AddrOfPinnedObject(),
+                        64,
+                        64,
+                        64 * 2,
+                        GpuVideoPixelFormat.Yuy2,
+                        topDown: true,
+                        outputWidth,
+                        outputHeight),
+                    "HWND YUY2 video upload failed: " + host.Engine.LastFailureReason);
+                PumpDispatcher(TimeSpan.FromMilliseconds(40));
+
+                var source = host.CaptureNativeVideoFrame();
+                Check(source != null, "HWND YUY2 source readback failed");
+                var sourceBgra = new FormatConvertedBitmap(
+                    source, PixelFormats.Bgra32, null, 0);
+                byte[] sourcePixels = new byte[64 * 64 * 4];
+                sourceBgra.CopyPixels(sourcePixels, 64 * 4, 0);
+                int sourceCenter = (32 * 64 + 32) * 4;
+                Check(sourcePixels[sourceCenter] is > 100 and < 170
+                      && sourcePixels[sourceCenter + 1] is > 100 and < 170
+                      && sourcePixels[sourceCenter + 2] is > 100 and < 170,
+                    "HWND YUY2 source conversion produced an unexpected color");
+
+                var output = host.CaptureNativeVideoOutputFrame();
+                Check(output != null
+                      && output.PixelWidth == outputWidth
+                      && output.PixelHeight == outputHeight,
+                    "HWND YUY2 output readback failed");
+                var outputBgra = new FormatConvertedBitmap(
+                    output, PixelFormats.Bgra32, null, 0);
+                byte[] outputPixels = new byte[outputWidth * outputHeight * 4];
+                outputBgra.CopyPixels(outputPixels, outputWidth * 4, 0);
+                int outputCenter =
+                    ((outputHeight / 2) * outputWidth + outputWidth / 2) * 4;
+                Check(outputPixels[outputCenter] is > 100 and < 170
+                      && outputPixels[outputCenter + 1] is > 100 and < 170
+                      && outputPixels[outputCenter + 2] is > 100 and < 170,
+                    "HWND YUY2 scaled output produced an unexpected color");
+                Console.WriteLine("  [PASS] TestNativeHwndYuy2VideoLayerReadback");
+            }
+            finally
+            {
+                if (yuy2Handle.IsAllocated)
+                    yuy2Handle.Free();
+                host?.Dispose();
+                try { window?.Close(); } catch { }
+                GpuInkD3D11Engine.PreferDirectCompositionPresent = savedDComp;
+                GpuInkD3D11Engine.PreferNativeHwndPresentation = savedNative;
+                GpuInkD3D11Engine.PreferWriteableBitmapPresent = savedBitmap;
+            }
         }
 
         private static void TestWin32LayeredMultiMouseCursorOverlay()

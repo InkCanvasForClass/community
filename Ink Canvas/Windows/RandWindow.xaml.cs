@@ -24,8 +24,7 @@ namespace Ink_Canvas
             // 非分层区域窗口没有逐像素 alpha，不再做会露出矩形底色的整窗渐隐开场。
             RoundedWindowChrome.Apply(this, 8);
             BorderBtnHelp.Visibility = settings.RandSettings.DisplayRandWindowNamesInputBtn == false ? Visibility.Collapsed : Visibility.Visible;
-            RandMaxPeopleOneTime = settings.RandSettings.RandWindowOnceMaxStudents;
-            RandDoneAutoCloseWaitTime = (int)settings.RandSettings.RandWindowOnceCloseLatency * 1000;
+            ApplySettings(settings);
 
             // 加载背景
             LoadBackground(settings);
@@ -119,8 +118,7 @@ namespace Ink_Canvas
             PeopleControlPane.Opacity = 0.4;
             PeopleControlPane.IsHitTestVisible = false;
             BorderBtnHelp.Visibility = settings.RandSettings.DisplayRandWindowNamesInputBtn == false ? Visibility.Collapsed : Visibility.Visible;
-            RandMaxPeopleOneTime = settings.RandSettings.RandWindowOnceMaxStudents;
-            RandDoneAutoCloseWaitTime = (int)settings.RandSettings.RandWindowOnceCloseLatency * 1000;
+            ApplySettings(settings);
 
             // 加载背景
             LoadBackground(settings);
@@ -147,18 +145,28 @@ namespace Ink_Canvas
             }).Start();
         }
 
+        private void ApplySettings(Settings settings)
+        {
+            if (settings?.RandSettings == null) return;
+            RandMaxPeopleOneTime = settings.RandSettings.RandWindowOnceMaxStudents;
+            PeopleCount = RollCallNumberPool.GetTotalStudents(settings);
+            RandDoneAutoCloseWaitTime = (int)settings.RandSettings.RandWindowOnceCloseLatency * 1000;
+        }
+
         public static int randSeed = 0;
         public bool isAutoClose;
         public bool isNotRepeatName = false;
 
         public int TotalCount = 1;
-        public int PeopleCount = 60;
+        public int PeopleCount = RandSettings.DefaultTotalStudents;
         public List<string> Names = new List<string>();
 
         private void BorderBtnAdd_MouseUp(object sender, MouseButtonEventArgs e)
         {
-            if (RandMaxPeopleOneTime == -1 && TotalCount >= PeopleCount) return;
-            if (RandMaxPeopleOneTime != -1 && TotalCount >= RandMaxPeopleOneTime) return;
+            int maxPeople = RandMaxPeopleOneTime == -1
+                ? PeopleCount
+                : Math.Min(RandMaxPeopleOneTime, PeopleCount);
+            if (TotalCount >= maxPeople) return;
             TotalCount++;
             LabelNumberCount.Text = TotalCount.ToString();
             FontIconStart.Text = FluentGlyphs.People;
@@ -360,7 +368,7 @@ namespace Ink_Canvas
                 TextBlockPeopleCount.Text = PeopleCount.ToString();
                 if (PeopleCount == 0)
                 {
-                    PeopleCount = 60;
+                    PeopleCount = RollCallNumberPool.GetTotalStudents(MainWindow.Settings);
                     TextBlockPeopleCount.Text = Properties.RandomStrings.Random_Rand_ClickToImport;
                 }
             }

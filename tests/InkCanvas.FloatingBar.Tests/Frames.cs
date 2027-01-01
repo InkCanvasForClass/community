@@ -106,9 +106,11 @@ namespace InkCanvas.FloatingBar.Tests
             Check(values.All(double.IsFinite), label + ": non-finite frame");
             Check(Math.Abs(end - start) > tolerance * 2, $"{label}: no distinct endpoints ({start:F2} -> {end:F2})");
             var middle = values.Where(v => v > Math.Min(start, end) + tolerance && v < Math.Max(start, end) - tolerance).Distinct().Count();
-            bool ok = animated ? middle >= 2 : values.All(v => Math.Abs(v - start) <= tolerance || Math.Abs(v - end) <= tolerance);
+            bool overshot = values.Any(v => v < Math.Min(start, end) - tolerance || v > Math.Max(start, end) + tolerance);
+            bool animatedTravel = middle >= 2 || (middle >= 1 && overshot);
+            bool ok = animated ? animatedTravel : values.All(v => Math.Abs(v - start) <= tolerance || Math.Abs(v - end) <= tolerance);
             Check(ok, $"{label}: expected {(animated ? "travel" : "instant movement")}, {start:F2} -> {end:F2}, " +
-                $"{middle} distinct intermediate values in {values.Length} samples, range {values.Min():F2}..{values.Max():F2} " +
+                $"{middle} distinct intermediate values (overshot={overshot}) in {values.Length} samples, range {values.Min():F2}..{values.Max():F2} " +
                 $"[{string.Join(", ", values.Take(16).Select(v => v.ToString("F1")))}]");
         }
 

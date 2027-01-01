@@ -36,6 +36,7 @@ namespace Ink_Canvas
                 _nativeCompositionWindow = NativeCompositionWindow.TryCreate();
                 if (_nativeCompositionWindow == null)
                     return;
+                WindowTopmostManager.RegisterMainWindowUnderlay(_nativeCompositionWindow.Handle);
                 HookNativeCompositionWindowEvents();
                 SyncNativeCompositionWindow();
             }
@@ -250,6 +251,8 @@ namespace Ink_Canvas
             UnhookNativeCompositionWindowEvents();
             var window = _nativeCompositionWindow;
             _nativeCompositionWindow = null;
+            if (window?.Handle is IntPtr nativeHandle && nativeHandle != IntPtr.Zero)
+                WindowTopmostManager.UnregisterMainWindowUnderlay(nativeHandle);
             try { window?.Dispose(); } catch { }
             if (GridBackgroundCoverHolder != null)
             {

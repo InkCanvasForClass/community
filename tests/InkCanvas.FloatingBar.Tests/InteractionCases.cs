@@ -140,7 +140,16 @@ namespace InkCanvas.FloatingBar.Tests
         private void CloseQuickPanel(bool right)
         {
             var hideButton = Descendants<QuickPanelButton>(QuickPanel(right)).Last();
-            MouseUp((FrameworkElement)hideButton.FindName("ButtonPanel"));
+            Click((FrameworkElement)hideButton.FindName("ButtonPanel"));
+        }
+
+        private static void Click(FrameworkElement element)
+        {
+            element.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+            {
+                RoutedEvent = Mouse.MouseDownEvent
+            });
+            MouseUp(element);
         }
 
         private static void MouseUp(FrameworkElement element, RoutedEvent routedEvent = null)

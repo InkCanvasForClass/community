@@ -194,7 +194,7 @@ namespace InkCanvas.FloatingBar.Tests
             var button = (FrameworkElement)View("tools").FindName("ButtonPanel");
             try
             {
-                MouseUp(button);
+                Click(button);
                 var initialOpacity = content.Opacity;
                 if (dismissDuringEntry)
                     await Until("menu partway through entry", () => menu.IsOpen && content.Opacity is > 0.32 and < 0.70);
@@ -205,7 +205,7 @@ namespace InkCanvas.FloatingBar.Tests
                     "immediate dismissal left a popup window"));
                 var trace = await Record("reopen after immediate close", () => Do(() =>
                     {
-                        MouseUp(button);
+                        Click(button);
                         Near(initialOpacity, content.Opacity, "reopened menu starts at the same opacity as the first opening", 0.01);
                     }), () => SampleMenu(menu, content), () => MenuOpened(menu, content));
                 await Hold("reopened menu stays visible", () => Check(MenuOpened(menu, content), "reopened menu does not stay visible"));
@@ -225,7 +225,7 @@ namespace InkCanvas.FloatingBar.Tests
                 int obsolete = 0;
                 _window.RunToolbarUiAction("older-click", () => obsolete++);
                 var trigger = (FrameworkElement)View("tools").FindName("ButtonPanel");
-                MouseUp(trigger);
+                Click(trigger);
                 Check(!_window.BorderTools.IsOpen && obsolete == 0, "menu work ran synchronously during motion");
                 await Until("latest click opens menu", () => Idle && _window.BorderTools.IsOpen);
                 await Hold("only latest action ran", () => Check(obsolete == 0 && _window.BorderTools.IsOpen, "a superseded action ran"));

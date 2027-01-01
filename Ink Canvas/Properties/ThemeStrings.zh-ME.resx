@@ -716,4 +716,16 @@
   <data name="Theme_RestartRequired" xml:space="preserve">
     <value>主题切了，但全套皮肤得重开应用才完全到账。现在立刻重启？</value>
   </data>
+  <data name="Theme_HideButtonMode" xml:space="preserve">
+    <value>隱藏按鈕行為</value>
+  </data>
+  <data name="Theme_HideButtonModeHint" xml:space="preserve">
+    <value>點擊浮動工具列上的「隱藏」時，可以退出批註並隱藏介面，也可以只收起工具列並繼續書寫和翻頁。</value>
+  </data>
+  <data name="Theme_HideButtonMode_EntireInterface" xml:space="preserve">
+    <value>隱藏整個介面</value>
+  </data>
+  <data name="Theme_HideButtonMode_ToolbarOnly" xml:space="preserve">
+    <value>僅隱藏工具列</value>
+  </data>
 </root>
