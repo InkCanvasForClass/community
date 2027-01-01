@@ -51,6 +51,15 @@ mc:Ignorable="d">
                                          MinWidth="0" OnContent="" OffContent="" />
                     </ikw:SimpleStackPanel>
                 </ikw:SimpleStackPanel>
+                <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8">
+                    <ui:Button x:Name="OpenGeometryConstructionButtonControl"
+                               Content="参数化构图（拖动关键点）"
+                               MinWidth="200"
+                               Height="36" />
+                    <TextBlock Text="构建坐标系、函数曲线、圆锥曲线及立体几何"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource FloatingBarForegroundBrush}" />
+                </ikw:SimpleStackPanel>
             </ikw:SimpleStackPanel>
         </ContentControl>
     </Grid>

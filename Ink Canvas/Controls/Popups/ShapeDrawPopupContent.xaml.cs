@@ -32,6 +32,7 @@ namespace Ink_Canvas.Controls
         public GeometryButton DrawParabola2Btn => ImageDrawParabola2;
 
         public ToggleSwitch ShowCircleCenterToggle => ToggleSwitchShowCircleCenter;
+        public System.Windows.Controls.Button OpenGeometryConstructionButton => OpenGeometryConstructionButtonControl;
 
         public Button CloseButtonControl => Shell?.CloseButtonControl;
 

@@ -283,6 +283,8 @@ namespace Ink_Canvas
             content.DrawParabola2Btn.ButtonMouseUp += BtnDrawParabola2_Click;
             content.CloseButtonControl.Click += CloseBordertools_Click;
             content.ShowCircleCenterToggle.Toggled += ToggleSwitchShowCircleCenter_Toggled;
+            if (content.OpenGeometryConstructionButton != null)
+                content.OpenGeometryConstructionButton.Click += OpenGeometryConstruction_Click;
         }
 
         private bool _penPaletteEventsWired;
@@ -452,6 +454,8 @@ namespace Ink_Canvas
             content.DrawParabola2Btn.ButtonMouseUp += BtnDrawParabola2_Click;
             content.CloseButtonControl.Click += CloseBordertools_Click;
             content.ShowCircleCenterToggle.Toggled += ToggleSwitchShowCircleCenter_Toggled;
+            if (content.OpenGeometryConstructionButton != null)
+                content.OpenGeometryConstructionButton.Click += OpenGeometryConstruction_Click;
         }
 
         private bool _boothPopupEventsWired;

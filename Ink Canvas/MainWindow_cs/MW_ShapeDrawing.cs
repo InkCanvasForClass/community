@@ -1,4 +1,5 @@
 using Ink_Canvas.Helpers;
+using Ink_Canvas.Windows;
 using iNKORE.UI.WPF.Modern.Common.IconKeys;
 using iNKORE.UI.WPF.Modern.Controls;
 using System;
@@ -2316,5 +2317,25 @@ namespace Ink_Canvas
                 SetCursorBasedOnEditingMode(inkCanvas);
             }
         }
+        private void OpenGeometryConstruction_Click(object sender, RoutedEventArgs e)
+        {
+            if (TryBlockFrozenPageMutation("参数化几何构图")) return;
+            if (inkCanvas == null) return;
+
+            var editor = new GeometryConstructionWindow(
+                inkCanvas.DefaultDrawingAttributes,
+                inkCanvas.ActualWidth,
+                inkCanvas.ActualHeight,
+                strokes =>
+                {
+                    if (strokes == null || strokes.Count == 0) return;
+                    UInk.IccShapeDescriptor.Commit(strokes, 0);
+                    inkCanvas.Strokes.Add(strokes);
+                    CommitDrawnShape(timeMachine, strokes);
+                });
+            editor.Owner = this;
+            editor.ShowDialog();
+        }
+
     }
 }

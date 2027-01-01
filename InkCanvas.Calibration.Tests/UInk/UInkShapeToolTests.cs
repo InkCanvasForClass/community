@@ -41,6 +41,58 @@ namespace InkCanvas.Calibration.Tests.UInk
             suite.Test(nameof(RecognizedShapes), RecognizedShapes);
             suite.Test(nameof(HyperbolaDeviation), HyperbolaDeviation);
             suite.Test(nameof(PendingShapeUndo), PendingShapeUndo);
+            suite.Test(nameof(ParametricConstructionModels), ParametricConstructionModels);
+        }
+
+        private static void ParametricConstructionModels(UInkChecks c)
+        {
+            var center = new Point(480, 270);
+            var cases = new[]
+            {
+                new { Kind = GeometryConstructionKind.Coordinate2D, Points = new[] { center, new Point(720, 270), new Point(480, 65) } },
+                new { Kind = GeometryConstructionKind.Coordinate3D, Points = new[] { center, new Point(680, 390), new Point(280, 390), new Point(480, 55) } },
+                new { Kind = GeometryConstructionKind.Sine, Points = new[] { center, new Point(710, 270), new Point(480, 180) } },
+                new { Kind = GeometryConstructionKind.Cosine, Points = new[] { center, new Point(710, 270), new Point(480, 180) } },
+                new { Kind = GeometryConstructionKind.Tangent, Points = new[] { center, new Point(710, 270), new Point(480, 180) } },
+                new { Kind = GeometryConstructionKind.Ellipse, Points = new[] { center, new Point(680, 270), new Point(545, 270) } },
+                new { Kind = GeometryConstructionKind.Parabola, Points = new[] { center, new Point(480, 190) } },
+                new { Kind = GeometryConstructionKind.Hyperbola, Points = new[] { center, new Point(570, 270), new Point(480, 190) } },
+                new { Kind = GeometryConstructionKind.Cylinder, Points = new[] { new Point(480, 410), new Point(595, 410), new Point(480, 120) } },
+                new { Kind = GeometryConstructionKind.Cone, Points = new[] { new Point(480, 410), new Point(595, 410), new Point(480, 120) } },
+                new { Kind = GeometryConstructionKind.Frustum, Points = new[] { new Point(480, 410), new Point(600, 410), new Point(480, 120), new Point(540, 120) } },
+                new { Kind = GeometryConstructionKind.Sphere, Points = new[] { center, new Point(620, 270) } },
+                new { Kind = GeometryConstructionKind.Prism, Points = new[] { new Point(480, 410), new Point(600, 410), new Point(480, 120) } },
+                new { Kind = GeometryConstructionKind.Pyramid, Points = new[] { new Point(480, 410), new Point(600, 410), new Point(480, 120) } },
+                new { Kind = GeometryConstructionKind.Box, Points = new[] { new Point(370, 360), new Point(560, 360), new Point(370, 150), new Point(470, 260) } }
+            };
+
+            var combined = new StrokeCollection();
+            foreach (var item in cases)
+            {
+                var paths = GeometryConstructionModel.Build(item.Kind, item.Points, 6, true);
+                c.That(paths.Count > 0, item.Kind + " has construction output");
+                foreach (var path in paths)
+                {
+                    c.That(path.Points.Count >= 2, item.Kind + " path has at least two points");
+                    foreach (Point point in path.Points)
+                        c.That(double.IsFinite(point.X) && double.IsFinite(point.Y), item.Kind + " path contains finite points");
+                }
+            }
+
+            var coordinatePaths = GeometryConstructionModel.Build(GeometryConstructionKind.Coordinate2D,
+                cases[0].Points, 6, true);
+            var attributes = Pen();
+            foreach (var path in coordinatePaths)
+            {
+                var stylus = new StylusPointCollection(path.Points);
+                combined.Add(new Stroke(stylus, attributes.Clone()));
+            }
+
+            IccShapeDescriptor.Commit(combined, 0);
+            c.That(combined.Count > 1, "coordinate construction creates multiple parts");
+            c.That(combined[0].ContainsPropertyData(IccShapeDescriptor.Property), "first path stores construction object descriptor");
+            c.That(combined[1].ContainsPropertyData(IccShapeDescriptor.Property), "following path stores object part index");
+            c.Equal(1, (int)combined[1].GetPropertyData(IccShapeDescriptor.Property), "construction part order");
         }
 
         private static byte[] SnapshotBytes(StrokeCollection strokes)
