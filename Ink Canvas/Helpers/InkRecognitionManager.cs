@@ -63,14 +63,19 @@ namespace Ink_Canvas.Helpers
             StrokeCollection strokes,
             ShapeRecognitionEngineMode mode)
         {
-            EnsureInitialized();
-            if (!_isInitialized || strokes == null || strokes.Count == 0)
+            if (strokes == null || strokes.Count == 0)
                 return Task.FromResult(InkShapeRecognitionResult.Empty);
 
             try
             {
+                // GeometryRecognition is independent of the optional WinRT/IACore
+                // capability probe; selecting it must not be blocked by WinRT startup.
                 if (mode == ShapeRecognitionEngineMode.GeometryRecognition)
                     return GeometryRecognitionWpfBackend.Recognize2DAsync(strokes);
+
+                EnsureInitialized();
+                if (!_isInitialized)
+                    return Task.FromResult(InkShapeRecognitionResult.Empty);
 
                 if (ShapeRecognitionRouter.ResolveUseWinRt(mode)
                     && WinRtInkShapeRecognizer.IsApiAvailable)
