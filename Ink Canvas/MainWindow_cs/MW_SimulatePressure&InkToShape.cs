@@ -1021,35 +1021,13 @@ namespace Ink_Canvas
                                          newResult.ShapeName == "Ellipse"))
                                     {
                                         result = newResult;
-                                        if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
-                                            LogHelper.WriteLogToFile(
-                                                $"[GeometryRecognition 2D/Correction] accepted minimal suffix context: strokes={strokeReco.Count}, " +
-                                                $"shape={newResult.ShapeName}, hotPoints={newResult.HotPoints?.Count ?? 0}.",
-                                                LogHelper.LogType.Info);
                                         break;
                                     }
                                 }
                             }
 
-                            if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
-                            {
-                                LogHelper.WriteLogToFile(
-                                    $"[GeometryRecognition 2D/Correction] result={(result.IsSuccess ? "success" : "empty")}, " +
-                                    $"shape={result.ShapeName}, sourceStrokes={result.StrokesToRemove?.Count ?? 0}, " +
-                                    $"hotPoints={result.HotPoints?.Count ?? 0}, size={result.ShapeWidth:0.#}x{result.ShapeHeight:0.#}, " +
-                                    $"center=({result.Centroid.X:0.#},{result.Centroid.Y:0.#}), " +
-                                    $"triangleEnabled={Settings.InkToShape.IsInkToShapeTriangle}, " +
-                                    $"roundEnabled={Settings.InkToShape.IsInkToShapeRounded}, " +
-                                    $"rectangleEnabled={Settings.InkToShape.IsInkToShapeRectangle}.",
-                                    LogHelper.LogType.Info);
-                            }
-
                             if (!result.IsSuccess)
                             {
-                                if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
-                                    LogHelper.WriteLogToFile(
-                                        "[GeometryRecognition 2D/Correction] no mapped 2D candidate; no WPF strokes were replaced.",
-                                        LogHelper.LogType.Info);
                                 return;
                             }
 
@@ -1058,33 +1036,7 @@ namespace Ink_Canvas
                             bool passedFitGate = PassesShapeFitGate(result, shapeMode);
                             if (!passedFitGate)
                             {
-                                if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
-                                    LogHelper.WriteLogToFile(
-                                        $"[GeometryRecognition 2D/Correction] rejected by fit gate: shape={result.ShapeName}, " +
-                                        $"sourceStrokes={result.StrokesToRemove.Count}, hotPoints={result.HotPoints?.Count ?? 0}.",
-                                        LogHelper.LogType.Info);
                                 return;
-                            }
-
-                            if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
-                            {
-                                if ((result.ShapeName == "Circle" || result.ShapeName.Contains("Ellipse")) &&
-                                    !Settings.InkToShape.IsInkToShapeRounded)
-                                    LogHelper.WriteLogToFile(
-                                        $"[GeometryRecognition 2D/Correction] {result.ShapeName} recognized but rounded-shape correction is disabled.",
-                                        LogHelper.LogType.Info);
-                                else if (result.ShapeName.Contains("Triangle") &&
-                                         !Settings.InkToShape.IsInkToShapeTriangle)
-                                    LogHelper.WriteLogToFile(
-                                        "[GeometryRecognition 2D/Correction] Triangle recognized but triangle correction is disabled.",
-                                        LogHelper.LogType.Info);
-                                else if ((result.ShapeName.Contains("Rectangle") || result.ShapeName.Contains("Diamond") ||
-                                          result.ShapeName.Contains("Parallelogram") || result.ShapeName.Contains("Square") ||
-                                          result.ShapeName.Contains("Trapezoid") || result.ShapeName.Contains("Quadrilateral")) &&
-                                         !Settings.InkToShape.IsInkToShapeRectangle)
-                                    LogHelper.WriteLogToFile(
-                                        $"[GeometryRecognition 2D/Correction] {result.ShapeName} recognized but quadrilateral correction is disabled.",
-                                        LogHelper.LogType.Info);
                             }
 
                             double minimumPolygonExtent = (shapeMode ==
@@ -1151,13 +1103,6 @@ namespace Ink_Canvas
                                             $"[GeometryRecognition 2D/Correction] Circle replacement applied; diameter={result.ShapeWidth:0.#}.",
                                             LogHelper.LogType.Info);
                                     newStrokes = new StrokeCollection();
-                                }
-                                else if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
-                                {
-                                    LogHelper.WriteLogToFile(
-                                        $"[GeometryRecognition 2D/Correction] Circle candidate below size threshold: width={result.ShapeWidth:0.#}, " +
-                                        $"minimum={minimumRoundExtent:0.#}.",
-                                        LogHelper.LogType.Info);
                                 }
                             }
                             else if (result.ShapeName.Contains("Ellipse") &&
@@ -1301,13 +1246,6 @@ namespace Ink_Canvas
                                     GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
                                     newStrokes = new StrokeCollection();
                                 }
-                                else if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
-                                {
-                                    LogHelper.WriteLogToFile(
-                                        $"[GeometryRecognition 2D/Correction] Ellipse candidate below size threshold: size={result.ShapeWidth:0.#}x{result.ShapeHeight:0.#}, " +
-                                        $"minimum={minimumRoundExtent:0.#}, hotPoints={result.HotPoints?.Count ?? 0}.",
-                                        LogHelper.LogType.Info);
-                                }
                             }
                             else if (result.ShapeName.Contains("Triangle") &&
                                      Settings.InkToShape.IsInkToShapeTriangle)
@@ -1349,14 +1287,6 @@ namespace Ink_Canvas
                                             LogHelper.LogType.Info);
                                     GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
                                     newStrokes = new StrokeCollection();
-                                }
-                                else if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
-                                {
-                                    LogHelper.WriteLogToFile(
-                                        $"[GeometryRecognition 2D/Correction] Triangle candidate failed correction size/point gate: " +
-                                        $"bounds={result.ShapeWidth:0.#}x{result.ShapeHeight:0.#}, minimum={minimumPolygonExtent:0.#}, " +
-                                        $"hotPoints={result.HotPoints?.Count ?? 0}.",
-                                        LogHelper.LogType.Info);
                                 }
                             }
                             else if ((result.ShapeName.Contains("Rectangle") ||
@@ -1411,11 +1341,6 @@ namespace Ink_Canvas
                         }
                         catch (Exception ex)
                         {
-                            if (ShapeRecognitionRouter.FromSettingsInt(Settings.InkToShape.ShapeRecognitionEngine) ==
-                                ShapeRecognitionEngineMode.GeometryRecognition)
-                                LogHelper.WriteLogToFile(
-                                    "[GeometryRecognition 2D/Correction] replacement pipeline exception: " + ex,
-                                    LogHelper.LogType.Error);
                             System.Diagnostics.Debug.WriteLine(ex);
                         }
                         finally
@@ -3033,16 +2958,9 @@ namespace Ink_Canvas
                     if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
                     {
                         // GeometryRecognition emits round candidates from closed or
-                        // reconstructed near-closed contours. Use the corrected PCA center
-                        // and report the measured residual so future real-ink samples can
-                        // tune this gate from evidence instead of silently dropping a fit.
-                        bool passed = residual <= 0.32;
-                        LogHelper.WriteLogToFile(
-                            $"[GeometryRecognition 2D/Correction] round fit gate: shape={name}, " +
-                            $"residual={residual:P1}, threshold=32.0%, axes={a * 2.0:0.#}x{b * 2.0:0.#}, " +
-                            $"center=({centroid.X:0.#},{centroid.Y:0.#}), passed={passed}.",
-                            LogHelper.LogType.Info);
-                        return passed;
+                        // reconstructed near-closed contours. Keep a dedicated residual
+                        // threshold for these reconstructed contours.
+                        return residual <= 0.32;
                     }
 
                     var openness = MeasureOpennessRatio(result.StrokesToRemove);
