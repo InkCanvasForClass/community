@@ -10,6 +10,13 @@ using Ink_Canvas.UInk;
 
 namespace Ink_Canvas.Ink.Gpu
 {
+    internal enum GpuVideoPixelFormat
+    {
+        Unknown,
+        Bgrx32,
+        Yuy2
+    }
+
     /// <summary>
     /// 16-byte GPU point matching GpuInkCommon.hlsli InkPoint.
     /// RoundCapsule: Pos=(dipX,dipY), R1=dipRadius, R2=0.

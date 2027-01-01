@@ -466,16 +466,130 @@ namespace Ink_Canvas.Ink.Gpu
                 _lastFailureReason = _dcompPresenter.LastFailure;
             return presented;
         }
+        internal bool CanRenderNativeVideoPreview =>
+            (UsingDirectComposition && _dcompPresenter != null)
+            || (UsingNativeHwndPresentation && _hwndPresenter != null);
+        internal bool PresentNativeVideoFrame(
+            IntPtr sharedHandle,
+            int sourceWidth,
+            int sourceHeight,
+            int outputWidth,
+            int outputHeight)
+        {
+            if (UsingDirectComposition)
+                return PresentDirectCompositionVideoFrame(
+                    sharedHandle, sourceWidth, sourceHeight,
+                    outputWidth, outputHeight);
+            if (!UsingNativeHwndPresentation)
+                return false;
+            bool presented = _hwndPresenter.PresentVideoFrame(
+                sharedHandle, sourceWidth, sourceHeight,
+                outputWidth, outputHeight);
+            if (!presented && !string.IsNullOrWhiteSpace(_hwndPresenter.LastFailure))
+                _lastFailureReason = _hwndPresenter.LastFailure;
+            return presented;
+        }
+        internal bool PresentNativeVideoFrame(
+            IntPtr bgrxBuffer,
+            int sourceWidth,
+            int sourceHeight,
+            int sourceStride,
+            int outputWidth,
+            int outputHeight)
+            => PresentNativeVideoFrame(
+                bgrxBuffer,
+                sourceWidth,
+                sourceHeight,
+                sourceStride,
+                GpuVideoPixelFormat.Bgrx32,
+                topDown: true,
+                outputWidth,
+                outputHeight);
+
+        internal bool PresentNativeVideoFrame(
+            IntPtr buffer,
+            int sourceWidth,
+            int sourceHeight,
+            int sourceStride,
+            GpuVideoPixelFormat format,
+            bool topDown,
+            int outputWidth,
+            int outputHeight)
+        {
+            if (format == GpuVideoPixelFormat.Unknown)
+                return false;
+            if (UsingDirectComposition)
+            {
+                bool presented = _dcompPresenter.PresentVideoFrame(
+                    buffer, sourceWidth, sourceHeight, sourceStride,
+                    format, topDown,
+                    outputWidth, outputHeight);
+                if (!presented && !string.IsNullOrWhiteSpace(_dcompPresenter.LastFailure))
+                    _lastFailureReason = _dcompPresenter.LastFailure;
+                return presented;
+            }
+            if (!UsingNativeHwndPresentation)
+                return false;
+            bool hwndPresented = _hwndPresenter.PresentVideoFrame(
+                buffer, sourceWidth, sourceHeight, sourceStride,
+                format, topDown,
+                outputWidth, outputHeight);
+            if (!hwndPresented && !string.IsNullOrWhiteSpace(_hwndPresenter.LastFailure))
+                _lastFailureReason = _hwndPresenter.LastFailure;
+            return hwndPresented;
+        }
         internal bool SetDirectCompositionVideoVisible(bool visible)
             => UsingDirectComposition && _dcompPresenter.SetVideoVisible(visible);
+        internal bool SetNativeVideoVisible(bool visible)
+        {
+            if (UsingDirectComposition)
+                return SetDirectCompositionVideoVisible(visible);
+            return UsingNativeHwndPresentation
+                   && _hwndPresenter.SetVideoVisible(visible);
+        }
         internal bool SetDirectCompositionVideoTransform(Matrix3x2 physicalTransform)
             => UsingDirectComposition && _dcompPresenter.SetVideoTransform(physicalTransform);
+        internal bool SetNativeVideoTransform(Matrix3x2 physicalTransform)
+        {
+            if (UsingDirectComposition)
+                return SetDirectCompositionVideoTransform(physicalTransform);
+            return UsingNativeHwndPresentation
+                   && _hwndPresenter.SetVideoTransform(physicalTransform);
+        }
         internal void ClearDirectCompositionVideo()
             => _dcompPresenter?.ClearVideo();
+        internal void ClearNativeVideo()
+        {
+            if (UsingDirectComposition)
+            {
+                _dcompPresenter?.ClearVideo();
+                return;
+            }
+            if (UsingNativeHwndPresentation)
+            {
+                _hwndPresenter?.ClearVideo();
+                _hwndPresenter?.RefreshVideoPresentation();
+            }
+        }
+        internal bool RefreshNativeVideoPresentation()
+            => !UsingNativeHwndPresentation
+               || _hwndPresenter?.RefreshVideoPresentation() == true;
         internal System.Windows.Media.Imaging.BitmapSource CaptureDirectCompositionVideoFrame()
             => UsingDirectComposition ? _dcompPresenter.CaptureVideoFrame() : null;
         internal System.Windows.Media.Imaging.BitmapSource CaptureDirectCompositionVideoOutputFrame()
             => UsingDirectComposition ? _dcompPresenter.CaptureVideoOutputFrame() : null;
+        internal System.Windows.Media.Imaging.BitmapSource CaptureNativeVideoFrame()
+            => UsingDirectComposition
+                ? _dcompPresenter?.CaptureVideoFrame()
+                : UsingNativeHwndPresentation
+                    ? _hwndPresenter?.CaptureVideoFrame()
+                    : null;
+        internal System.Windows.Media.Imaging.BitmapSource CaptureNativeVideoOutputFrame()
+            => UsingDirectComposition
+                ? _dcompPresenter?.CaptureVideoOutputFrame()
+                : UsingNativeHwndPresentation
+                    ? _hwndPresenter?.CaptureVideoOutputFrame()
+                    : null;
         internal bool UsesDirectCompositionLayout => _preferDComp;
         internal IntPtr DirectCompositionTargetHandle =>
             UsingDirectComposition ? _dcompPresenter.TargetHwnd : IntPtr.Zero;
@@ -2344,14 +2458,33 @@ namespace Ink_Canvas.Ink.Gpu
         {
             device = null;
             context = null;
+            FeatureLevel[] requestedLevels =
+                FeatureLevelsOverride ?? SupportedFeatureLevels;
             Result hr = D3D11.D3D11CreateDevice(
                 null,
                 driverType,
                 DeviceCreationFlags.BgraSupport,
-                FeatureLevelsOverride ?? SupportedFeatureLevels,
+                requestedLevels,
                 out device,
                 out _,
                 out context);
+            if (hr.Failure
+                && FeatureLevelsOverride == null
+                && requestedLevels.Length > 1
+                && requestedLevels[0] == FeatureLevel.Level_11_1)
+            {
+                // Windows 7 returns E_INVALIDARG when 11_1 is present in the list.
+                var win7Levels = new FeatureLevel[requestedLevels.Length - 1];
+                Array.Copy(requestedLevels, 1, win7Levels, 0, win7Levels.Length);
+                hr = D3D11.D3D11CreateDevice(
+                    null,
+                    driverType,
+                    DeviceCreationFlags.BgraSupport,
+                    win7Levels,
+                    out device,
+                    out _,
+                    out context);
+            }
             if (hr.Success && device != null && context != null)
             {
                 try
@@ -7468,6 +7601,7 @@ namespace Ink_Canvas.Ink.Gpu
             _l2WorkRtv = null;
             _l2WorkSrv?.Dispose();
             _l2WorkSrv = null;
+            _hwndPresenter?.ClearInkSource();
             _l2WorkTexture?.Dispose();
             _l2WorkTexture = null;
             _pixelWidth = 0;

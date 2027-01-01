@@ -1,0 +1,1479 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+using DirectShowLib;
+using SharpGen.Runtime;
+using Vortice.Direct3D;
+using Vortice.Direct3D11;
+using Vortice.DXGI;
+
+namespace InkCanvas.Calibration.Tests
+{
+    public static class CameraPipelineBenchmarkTests
+    {
+        private static readonly Guid[] MjpegDecoderProfiles =
+        {
+            new Guid("725cb506-0c29-43c4-9440-8e9397903a04"), // D3D11_DECODER_PROFILE_MJPEG_VLD_420
+            new Guid("5b77b9cd-1a35-4c30-9fd8-ef4b60c035dd"), // D3D11_DECODER_PROFILE_MJPEG_VLD_422
+            new Guid("d95161f9-0d44-47e6-bcf5-1bfbfb268f97"), // D3D11_DECODER_PROFILE_MJPEG_VLD_444
+            new Guid("c91748d5-fd18-4aca-9db3-3a6634ab547d"), // D3D11_DECODER_PROFILE_MJPEG_VLD_4444
+            new Guid("33fcfe41-de46-4a49-861b-ac71110649d5"), // NVIDIA MJPEG
+            new Guid("d1c20509-ae7b-4e72-ae3b-49f88d58992f")  // AMD MJPEG
+        };
+
+        private static readonly Format[] DecoderOutputFormats =
+        {
+            Format.NV12,
+            Format.P010,
+            Format.YUY2,
+            Format.B8G8R8A8_UNorm
+        };
+
+        private static readonly Format[] VideoProcessorFormats =
+        {
+            Format.NV12,
+            Format.P010,
+            Format.YUY2,
+            Format.B8G8R8A8_UNorm,
+            Format.B8G8R8X8_UNorm
+        };
+
+        public static bool TryDispatch(string[] args, out int exitCode)
+        {
+            exitCode = 0;
+            if (Array.IndexOf(args, "--camera-pipeline-benchmark") < 0)
+                return false;
+
+            try
+            {
+                Run(args);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex);
+                exitCode = 1;
+                return true;
+            }
+        }
+
+        public static void RunStandalone(string[] args)
+        {
+            Run(args);
+        }
+
+        private static void Run(string[] args)
+        {
+            int width = ParseIntArgument(args, "--width", 3840);
+            int height = ParseIntArgument(args, "--height", 2160);
+            int fps = ParseIntArgument(args, "--fps", 60);
+            int seconds = ParseIntArgument(args, "--seconds", 5);
+            string mode = ArgumentValue(args, "--mode") ?? "probe";
+
+            if (string.Equals(mode, "synthetic", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(mode, "synthetic-matrix", StringComparison.OrdinalIgnoreCase))
+            {
+                SyntheticVideoPipelineBenchmark.Run(args);
+                return;
+            }
+            if (string.Equals(mode, "full", StringComparison.OrdinalIgnoreCase))
+            {
+                RunFullSuite(args, width, height, fps, seconds);
+                return;
+            }
+
+            string camera = ArgumentValue(args, "--camera");
+            if (string.IsNullOrWhiteSpace(camera)
+                || string.Equals(camera, "auto", StringComparison.OrdinalIgnoreCase))
+            {
+                camera = AutoSelectCamera();
+            }
+
+            ProbeD3D11Video();
+            ProbeMediaFoundationMjpeg();
+            Console.WriteLine();
+            HashSet<string> advertised = string.IsNullOrWhiteSpace(camera)
+                ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                : EnumerateDirectShowFormats(camera);
+            Console.WriteLine();
+
+            if (string.Equals(mode, "probe", StringComparison.OrdinalIgnoreCase))
+                return;
+            if (string.IsNullOrWhiteSpace(camera))
+            {
+                Console.WriteLine("No DirectShow camera selected; skipping capture matrix.");
+                return;
+            }
+
+            string[] modes = mode == "matrix"
+                ? new[]
+                {
+                    "samplecb-noop",
+                    "samplecb-copy",
+                    "buffercb-noop",
+                    "buffercb-copy"
+                }
+                : new[] { mode };
+            string[] formats = ArgumentValue(args, "--format") is { } requestedFormat
+                ? new[] { requestedFormat }
+                : GetCaptureFormats(advertised);
+
+            foreach (string formatName in formats)
+            {
+                Guid? subtype = ParseSubtype(formatName);
+                if (subtype == null)
+                    continue;
+
+                foreach (string captureMode in modes)
+                {
+                    RunCapture(camera, width, height, fps, subtype.Value,
+                        formatName, captureMode, seconds);
+                }
+            }
+        }
+
+        private static void RunFullSuite(
+            string[] args,
+            int width,
+            int height,
+            int fps,
+            int seconds)
+        {
+            ProbeD3D11Video();
+            ProbeMediaFoundationMjpeg();
+            Console.WriteLine();
+
+            string camera = ArgumentValue(args, "--camera");
+            if (string.IsNullOrWhiteSpace(camera)
+                || string.Equals(camera, "auto", StringComparison.OrdinalIgnoreCase))
+            {
+                camera = AutoSelectCamera();
+            }
+
+            HashSet<string> advertised = string.IsNullOrWhiteSpace(camera)
+                ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                : EnumerateDirectShowFormats(camera);
+            if (!string.IsNullOrWhiteSpace(camera))
+            {
+                Console.WriteLine();
+                string[] formats = ArgumentValue(args, "--format") is { } requestedFormat
+                    ? new[] { requestedFormat }
+                    : GetCaptureFormats(advertised);
+                string[] captureModes =
+                {
+                    "samplecb-noop",
+                    "samplecb-copy",
+                    "buffercb-copy"
+                };
+                int captureSeconds = Math.Clamp(seconds, 2, 3);
+                foreach (string formatName in formats)
+                {
+                    Guid? subtype = ParseSubtype(formatName);
+                    if (subtype == null)
+                        continue;
+                    foreach (string captureMode in captureModes)
+                    {
+                        RunCapture(
+                            camera, width, height, fps, subtype.Value,
+                            formatName, captureMode, captureSeconds);
+                    }
+                }
+            }
+
+            Console.WriteLine();
+            Console.WriteLine("== synthetic 4K60 presentation matrix ==");
+            int synthSeconds = Math.Clamp(seconds, 2, 3);
+            string commonSeconds = synthSeconds.ToString(CultureInfo.InvariantCulture);
+            if (Environment.OSVersion.Version >= new Version(6, 2))
+            {
+                SyntheticVideoPipelineBenchmark.Run(new[]
+                {
+                    "--mode", "synthetic",
+                    "--presenter", "dcomp",
+                    "--variant", "core",
+                    "--feature-level", "auto",
+                    "--width", width.ToString(CultureInfo.InvariantCulture),
+                    "--height", height.ToString(CultureInfo.InvariantCulture),
+                    "--fps", fps.ToString(CultureInfo.InvariantCulture),
+                    "--seconds", commonSeconds
+                });
+                SyntheticVideoPipelineBenchmark.Run(new[]
+                {
+                    "--mode", "synthetic",
+                    "--presenter", "hwnd",
+                    "--variant", "core",
+                    "--feature-level", "auto",
+                    "--width", width.ToString(CultureInfo.InvariantCulture),
+                    "--height", height.ToString(CultureInfo.InvariantCulture),
+                    "--fps", fps.ToString(CultureInfo.InvariantCulture),
+                    "--seconds", commonSeconds
+                });
+            }
+            else
+            {
+                SyntheticVideoPipelineBenchmark.Run(new[]
+                {
+                    "--mode", "synthetic",
+                    "--presenter", "hwnd",
+                    "--variant", "core",
+                    "--feature-level", "auto",
+                    "--width", width.ToString(CultureInfo.InvariantCulture),
+                    "--height", height.ToString(CultureInfo.InvariantCulture),
+                    "--fps", fps.ToString(CultureInfo.InvariantCulture),
+                    "--seconds", commonSeconds
+                });
+            }
+
+            SyntheticVideoPipelineBenchmark.Run(new[]
+            {
+                "--mode", "synthetic",
+                "--presenter", "hwnd",
+                "--variant", "core",
+                "--feature-level", "10",
+                "--width", width.ToString(CultureInfo.InvariantCulture),
+                "--height", height.ToString(CultureInfo.InvariantCulture),
+                "--fps", fps.ToString(CultureInfo.InvariantCulture),
+                "--seconds", commonSeconds
+            });
+        }
+
+        private static string AutoSelectCamera()
+        {
+            DsDevice[] devices = DsDevice.GetDevicesOfCat(FilterCategory.VideoInputDevice);
+            Console.WriteLine("== DirectShow video devices ==");
+            foreach (DsDevice device in devices)
+                Console.WriteLine("  " + device.Name);
+            if (devices.Length == 0)
+                return null;
+
+            string[] virtualMarkers =
+            {
+                "OBS", "DroidCam", "Kwai", "Virtual", "GameViewer", "ManyCam", "Snap Camera"
+            };
+            foreach (DsDevice device in devices)
+            {
+                bool isVirtual = virtualMarkers.Any(marker =>
+                    device.Name.IndexOf(marker, StringComparison.OrdinalIgnoreCase) >= 0);
+                if (!isVirtual)
+                    return device.Name;
+            }
+            return devices[0].Name;
+        }
+
+        private static string[] GetCaptureFormats(HashSet<string> advertised)
+        {
+            string[] order = { "YUY2", "MJPG", "RGB24", "RGB32" };
+            var selected = new List<string>();
+            foreach (string format in order)
+            {
+                if (advertised == null || advertised.Count == 0
+                    || advertised.Contains(format))
+                {
+                    selected.Add(format);
+                }
+            }
+            return selected.Count == 0 ? new[] { "YUY2", "RGB32" } : selected.ToArray();
+        }
+
+        private static void ProbeD3D11Video()
+        {
+            Console.WriteLine("== D3D11 video capabilities ==");
+            FeatureLevel[] levels =
+            {
+                FeatureLevel.Level_11_1,
+                FeatureLevel.Level_11_0,
+                FeatureLevel.Level_10_1,
+                FeatureLevel.Level_10_0
+            };
+            Result hr = Vortice.Direct3D11.D3D11.D3D11CreateDevice(
+                null,
+                DriverType.Hardware,
+                DeviceCreationFlags.BgraSupport,
+                levels,
+                out ID3D11Device device,
+                out _,
+                out ID3D11DeviceContext context);
+            if (hr.Failure)
+            {
+                hr = Vortice.Direct3D11.D3D11.D3D11CreateDevice(
+                    null,
+                    DriverType.Hardware,
+                    DeviceCreationFlags.BgraSupport,
+                    levels.Skip(1).ToArray(),
+                    out device,
+                    out _,
+                    out context);
+            }
+            if (hr.Failure || device == null || context == null)
+            {
+                Console.WriteLine($"  D3D11 device creation failed: 0x{hr.Code:X8}");
+                return;
+            }
+
+            using (device)
+            using (context)
+            {
+                try
+                {
+                    using IDXGIDevice dxgiDevice = device.QueryInterface<IDXGIDevice>();
+                    using IDXGIAdapter adapter = dxgiDevice.GetAdapter();
+                    AdapterDescription desc = adapter.Description;
+                    Console.WriteLine(
+                        $"  adapter={desc.Description.TrimEnd('\0')} " +
+                        $"featureLevel={device.FeatureLevel} " +
+                        $"vendor=0x{desc.VendorId:X4} device=0x{desc.DeviceId:X4}");
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("  adapter probe failed: " + ex.Message);
+                }
+
+                try
+                {
+                    using ID3D11VideoDevice videoDevice =
+                        device.QueryInterface<ID3D11VideoDevice>();
+                    Console.WriteLine(
+                        $"  videoDecoderProfiles={videoDevice.VideoDecoderProfileCount}");
+                    for (uint i = 0; i < videoDevice.VideoDecoderProfileCount; i++)
+                    {
+                        Guid profile = videoDevice.GetVideoDecoderProfile(i);
+                        string tag = MjpegDecoderProfiles.Contains(profile) ? " [MJPEG]" : string.Empty;
+                        var supported = new List<string>();
+                        foreach (Format outputFormat in DecoderOutputFormats)
+                        {
+                            try
+                            {
+                                Result check = videoDevice.CheckVideoDecoderFormat(
+                                    profile, outputFormat, out RawBool ok);
+                                if (check.Success && ok)
+                                    supported.Add(outputFormat.ToString());
+                            }
+                            catch
+                            {
+                                // Some drivers reject unsupported profiles instead of returning FALSE.
+                            }
+                        }
+                        Console.WriteLine(
+                            $"    profile[{i}]={profile:D}{tag} outputs=[{string.Join(", ", supported)}]");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("  ID3D11VideoDevice unavailable: " + ex.Message);
+                }
+
+                try
+                {
+                    using ID3D11VideoDevice videoDevice =
+                        device.QueryInterface<ID3D11VideoDevice>();
+                    var content = new VideoProcessorContentDescription
+                    {
+                        InputFrameFormat = VideoFrameFormat.Progressive,
+                        InputFrameRate = new Rational(60, 1),
+                        InputWidth = 3840,
+                        InputHeight = 2160,
+                        OutputFrameRate = new Rational(60, 1),
+                        OutputWidth = 3840,
+                        OutputHeight = 2160,
+                        Usage = VideoUsage.PlaybackNormal
+                    };
+                    using ID3D11VideoProcessorEnumerator enumerator =
+                        videoDevice.CreateVideoProcessorEnumerator(content);
+                    var formats = new List<string>();
+                    foreach (Format format in VideoProcessorFormats)
+                    {
+                        try
+                        {
+                            VideoProcessorFormatSupport support =
+                                enumerator.CheckVideoProcessorFormat(format);
+                            if ((support & VideoProcessorFormatSupport.Input) != 0)
+                                formats.Add(format.ToString());
+                        }
+                        catch
+                        {
+                            // Treat driver rejection as unsupported.
+                        }
+                    }
+                    VideoProcessorCaps caps = enumerator.VideoProcessorCaps;
+                    Console.WriteLine(
+                        $"  videoProcessorInputs=[{string.Join(", ", formats)}] " +
+                        $"deviceCaps=0x{(uint)caps.DeviceCaps:X} " +
+                        $"featureCaps=0x{(uint)caps.FeatureCaps:X}");
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("  video processor unavailable: " + ex.Message);
+                }
+            }
+        }
+
+        private static void ProbeMediaFoundationMjpeg()
+        {
+            Console.WriteLine();
+            Console.WriteLine("== Media Foundation MJPEG decoder MFTs ==");
+            const uint mfVersion = 0x00020070;
+            int hr = MFStartup(mfVersion, 0);
+            if (hr < 0)
+            {
+                Console.WriteLine($"  MFStartup failed: 0x{hr:X8}");
+                return;
+            }
+
+            IntPtr activateArray = IntPtr.Zero;
+            try
+            {
+                Guid category = MftCategoryVideoDecoder;
+                hr = MFTEnumEx(
+                    ref category,
+                    0x3F, // MFT_ENUM_FLAG_ALL
+                    IntPtr.Zero,
+                    IntPtr.Zero,
+                    out activateArray,
+                    out uint count);
+                if (hr < 0 || activateArray == IntPtr.Zero)
+                {
+                    Console.WriteLine($"  MFTEnumEx failed: 0x{hr:X8}");
+                    return;
+                }
+
+                int jpegCandidates = 0;
+                int d3d11Candidates = 0;
+                for (uint i = 0; i < count; i++)
+                {
+                    IntPtr activate = Marshal.ReadIntPtr(
+                        activateArray, checked((int)i * IntPtr.Size));
+                    if (activate == IntPtr.Zero)
+                        continue;
+                    try
+                    {
+                        string name = GetComAttributeString(
+                            activate, MftFriendlyNameAttribute);
+                        if (string.IsNullOrEmpty(name)
+                            || (name.IndexOf("MJPEG", StringComparison.OrdinalIgnoreCase) < 0
+                                && name.IndexOf("JPEG", StringComparison.OrdinalIgnoreCase) < 0))
+                        {
+                            continue;
+                        }
+
+                        jpegCandidates++;
+                        uint d3d11Aware = 0;
+                        uint isAsync = 0;
+                        TryGetComAttributeUInt32(
+                            activate, MfSaD3D11Aware, out d3d11Aware);
+                        TryGetComAttributeUInt32(
+                            activate, MfTransformAsync, out isAsync);
+                        if (d3d11Aware != 0)
+                            d3d11Candidates++;
+                        Console.WriteLine(
+                            $"  MFT={name} d3d11Aware={d3d11Aware} async={isAsync}");
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine("  MFT probe entry failed: " + ex.Message);
+                    }
+                    finally
+                    {
+                        ReleaseComPointer(activate);
+                    }
+                }
+
+                Console.WriteLine(
+                    $"  jpegMftCount={jpegCandidates} d3d11AwareJpegCount={d3d11Candidates} " +
+                    $"hardwareMjpegCandidate={(d3d11Candidates > 0 ? "yes" : "no")}");
+            }
+            finally
+            {
+                if (activateArray != IntPtr.Zero)
+                    Marshal.FreeCoTaskMem(activateArray);
+                MFShutdown();
+            }
+        }
+
+        private static string GetComAttributeString(IntPtr comObject, Guid key)
+        {
+            IntPtr value = IntPtr.Zero;
+            try
+            {
+                int hr = GetComGetAllocatedString(comObject)(comObject, ref key, out value, out _);
+                return hr >= 0 && value != IntPtr.Zero
+                    ? Marshal.PtrToStringUni(value)
+                    : null;
+            }
+            finally
+            {
+                if (value != IntPtr.Zero)
+                    Marshal.FreeCoTaskMem(value);
+            }
+        }
+
+        private static bool TryGetComAttributeUInt32(
+            IntPtr comObject,
+            Guid key,
+            out uint value)
+        {
+            return GetComGetUInt32(comObject)(comObject, ref key, out value) >= 0;
+        }
+
+        private static ComGetUInt32Delegate GetComGetUInt32(IntPtr comObject)
+        {
+            IntPtr vtbl = Marshal.ReadIntPtr(comObject);
+            IntPtr function = Marshal.ReadIntPtr(vtbl, 7 * IntPtr.Size);
+            return Marshal.GetDelegateForFunctionPointer<ComGetUInt32Delegate>(function);
+        }
+
+        private static ComGetAllocatedStringDelegate GetComGetAllocatedString(
+            IntPtr comObject)
+        {
+            IntPtr vtbl = Marshal.ReadIntPtr(comObject);
+            IntPtr function = Marshal.ReadIntPtr(vtbl, 13 * IntPtr.Size);
+            return Marshal.GetDelegateForFunctionPointer<ComGetAllocatedStringDelegate>(
+                function);
+        }
+
+        private static void ReleaseComPointer(IntPtr comObject)
+        {
+            if (comObject == IntPtr.Zero)
+                return;
+            try
+            {
+                IntPtr vtbl = Marshal.ReadIntPtr(comObject);
+                IntPtr function = Marshal.ReadIntPtr(vtbl, 2 * IntPtr.Size);
+                var release = Marshal.GetDelegateForFunctionPointer<ComReleaseDelegate>(
+                    function);
+                release(comObject);
+            }
+            catch
+            {
+            }
+        }
+
+        private static HashSet<string> EnumerateDirectShowFormats(string cameraName)
+        {
+            var advertisedFormats =
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            Console.WriteLine($"== DirectShow formats: {cameraName} ==");
+            var device = DsDevice.GetDevicesOfCat(FilterCategory.VideoInputDevice)
+                .FirstOrDefault(d => string.Equals(
+                    d.Name, cameraName, StringComparison.OrdinalIgnoreCase));
+            if (device == null)
+            {
+                Console.WriteLine("  camera not found");
+                return advertisedFormats;
+            }
+
+            IGraphBuilder graph = null;
+            IBaseFilter capture = null;
+            try
+            {
+                graph = (IGraphBuilder)new FilterGraphNoThread();
+                int addHr = ((IFilterGraph2)graph).AddSourceFilterForMoniker(
+                    device.Mon, null, device.Name, out capture);
+                if (addHr < 0)
+                {
+                    Console.WriteLine($"  AddSourceFilterForMoniker failed: 0x{addHr:X8}");
+                    return advertisedFormats;
+                }
+
+                var config = GetStreamConfig(graph, capture);
+                if (config == null)
+                {
+                    Console.WriteLine("  IAMStreamConfig unavailable");
+                    return advertisedFormats;
+                }
+
+                int hr = config.GetNumberOfCapabilities(out int count, out int size);
+                if (hr < 0 || count <= 0)
+                {
+                    Console.WriteLine($"  GetNumberOfCapabilities failed: 0x{hr:X8}");
+                    return advertisedFormats;
+                }
+
+                IntPtr caps = Marshal.AllocHGlobal(size);
+                try
+                {
+                    var unique = new HashSet<string>(StringComparer.Ordinal);
+                    for (int i = 0; i < count; i++)
+                    {
+                        AMMediaType media = null;
+                        try
+                        {
+                            hr = config.GetStreamCaps(i, out media, caps);
+                            if (hr < 0 || media == null)
+                                continue;
+                            advertisedFormats.Add(FormatName(media.subType));
+                            FormatInfo info = ReadFormatInfo(media);
+                            string line =
+                                $"  {FormatName(media.subType),-8} " +
+                                $"{info.Width,-5}x{info.Height,-5} " +
+                                $"{info.Fps,-8:F3} fps stride={info.Stride} " +
+                                $"topDown={info.TopDown}";
+                            if (unique.Add(line))
+                                Console.WriteLine(line);
+                        }
+                        finally
+                        {
+                            if (media != null)
+                                DsUtils.FreeAMMediaType(media);
+                        }
+                    }
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(caps);
+                }
+            }
+            finally
+            {
+                ReleaseCom(null, graph, capture);
+            }
+            return advertisedFormats;
+        }
+
+        private static void RunCapture(
+            string cameraName,
+            int requestedWidth,
+            int requestedHeight,
+            int requestedFps,
+            Guid subtype,
+            string formatName,
+            string mode,
+            int seconds)
+        {
+            Console.WriteLine(
+                $"== capture: camera={cameraName} target={requestedWidth}x{requestedHeight}@" +
+                $"{requestedFps} format={formatName} mode={mode} ==");
+            using var session = DirectShowCaptureSession.TryCreate(
+                cameraName,
+                requestedWidth,
+                requestedHeight,
+                requestedFps,
+                subtype,
+                mode.StartsWith("buffercb", StringComparison.OrdinalIgnoreCase),
+                mode.EndsWith("-copy", StringComparison.OrdinalIgnoreCase));
+            if (session == null)
+            {
+                Console.WriteLine("  capture graph failed");
+                return;
+            }
+
+            Console.WriteLine(
+                $"  negotiated={session.Width}x{session.Height} " +
+                $"{session.Fps:F3} fps subtype={FormatName(session.NegotiatedSubtype)} " +
+                $"stride={session.Stride} buffer={session.BufferBytes} bytes");
+            session.Start();
+            Thread.Sleep(TimeSpan.FromSeconds(Math.Max(1, seconds)));
+            CaptureStats stats = session.StopAndSnapshot();
+            Console.WriteLine(
+                $"  frames={stats.Frames} elapsed={stats.ElapsedMs:F1} ms " +
+                $"delivered={stats.DeliveredFps:F2} fps");
+            Console.WriteLine(
+                $"  interval ms p50={stats.P50IntervalMs:F2} " +
+                $"p95={stats.P95IntervalMs:F2} p99={stats.P99IntervalMs:F2} " +
+                $"max={stats.MaxIntervalMs:F2}");
+            Console.WriteLine(
+                $"  callback ms p50={stats.P50CallbackMs:F3} " +
+                $"p95={stats.P95CallbackMs:F3} p99={stats.P99CallbackMs:F3} " +
+                $"max={stats.MaxCallbackMs:F3} " +
+                $"copied={stats.CopiedBytes / (1024d * 1024d):F1} MiB " +
+                $"bandwidth={stats.CopyMiBps:F1} MiB/s");
+            Console.WriteLine(
+                $"  sample-time mismatches={stats.NonMonotonicTimestamps} " +
+                $"discontinuities={stats.Discontinuities}");
+        }
+
+        private static string ArgumentValue(string[] args, string name)
+        {
+            int index = Array.IndexOf(args, name);
+            if (index < 0 || index + 1 >= args.Length)
+                return null;
+            return args[index + 1];
+        }
+
+        private static int ParseIntArgument(string[] args, string name, int fallback)
+        {
+            string value = ArgumentValue(args, name);
+            return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture,
+                out int parsed) && parsed > 0
+                ? parsed
+                : fallback;
+        }
+
+        private static Guid? ParseSubtype(string name)
+        {
+            switch (name.ToUpperInvariant())
+            {
+                case "YUY2":
+                case "YUYV":
+                    return MediaSubType.YUY2;
+                case "UYVY":
+                    return MediaSubType.UYVY;
+                case "YVYU":
+                    return MediaSubType.YVYU;
+                case "RGB24":
+                case "BGR24":
+                    return MediaSubType.RGB24;
+                case "RGB32":
+                case "BGRX":
+                case "BGRA":
+                    return MediaSubType.RGB32;
+                case "MJPG":
+                case "MJPEG":
+                    return MediaSubType.MJPG;
+                case "NV12":
+                    return MediaSubType.NV12;
+                default:
+                    return null;
+            }
+        }
+
+        private static IAMStreamConfig GetStreamConfig(
+            IGraphBuilder graph,
+            IBaseFilter capture)
+        {
+            var builder = (ICaptureGraphBuilder2)new CaptureGraphBuilder2();
+            try
+            {
+                builder.SetFiltergraph(graph);
+                int hr = builder.FindInterface(
+                    PinCategory.Capture,
+                    MediaType.Video,
+                    capture,
+                    typeof(IAMStreamConfig).GUID,
+                    out object result);
+                return hr >= 0 ? result as IAMStreamConfig : null;
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(builder);
+            }
+        }
+
+        private static FormatInfo ReadFormatInfo(AMMediaType media)
+        {
+            if (media.formatPtr == IntPtr.Zero)
+                return default;
+
+            long avgTimePerFrame;
+            BitmapInfoHeader header;
+            if (media.formatType == FormatType.VideoInfo2)
+            {
+                var video = Marshal.PtrToStructure<VideoInfoHeader2>(media.formatPtr);
+                avgTimePerFrame = video.AvgTimePerFrame;
+                header = video.BmiHeader;
+            }
+            else
+            {
+                var video = Marshal.PtrToStructure<VideoInfoHeader>(media.formatPtr);
+                avgTimePerFrame = video.AvgTimePerFrame;
+                header = video.BmiHeader;
+            }
+
+            int width = header.Width;
+            int height = Math.Abs(header.Height);
+            int stride = CalculateStride(media.subType, width, header.BitCount);
+            double fps = avgTimePerFrame > 0
+                ? 10_000_000d / avgTimePerFrame
+                : 0d;
+            return new FormatInfo
+            {
+                Width = width,
+                Height = height,
+                Stride = stride,
+                Fps = fps,
+                TopDown = header.Height < 0
+            };
+        }
+
+        private static int CalculateStride(Guid subtype, int width, int bitCount)
+        {
+            if (subtype == MediaSubType.YUY2
+                || subtype == MediaSubType.UYVY
+                || subtype == MediaSubType.YVYU)
+                return ((width * 16 + 31) / 32) * 4;
+            if (subtype == MediaSubType.NV12)
+                return ((width + 1) / 2) * 2;
+            int bits = subtype == MediaSubType.MJPG ? 0 : Math.Max(8, bitCount);
+            return bits == 0 ? 0 : ((width * bits + 31) / 32) * 4;
+        }
+
+        private static string FormatName(Guid subtype)
+        {
+            if (subtype == MediaSubType.YUY2) return "YUY2";
+            if (subtype == MediaSubType.UYVY) return "UYVY";
+            if (subtype == MediaSubType.YVYU) return "YVYU";
+            if (subtype == MediaSubType.RGB24) return "RGB24";
+            if (subtype == MediaSubType.RGB32) return "RGB32";
+            if (subtype == MediaSubType.MJPG) return "MJPG";
+            if (subtype == MediaSubType.NV12) return "NV12";
+            return subtype.ToString();
+        }
+
+        private static void ReleaseCom(params object[] objects)
+        {
+            foreach (object value in objects)
+            {
+                if (value != null && Marshal.IsComObject(value))
+                {
+                    try { Marshal.FinalReleaseComObject(value); }
+                    catch { }
+                }
+            }
+        }
+
+        private struct FormatInfo
+        {
+            public int Width;
+            public int Height;
+            public int Stride;
+            public double Fps;
+            public bool TopDown;
+        }
+
+        private sealed class CaptureStats
+        {
+            public long Frames;
+            public double ElapsedMs;
+            public double DeliveredFps;
+            public double P50IntervalMs;
+            public double P95IntervalMs;
+            public double P99IntervalMs;
+            public double MaxIntervalMs;
+            public double P50CallbackMs;
+            public double P95CallbackMs;
+            public double P99CallbackMs;
+            public double MaxCallbackMs;
+            public long CopiedBytes;
+            public double CopyMiBps;
+            public long NonMonotonicTimestamps;
+            public long Discontinuities;
+        }
+
+        private sealed class DirectShowCaptureSession : IDisposable
+        {
+            private readonly IGraphBuilder _graph;
+            private readonly IMediaControl _control;
+            private readonly IBaseFilter _capture;
+            private readonly IBaseFilter _sampleGrabberFilter;
+            private readonly ISampleGrabber _sampleGrabber;
+            private readonly IBaseFilter _nullRenderer;
+            private readonly CaptureCallback _callback;
+            private readonly Stopwatch _clock = new();
+            private bool _started;
+            private bool _disposed;
+
+            private DirectShowCaptureSession(
+                IGraphBuilder graph,
+                IBaseFilter capture,
+                IBaseFilter sampleGrabberFilter,
+                ISampleGrabber sampleGrabber,
+                IBaseFilter nullRenderer,
+                CaptureCallback callback,
+                int width,
+                int height,
+                double fps,
+                int stride,
+                int bufferBytes,
+                Guid negotiatedSubtype)
+            {
+                _graph = graph;
+                _control = (IMediaControl)graph;
+                _capture = capture;
+                _sampleGrabberFilter = sampleGrabberFilter;
+                _sampleGrabber = sampleGrabber;
+                _nullRenderer = nullRenderer;
+                _callback = callback;
+                Width = width;
+                Height = height;
+                Fps = fps;
+                Stride = stride;
+                BufferBytes = bufferBytes;
+                NegotiatedSubtype = negotiatedSubtype;
+            }
+
+            internal int Width { get; }
+            internal int Height { get; }
+            internal double Fps { get; }
+            internal int Stride { get; }
+            internal int BufferBytes { get; }
+            internal Guid NegotiatedSubtype { get; }
+
+            internal static DirectShowCaptureSession TryCreate(
+                string cameraName,
+                int requestedWidth,
+                int requestedHeight,
+                int requestedFps,
+                Guid subtype,
+                bool bufferCallback,
+                bool copyFrame)
+            {
+                DsDevice device = DsDevice.GetDevicesOfCat(FilterCategory.VideoInputDevice)
+                    .FirstOrDefault(d => string.Equals(
+                        d.Name, cameraName, StringComparison.OrdinalIgnoreCase));
+                if (device == null)
+                {
+                    Console.WriteLine("  camera not found");
+                    return null;
+                }
+
+                IGraphBuilder graph = null;
+                IBaseFilter capture = null;
+                IBaseFilter grabberFilter = null;
+                ISampleGrabber grabber = null;
+                IBaseFilter nullRenderer = null;
+                AMMediaType selectedType = null;
+                try
+                {
+                    graph = (IGraphBuilder)new FilterGraphNoThread();
+                    int hr = ((IFilterGraph2)graph).AddSourceFilterForMoniker(
+                        device.Mon, null, device.Name, out capture);
+                    if (hr < 0)
+                    {
+                        Console.WriteLine($"  AddSourceFilterForMoniker failed: 0x{hr:X8}");
+                        return null;
+                    }
+
+                    IAMStreamConfig config = GetStreamConfig(graph, capture);
+                    if (config == null)
+                    {
+                        Console.WriteLine("  IAMStreamConfig unavailable");
+                        return null;
+                    }
+
+                    selectedType = FindBestFormat(
+                        config, requestedWidth, requestedHeight, requestedFps, subtype,
+                        out FormatInfo selectedInfo);
+                    if (selectedType == null)
+                    {
+                        Console.WriteLine("  requested format not advertised");
+                        return null;
+                    }
+
+                    TrySetFrameRate(selectedType, requestedFps);
+                    hr = config.SetFormat(selectedType);
+                    if (hr < 0)
+                    {
+                        // Some drivers expose a single nominal capability but accept a range.
+                        AMMediaType fallbackType = CloneMediaType(selectedType);
+                        try
+                        {
+                            FormatInfo fallbackInfo = new FormatInfo
+                            {
+                                Width = selectedInfo.Width,
+                                Height = selectedInfo.Height,
+                                Fps = selectedInfo.Fps,
+                                Stride = selectedInfo.Stride,
+                                TopDown = selectedInfo.TopDown
+                            };
+                            WriteFrameRate(fallbackType, fallbackInfo.Fps);
+                            hr = config.SetFormat(fallbackType);
+                            if (hr >= 0)
+                            {
+                                DsUtils.FreeAMMediaType(selectedType);
+                                selectedType = fallbackType;
+                                fallbackType = null;
+                                selectedInfo = fallbackInfo;
+                            }
+                        }
+                        finally
+                        {
+                            if (fallbackType != null)
+                                DsUtils.FreeAMMediaType(fallbackType);
+                        }
+                    }
+                    if (hr < 0)
+                    {
+                        Console.WriteLine(
+                            $"  SetFormat failed for {selectedInfo.Width}x{selectedInfo.Height}@" +
+                            $"{selectedInfo.Fps:F3} {FormatName(subtype)}: 0x{hr:X8}");
+                        DsUtils.FreeAMMediaType(selectedType);
+                        selectedType = null;
+                        return null;
+                    }
+                    AMMediaType actualType = null;
+                    try
+                    {
+                        actualType = new AMMediaType();
+                        if (config.GetFormat(out actualType) >= 0 && actualType != null)
+                        {
+                            FormatInfo actualInfo = ReadFormatInfo(actualType);
+                            if (actualInfo.Width > 0 && actualInfo.Height > 0)
+                                selectedInfo = actualInfo;
+                        }
+                    }
+                    finally
+                    {
+                        if (actualType != null)
+                            DsUtils.FreeAMMediaType(actualType);
+                    }
+                    Marshal.ReleaseComObject(config);
+
+                    grabberFilter = (IBaseFilter)new SampleGrabber();
+                    grabber = (ISampleGrabber)grabberFilter;
+                    hr = grabber.SetMediaType(selectedType);
+                    if (hr < 0)
+                    {
+                        Console.WriteLine($"  SampleGrabber.SetMediaType failed: 0x{hr:X8}");
+                        return null;
+                    }
+                    hr = grabber.SetBufferSamples(bufferCallback);
+                    if (hr < 0)
+                    {
+                        Console.WriteLine($"  SampleGrabber.SetBufferSamples failed: 0x{hr:X8}");
+                        return null;
+                    }
+                    grabber.SetOneShot(false);
+
+                    int bufferBytes = Math.Max(1, selectedInfo.Stride * selectedInfo.Height);
+                    var callback = new CaptureCallback(copyFrame, bufferBytes);
+                    hr = grabber.SetCallback(callback, bufferCallback ? 1 : 0);
+                    if (hr < 0)
+                    {
+                        Console.WriteLine($"  SampleGrabber.SetCallback failed: 0x{hr:X8}");
+                        return null;
+                    }
+
+                    hr = graph.AddFilter(grabberFilter, "SampleGrabber");
+                    if (hr < 0)
+                    {
+                        Console.WriteLine($"  AddFilter(SampleGrabber) failed: 0x{hr:X8}");
+                        return null;
+                    }
+
+                    nullRenderer = (IBaseFilter)new NullRenderer();
+                    hr = graph.AddFilter(nullRenderer, "NullRenderer");
+                    if (hr < 0)
+                    {
+                        Console.WriteLine($"  AddFilter(NullRenderer) failed: 0x{hr:X8}");
+                        return null;
+                    }
+
+                    IPin capturePin = FindPin(capture, PinDirection.Output);
+                    IPin grabberIn = FindPin(grabberFilter, PinDirection.Input);
+                    IPin grabberOut = FindPin(grabberFilter, PinDirection.Output);
+                    IPin rendererIn = FindPin(nullRenderer, PinDirection.Input);
+                    try
+                    {
+                        hr = graph.Connect(capturePin, grabberIn);
+                        if (hr < 0)
+                        {
+                            Console.WriteLine($"  Connect(capture -> grabber) failed: 0x{hr:X8}");
+                            return null;
+                        }
+                        hr = graph.Connect(grabberOut, rendererIn);
+                        if (hr < 0)
+                        {
+                            Console.WriteLine($"  Connect(grabber -> null) failed: 0x{hr:X8}");
+                            return null;
+                        }
+                    }
+                    finally
+                    {
+                        ReleaseCom(capturePin, grabberIn, grabberOut, rendererIn);
+                    }
+
+                    AMMediaType connected = null;
+                    try
+                    {
+                        connected = new AMMediaType();
+                        hr = grabber.GetConnectedMediaType(connected);
+                        if (hr >= 0)
+                        {
+                            FormatInfo connectedInfo = ReadFormatInfo(connected);
+                            selectedInfo = connectedInfo;
+                        }
+                    }
+                    finally
+                    {
+                        if (connected != null)
+                            DsUtils.FreeAMMediaType(connected);
+                    }
+
+                    DsUtils.FreeAMMediaType(selectedType);
+                    selectedType = null;
+                    return new DirectShowCaptureSession(
+                        graph,
+                        capture,
+                        grabberFilter,
+                        grabber,
+                        nullRenderer,
+                        callback,
+                        selectedInfo.Width,
+                        selectedInfo.Height,
+                        selectedInfo.Fps,
+                        selectedInfo.Stride,
+                        bufferBytes,
+                        subtype)
+                    {
+                        // Ownership moved to this session.
+                    };
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("  graph build exception: " + ex.Message);
+                    ReleaseCom(nullRenderer, grabber, grabberFilter, capture, graph);
+                    return null;
+                }
+                finally
+                {
+                    if (selectedType != null)
+                        DsUtils.FreeAMMediaType(selectedType);
+                }
+            }
+
+            internal void Start()
+            {
+                if (_started || _disposed)
+                    return;
+                _clock.Restart();
+                int hr = _control.Run();
+                if (hr < 0)
+                    throw new InvalidOperationException($"IMediaControl.Run failed: 0x{hr:X8}");
+                _started = true;
+            }
+
+            internal CaptureStats StopAndSnapshot()
+            {
+                _clock.Stop();
+                if (_started)
+                {
+                    try { _control.Stop(); }
+                    catch { }
+                    _started = false;
+                }
+                return _callback.Snapshot(_clock.Elapsed.TotalMilliseconds);
+            }
+
+            public void Dispose()
+            {
+                if (_disposed)
+                    return;
+                _disposed = true;
+                try { _control.Stop(); }
+                catch { }
+                try { _sampleGrabber.SetCallback(null, 0); }
+                catch { }
+                ReleaseCom(
+                    _nullRenderer,
+                    _sampleGrabber,
+                    _sampleGrabberFilter,
+                    _capture,
+                    _graph);
+            }
+
+            private static AMMediaType FindBestFormat(
+                IAMStreamConfig config,
+                int width,
+                int height,
+                int fps,
+                Guid subtype,
+                out FormatInfo info)
+            {
+                info = default;
+                int hr = config.GetNumberOfCapabilities(out int count, out int size);
+                if (hr < 0 || count <= 0 || size <= 0)
+                    return null;
+
+                AMMediaType best = null;
+                double bestScore = double.MaxValue;
+                IntPtr caps = Marshal.AllocHGlobal(size);
+                try
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        AMMediaType candidate = null;
+                        try
+                        {
+                            hr = config.GetStreamCaps(i, out candidate, caps);
+                            if (hr < 0 || candidate == null || candidate.subType != subtype)
+                                continue;
+                            FormatInfo candidateInfo = ReadFormatInfo(candidate);
+                            if (candidateInfo.Width <= 0 || candidateInfo.Height <= 0)
+                                continue;
+                            double score =
+                                Math.Abs(candidateInfo.Width - width) * 1000d +
+                                Math.Abs(candidateInfo.Height - height) * 1000d +
+                                Math.Abs(candidateInfo.Fps - fps);
+                            if (score >= bestScore)
+                                continue;
+                            if (best != null)
+                                DsUtils.FreeAMMediaType(best);
+                            best = CloneMediaType(candidate);
+                            bestScore = score;
+                            info = candidateInfo;
+                        }
+                        finally
+                        {
+                            if (candidate != null)
+                                DsUtils.FreeAMMediaType(candidate);
+                        }
+                    }
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(caps);
+                }
+                return best;
+            }
+
+            private static AMMediaType CloneMediaType(AMMediaType source)
+            {
+                var clone = new AMMediaType
+                {
+                    majorType = source.majorType,
+                    subType = source.subType,
+                    fixedSizeSamples = source.fixedSizeSamples,
+                    temporalCompression = source.temporalCompression,
+                    sampleSize = source.sampleSize,
+                    formatType = source.formatType,
+                    formatSize = source.formatSize
+                };
+                if (source.formatPtr != IntPtr.Zero && source.formatSize > 0)
+                {
+                    clone.formatPtr = Marshal.AllocHGlobal(source.formatSize);
+                    CopyMemory(clone.formatPtr, source.formatPtr, source.formatSize);
+                }
+                return clone;
+            }
+
+            private static void TrySetFrameRate(AMMediaType media, int fps)
+            {
+                if (media == null || fps <= 0)
+                    return;
+                WriteFrameRate(media, fps);
+            }
+
+            private static void WriteFrameRate(AMMediaType media, double fps)
+            {
+                if (media == null || media.formatPtr == IntPtr.Zero || fps <= 0)
+                    return;
+                long ticks = Math.Max(1L, (long)Math.Round(10_000_000d / fps));
+                if (media.formatType == FormatType.VideoInfo2)
+                {
+                    var video = Marshal.PtrToStructure<VideoInfoHeader2>(media.formatPtr);
+                    video.AvgTimePerFrame = ticks;
+                    Marshal.StructureToPtr(video, media.formatPtr, false);
+                }
+                else if (media.formatType == FormatType.VideoInfo)
+                {
+                    var video = Marshal.PtrToStructure<VideoInfoHeader>(media.formatPtr);
+                    video.AvgTimePerFrame = ticks;
+                    Marshal.StructureToPtr(video, media.formatPtr, false);
+                }
+            }
+
+            private static IPin FindPin(IBaseFilter filter, PinDirection direction)
+            {
+                int hr = filter.EnumPins(out IEnumPins enumerator);
+                if (hr < 0 || enumerator == null)
+                    return null;
+                try
+                {
+                    var pins = new IPin[1];
+                    while (enumerator.Next(1, pins, IntPtr.Zero) == 0)
+                    {
+                        IPin pin = pins[0];
+                        if (pin == null)
+                            continue;
+                        hr = pin.QueryDirection(out PinDirection pinDirection);
+                        if (hr >= 0 && pinDirection == direction)
+                            return pin;
+                        Marshal.ReleaseComObject(pin);
+                    }
+                    return null;
+                }
+                finally
+                {
+                    Marshal.ReleaseComObject(enumerator);
+                }
+            }
+
+            [DllImport("kernel32.dll", EntryPoint = "RtlMoveMemory")]
+            private static extern void CopyMemory(IntPtr destination, IntPtr source, int length);
+        }
+
+        private sealed class CaptureCallback : ISampleGrabberCB
+        {
+            private readonly bool _copyFrame;
+            private readonly byte[] _ring;
+            private readonly List<long> _arrivalTicks = new(4096);
+            private readonly List<long> _callbackTicks = new(4096);
+            private readonly object _lock = new();
+            private long _lastTimestamp;
+            private long _lastArrival;
+            private long _nonMonotonic;
+            private long _discontinuities;
+            private long _copiedBytes;
+            private int _ringIndex;
+            private int _frames;
+
+            internal CaptureCallback(bool copyFrame, int bufferBytes)
+            {
+                _copyFrame = copyFrame;
+                _ring = copyFrame
+                    ? new byte[checked(bufferBytes * 2)]
+                    : Array.Empty<byte>();
+            }
+
+            int ISampleGrabberCB.SampleCB(double sampleTime, IMediaSample pSample)
+            {
+                long start = Stopwatch.GetTimestamp();
+                long timestamp = 0;
+                long discontinuity = 0;
+                int copied = 0;
+                try
+                {
+                    if (pSample == null)
+                        return 0;
+                    int hr = pSample.GetPointer(out IntPtr pointer);
+                    int length = pSample.GetActualDataLength();
+                    if (hr < 0 || pointer == IntPtr.Zero || length <= 0)
+                        return 0;
+                    if (pSample.GetTime(out long startTime, out _) >= 0)
+                    {
+                        timestamp = startTime;
+                        if (pSample.IsDiscontinuity() == 0)
+                            discontinuity = 1;
+                    }
+                    if (_copyFrame)
+                    {
+                        int copyLength = Math.Min(length, _ring.Length / 2);
+                        int offset = (_ringIndex++ & 1) == 0 ? 0 : _ring.Length / 2;
+                        Marshal.Copy(pointer, _ring, offset, copyLength);
+                        copied = copyLength;
+                    }
+                }
+                finally
+                {
+                    if (pSample != null)
+                        Marshal.ReleaseComObject(pSample);
+                }
+
+                Record(start, timestamp, discontinuity, copied);
+                return 0;
+            }
+
+            int ISampleGrabberCB.BufferCB(double sampleTime, IntPtr pBuffer, int bufferLen)
+            {
+                long start = Stopwatch.GetTimestamp();
+                int copied = 0;
+                if (_copyFrame && pBuffer != IntPtr.Zero && bufferLen > 0)
+                {
+                    int copyLength = Math.Min(bufferLen, _ring.Length / 2);
+                    int offset = (_ringIndex++ & 1) == 0 ? 0 : _ring.Length / 2;
+                    Marshal.Copy(pBuffer, _ring, offset, copyLength);
+                    copied = copyLength;
+                }
+                Record(start, 0, 0, copied);
+                return 0;
+            }
+
+            private void Record(long start, long timestamp, long discontinuity, int copied)
+            {
+                long end = Stopwatch.GetTimestamp();
+                long now = Stopwatch.GetTimestamp();
+                lock (_lock)
+                {
+                    _frames++;
+                    _arrivalTicks.Add(now);
+                    _callbackTicks.Add(end - start);
+                    _copiedBytes += copied;
+                    if (timestamp > 0 && _lastTimestamp > 0 && timestamp < _lastTimestamp)
+                        _nonMonotonic++;
+                    if (timestamp > 0)
+                        _lastTimestamp = timestamp;
+                    _discontinuities += discontinuity;
+                    _lastArrival = now;
+                }
+            }
+
+            internal CaptureStats Snapshot(double elapsedMs)
+            {
+                lock (_lock)
+                {
+                    double tickToMs = 1000d / Stopwatch.Frequency;
+                    var intervals = new List<double>(Math.Max(0, _arrivalTicks.Count - 1));
+                    for (int i = 1; i < _arrivalTicks.Count; i++)
+                        intervals.Add((_arrivalTicks[i] - _arrivalTicks[i - 1]) * tickToMs);
+                    var callbacks = _callbackTicks
+                        .Select(t => t * tickToMs)
+                        .ToList();
+                    return new CaptureStats
+                    {
+                        Frames = _frames,
+                        ElapsedMs = elapsedMs,
+                        DeliveredFps = elapsedMs > 0 ? _frames * 1000d / elapsedMs : 0d,
+                        P50IntervalMs = Percentile(intervals, 50),
+                        P95IntervalMs = Percentile(intervals, 95),
+                        P99IntervalMs = Percentile(intervals, 99),
+                        MaxIntervalMs = intervals.Count > 0 ? intervals.Max() : 0d,
+                        P50CallbackMs = Percentile(callbacks, 50),
+                        P95CallbackMs = Percentile(callbacks, 95),
+                        P99CallbackMs = Percentile(callbacks, 99),
+                        MaxCallbackMs = callbacks.Count > 0 ? callbacks.Max() : 0d,
+                        CopiedBytes = _copiedBytes,
+                        CopyMiBps = elapsedMs > 0
+                            ? _copiedBytes / (1024d * 1024d) / (elapsedMs / 1000d)
+                            : 0d,
+                        NonMonotonicTimestamps = _nonMonotonic,
+                        Discontinuities = _discontinuities
+                    };
+                }
+            }
+
+            private static double Percentile(List<double> values, double percentile)
+            {
+                if (values.Count == 0)
+                    return 0d;
+                values.Sort();
+                int index = (int)Math.Round(
+                    (values.Count - 1) * percentile / 100d,
+                    MidpointRounding.AwayFromZero);
+                return values[Math.Clamp(index, 0, values.Count - 1)];
+            }
+        }
+
+        private static readonly Guid MftCategoryVideoDecoder =
+            new Guid("d6c02d4b-6833-45b4-971a-05a4b04bab91");
+        private static readonly Guid MftFriendlyNameAttribute =
+            new Guid("314ffbae-5b41-4c95-9c19-4e7d586face3");
+        private static readonly Guid MfSaD3D11Aware =
+            new Guid("206b4fc8-fcf9-4c51-afe3-9764369e33a0");
+        private static readonly Guid MfTransformAsync =
+            new Guid("f81a699a-649a-497d-8c73-29f8fed6ad7a");
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate int ComGetUInt32Delegate(
+            IntPtr self,
+            ref Guid key,
+            out uint value);
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate int ComGetAllocatedStringDelegate(
+            IntPtr self,
+            ref Guid key,
+            out IntPtr value,
+            out uint length);
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate uint ComReleaseDelegate(IntPtr self);
+
+        [DllImport("mfplat.dll")]
+        private static extern int MFStartup(uint version, uint flags);
+
+        [DllImport("mfplat.dll")]
+        private static extern int MFShutdown();
+
+        [DllImport("mfplat.dll")]
+        private static extern int MFTEnumEx(
+            ref Guid category,
+            uint flags,
+            IntPtr inputType,
+            IntPtr outputType,
+            out IntPtr activateArray,
+            out uint count);
+    }
+}

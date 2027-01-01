@@ -38,6 +38,9 @@ namespace InkCanvas.Calibration.Tests
         [STAThread]
         private static int Main(string[] args)
         {
+            if (CameraPipelineBenchmarkTests.TryDispatch(args, out int benchmarkExit))
+                return benchmarkExit;
+
             var app = new Application();
             app.Resources.MergedDictionaries.Add(new HandyControl.Themes.ThemeResources());
             app.Resources.MergedDictionaries.Add(new HandyControl.Themes.Theme());
@@ -65,6 +68,8 @@ namespace InkCanvas.Calibration.Tests
             App.RootPath = testRoot;
             SettingsManager.Settings = new Settings();
             if (UInk.UInkReaderTests.IsRequested(args)) return UInk.UInkReaderTests.Dispatch(args);
+            if (Array.IndexOf(args, "--camera-element-smoke") >= 0)
+                return CameraRawElementSmokeTests.Run(args);
             int failed = 0;
             var tests = new Action[] { TouchCalibrationTests.RunAll, PageConstruction, PointRouteSaves, AreaRouteSaves, FailedSaveRetainsDraft,
                 SpringSolverTests.RunAll, InkeysMotionMathTests.RunAll, PopupCurveTests.RunAll, PopupTimingTests.RunAll,
