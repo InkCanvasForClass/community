@@ -59,7 +59,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                     CheckBoxSolidGeometryTetrahedron.IsChecked = settings.InkToShape.SolidGeometryEnableTetrahedron;
                     int eng = settings.InkToShape.ShapeRecognitionEngine;
                     if (eng < 0) eng = 0;
-                    if (eng > 2) eng = 2;
+                    if (eng > 3) eng = 3;
                     ComboBoxShapeRecognitionEngine.SelectedIndex = eng;
                     CardEnableWinRtHandwritingStrokeBeautify.IsOn = settings.InkToShape.EnableWinRtHandwritingStrokeBeautify;
                     SelectHandwritingFontByValue(settings.InkToShape.HandwritingCorrectionFontFamily);
@@ -105,7 +105,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (!_isLoaded || ComboBoxShapeRecognitionEngine == null) return;
             int idx = ComboBoxShapeRecognitionEngine.SelectedIndex;
             if (idx < 0) idx = 0;
-            if (idx > 2) idx = 2;
+            if (idx > 3) idx = 3;
             SettingsManager.Settings.InkToShape.ShapeRecognitionEngine = idx;
             SettingsManager.SaveSettingsToFile();
         }

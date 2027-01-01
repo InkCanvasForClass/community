@@ -242,6 +242,8 @@ namespace Ink_Canvas.Properties
 
         public static string InkRecog_ShapeEngineHint => ResourceManager.GetString(nameof(InkRecog_ShapeEngineHint), _resourceCulture);
 
+        public static string InkRecog_ShapeEngineGeometryRecognition => ResourceManager.GetString(nameof(InkRecog_ShapeEngineGeometryRecognition), _resourceCulture);
+
         public static string InkRecog_SnappingDistance => ResourceManager.GetString(nameof(InkRecog_SnappingDistance), _resourceCulture);
 
         public static string InkRecog_Title => ResourceManager.GetString(nameof(InkRecog_Title), _resourceCulture);

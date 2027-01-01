@@ -312,6 +312,9 @@
   <data name="InkRecog_ShapeEngineAuto" xml:space="preserve">
     <value>躺平模式</value>
   </data>
+  <data name="InkRecog_ShapeEngineGeometryRecognition" xml:space="preserve">
+    <value>GeometryRecognition（2D + 3D）</value>
+  </data>
   <data name="InkRecog_ShapeEngineHint" xml:space="preserve">
     <value>自动：Win10+ 用 WinRT，否则用 IACore。可强制指定 IACore 或 WinRT，手动挡玩家狂喜。IACore 通过 IPC 辅助进程运行，32/64 位主进程都能用。</value>
   </data>

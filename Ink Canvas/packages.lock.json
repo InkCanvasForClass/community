@@ -559,6 +559,21 @@
       },
       "inkcanvas.pptagent.contracts": {
         "type": "Project"
+      },
+      "GeometryRecognition": {
+        "type": "Direct",
+        "requested": "[0.3.0, )",
+        "resolved": "0.3.0",
+        "contentHash": "B1JLzDVCsfgTsc8ONRHO5cnSAr3yPo3b/29EHt+F6Ozdh/zyktOnkDyxAfEfMjs0vPhoSLuhdjigWpWce9cU3A=="
+      },
+      "GeometryRecognition.Wpf": {
+        "type": "Direct",
+        "requested": "[0.3.0, )",
+        "resolved": "0.3.0",
+        "contentHash": "xdLbFgHC9ic3SsdYn8kQAmParB7bpx9hLzGwWd3kN0NfikqAnjwO2+WrEjJmR55FFN+hspihHRLg0+eqIrghow==",
+        "dependencies": {
+          "GeometryRecognition": "0.3.0"
+        }
       }
     },
     "net6.0-windows10.0.19041/win-arm64": {

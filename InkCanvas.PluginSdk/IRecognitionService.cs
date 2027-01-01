@@ -7,7 +7,7 @@ using System.Windows.Media;
 namespace Ink_Canvas.Plugins
 {
     /// <summary>
-    /// 墨迹识别后端：自动 / IACore / WinRT。自动模式在 Windows 10 及以上默认 WinRT。
+    /// 墨迹识别后端：自动 / IACore / WinRT / GeometryRecognition。自动模式在 Windows 10 及以上默认 WinRT。
     /// </summary>
     public enum PluginRecognitionEngine
     {
@@ -17,6 +17,8 @@ namespace Ink_Canvas.Plugins
         IACore = 1,
         /// <summary>Windows Runtime 识别。</summary>
         WinRT = 2,
+        /// <summary>GeometryRecognition 0.3.0：统一识别二维形状和三维线框。</summary>
+        GeometryRecognition = 3,
     }
 
     /// <summary>

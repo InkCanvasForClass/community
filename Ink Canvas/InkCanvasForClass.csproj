@@ -120,6 +120,8 @@
     <InternalsVisibleTo Include="InkCanvas.PPT.Tests" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="GeometryRecognition" Version="0.3.0" />
+    <PackageReference Include="GeometryRecognition.Wpf" Version="0.3.0" />
     <PackageReference Include="Costura.Fody" Version="6.2.0">
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>

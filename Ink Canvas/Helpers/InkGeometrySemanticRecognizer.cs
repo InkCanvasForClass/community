@@ -3028,7 +3028,12 @@ namespace Ink_Canvas.Helpers
         Cuboid = 1,
         SquarePyramid = 2,
         TriangularPrism = 3,
-        Tetrahedron = 4
+        Tetrahedron = 4,
+        Cube = 5,
+        Prism = 6,
+        Pyramid = 7,
+        Cylinder = 8,
+        Cone = 9
     }
 
     /// <summary>
@@ -3090,23 +3095,29 @@ namespace Ink_Canvas.Helpers
                 new StrokeCollection(),
                 new List<InkGeometryLineSegment>());
 
+        private readonly double _minimumConfidence;
+
         public InkGeometryRecognitionResult(
             InkSolidGeometryType solidType,
             double topologyScore,
             int contextStrokeCount,
             StrokeCollection strokesToRemove,
-            IList<InkGeometryLineSegment> segments)
+            IList<InkGeometryLineSegment> segments,
+            double minimumConfidence = 0.82,
+            string backendName = "CommunityTopology")
         {
             SolidType = solidType;
             TopologyScore = topologyScore;
             ContextStrokeCount = contextStrokeCount;
             StrokesToRemove = strokesToRemove ?? new StrokeCollection();
             Segments = segments ?? new List<InkGeometryLineSegment>();
+            _minimumConfidence = minimumConfidence;
+            BackendName = backendName ?? "Unknown";
         }
 
         public bool IsSuccess =>
             SolidType != InkSolidGeometryType.Unknown &&
-            TopologyScore >= 0.82 &&
+            TopologyScore >= _minimumConfidence &&
             StrokesToRemove.Count >= 1 &&
             Segments.Count >= 6;
 
@@ -3115,5 +3126,6 @@ namespace Ink_Canvas.Helpers
         public int ContextStrokeCount { get; }
         public StrokeCollection StrokesToRemove { get; }
         public IList<InkGeometryLineSegment> Segments { get; }
+        public string BackendName { get; }
     }
 }
