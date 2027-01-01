@@ -646,6 +646,10 @@
             <localControls:ImageSelectionOverlay x:Name="ImageSelectionOverlay"
                                             Visibility="Collapsed"  d:Visibility="Visible"
                                             Panel.ZIndex="1000" />
+            <!-- 参数化几何对象的原点、轴端、焦点和顶点手柄 -->
+            <Canvas x:Name="GeometryConstructionHandleOverlay"
+                    IsHitTestVisible="True"
+                    Panel.ZIndex="1001" />
 
         </Grid>
         <Grid Visibility="Collapsed"  d:Visibility="Visible">
