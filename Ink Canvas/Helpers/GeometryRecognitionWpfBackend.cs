@@ -267,8 +267,15 @@ namespace Ink_Canvas.Helpers
                 if (stroke != null && !associatedStrokes.Contains(stroke))
                     associatedStrokes.Add(stroke);
 
+            string shapeName = MapShapeName(candidate.Kind);
+            // A graph cycle may retain collinear vertices where multiple independent
+            // short strokes form one side. Once those points collapse to four corners,
+            // expose the supported quadrilateral contract instead of generic Polygon.
+            if (shapeName == "Polygon" && hotPoints.Count == 4)
+                shapeName = "Quadrilateral";
+
             return new InkShapeRecognitionResult(
-                MapShapeName(candidate.Kind),
+                shapeName,
                 new WpfPoint((minX + maxX) / 2.0, (minY + maxY) / 2.0),
                 hotPoints,
                 width,
@@ -340,6 +347,49 @@ namespace Ink_Canvas.Helpers
             if (normalized.Count > 3 &&
                 GeoPoint2.Distance(normalized[0], normalized[normalized.Count - 1]) <= 1e-6)
                 normalized.RemoveAt(normalized.Count - 1);
+
+            // Composite contours can contain an intermediate graph vertex wherever
+            // two independent short strokes meet along one straight side. Remove only
+            // near-collinear forward points, preserving actual corners and winding.
+            bool removed = true;
+            while (removed && normalized.Count > 3)
+            {
+                removed = false;
+                double minX = normalized.Min(point => point.X);
+                double maxX = normalized.Max(point => point.X);
+                double minY = normalized.Min(point => point.Y);
+                double maxY = normalized.Max(point => point.Y);
+                double diagonal = Math.Sqrt(
+                    (maxX - minX) * (maxX - minX) +
+                    (maxY - minY) * (maxY - minY));
+                double tolerance = Math.Max(1.0, diagonal * 0.015);
+
+                for (int i = 0; i < normalized.Count; i++)
+                {
+                    GeoPoint2 previous = normalized[(i + normalized.Count - 1) % normalized.Count];
+                    GeoPoint2 current = normalized[i];
+                    GeoPoint2 next = normalized[(i + 1) % normalized.Count];
+                    GeoPoint2 incoming = current - previous;
+                    GeoPoint2 outgoing = next - current;
+                    GeoPoint2 chord = next - previous;
+
+                    if (incoming.Length <= 1e-6 || outgoing.Length <= 1e-6 ||
+                        chord.Length <= 1e-6 ||
+                        GeoPoint2.Dot(incoming, outgoing) <= 0)
+                        continue;
+
+                    double distanceToChord = Math.Abs(GeoPoint2.Cross(chord, current - previous)) /
+                                             chord.Length;
+                    double turnSine = Math.Abs(GeoPoint2.Cross(incoming, outgoing)) /
+                                      (incoming.Length * outgoing.Length);
+                    if (distanceToChord <= tolerance && turnSine <= 0.20)
+                    {
+                        normalized.RemoveAt(i);
+                        removed = true;
+                        break;
+                    }
+                }
+            }
 
             return normalized;
         }
