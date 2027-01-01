@@ -143,7 +143,10 @@ namespace Ink_Canvas.Windows.FeedbackPages
 
                     var engineMode = ShapeRecognitionRouter.FromSettingsInt(settings.InkToShape.ShapeRecognitionEngine);
                     bool useWinRT = ShapeRecognitionRouter.ResolveUseWinRt(engineMode);
-                    _inkRecognitionSettings += $"识别引擎: {(useWinRT ? "WinRT" : "IACore")}\n";
+                    string engineName = engineMode == ShapeRecognitionEngineMode.GeometryRecognition
+                        ? "GeometryRecognition 0.2.0 (2D + 3D)"
+                        : (useWinRT ? "WinRT" : "IACore");
+                    _inkRecognitionSettings += $"识别引擎: {engineName}\n";
                 }
                 else
                 {

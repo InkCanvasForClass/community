@@ -1,0 +1,116 @@
+using System;
+using System.Windows;
+using System.Windows.Ink;
+using System.Windows.Input;
+using GeometryRecognition.Wpf;
+using Ink_Canvas.Helpers;
+
+namespace InkCanvas.Calibration.Tests
+{
+    internal static class GeometryRecognitionIntegrationTests
+    {
+        public static void RunAll()
+        {
+            WpfAdapterKeepsOriginalStrokeMapping();
+            GeometryRecognitionReplacesTwoDimensionalSquare();
+            GeometryRecognitionRecognizesThreeDimensionalCuboid();
+        }
+
+        private static void WpfAdapterKeepsOriginalStrokeMapping()
+        {
+            var strokes = CreateSquare();
+            var snapshot = WpfInkStrokeAdapter.Capture(strokes);
+            Require(snapshot.Strokes.Count == strokes.Count,
+                "WPF adapter must capture every source stroke");
+
+            for (int i = 0; i < strokes.Count; i++)
+            {
+                Require(snapshot.TryResolveSourceStroke(snapshot.Strokes[i].Id, out var mapped),
+                    "WPF source stroke ID must resolve");
+                Require(ReferenceEquals(strokes[i], mapped),
+                    "WPF source mapping must retain the exact original Stroke instance");
+            }
+        }
+
+        private static void GeometryRecognitionReplacesTwoDimensionalSquare()
+        {
+            var strokes = CreateSquare();
+            var result = GeometryRecognitionWpfBackend.Recognize2D(strokes);
+            Require(result.IsSuccess, "GeometryRecognition must recognize a four-stroke 2D square");
+            Require(result.ShapeName == "Square" || result.ShapeName == "Rectangle" ||
+                    result.ShapeName == "Quadrilateral",
+                "The 2D square must map to a supported WPF shape name");
+            Require(result.StrokesToRemove.Count == 4,
+                "The composite square must retain provenance for all four source strokes");
+        }
+
+        private static void GeometryRecognitionRecognizesThreeDimensionalCuboid()
+        {
+            var strokes = CreateCuboid();
+            var active = strokes[strokes.Count - 1];
+            var result = GeometryRecognitionWpfBackend.Recognize3DAsync(
+                strokes, active, true, true, true, true).GetAwaiter().GetResult();
+
+            Require(result.IsSuccess, "GeometryRecognition must recognize a WPF cuboid wireframe");
+            Require(result.SolidType == InkSolidGeometryType.Cuboid ||
+                    result.SolidType == InkSolidGeometryType.Cube,
+                "The 3D sample must be classified as a cuboid/cube");
+            Require(result.Segments.Count == 12,
+                "A cuboid must return twelve semantic edges");
+            Require(result.StrokesToRemove.Count == 12,
+                "All twelve WPF source strokes must be mapped for safe replacement");
+        }
+
+        private static StrokeCollection CreateSquare()
+        {
+            var result = new StrokeCollection();
+            Point[] corners =
+            {
+                new Point(100, 100),
+                new Point(220, 100),
+                new Point(220, 220),
+                new Point(100, 220)
+            };
+            for (int i = 0; i < corners.Length; i++)
+                result.Add(Line(corners[i], corners[(i + 1) % corners.Length]));
+            return result;
+        }
+
+        private static StrokeCollection CreateCuboid()
+        {
+            var result = new StrokeCollection();
+            Point[] front =
+            {
+                new Point(100, 100), new Point(220, 100),
+                new Point(220, 220), new Point(100, 220)
+            };
+            Vector offset = new Vector(55, -35);
+            var back = new Point[4];
+            for (int i = 0; i < 4; i++)
+                back[i] = front[i] + offset;
+
+            for (int i = 0; i < 4; i++)
+            {
+                result.Add(Line(front[i], front[(i + 1) % 4]));
+                result.Add(Line(back[i], back[(i + 1) % 4]));
+                result.Add(Line(front[i], back[i]));
+            }
+            return result;
+        }
+
+        private static Stroke Line(Point start, Point end)
+        {
+            return new Stroke(new StylusPointCollection
+            {
+                new StylusPoint(start.X, start.Y, 0.5f),
+                new StylusPoint(end.X, end.Y, 0.5f)
+            });
+        }
+
+        private static void Require(bool condition, string message)
+        {
+            if (!condition)
+                throw new InvalidOperationException(message);
+        }
+    }
+}

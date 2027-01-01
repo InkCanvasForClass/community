@@ -697,6 +697,29 @@ namespace Ink_Canvas
                             {
                                 if (Settings.InkToShape.EnableSolidGeometryRecognition)
                                 {
+                                    var selectedSolidEngine = ShapeRecognitionRouter.FromSettingsInt(
+                                        Settings.InkToShape.ShapeRecognitionEngine);
+                                    if (selectedSolidEngine == ShapeRecognitionEngineMode.GeometryRecognition)
+                                    {
+                                        int backendWindow = Math.Max(5, Math.Min(80,
+                                            Settings.InkToShape.SolidGeometryContextStrokeCount));
+                                        var backendSnapshot = new StrokeCollection();
+                                        int backendStart = Math.Max(0, inkCanvas.Strokes.Count - backendWindow);
+                                        for (int i = backendStart; i < inkCanvas.Strokes.Count; i++)
+                                            backendSnapshot.Add(inkCanvas.Strokes[i]);
+                                        if (!backendSnapshot.Contains(geometryActiveStroke))
+                                            backendSnapshot.Add(geometryActiveStroke);
+
+                                        geometryResult = await GeometryRecognitionWpfBackend.Recognize3DAsync(
+                                            backendSnapshot,
+                                            geometryActiveStroke,
+                                            Settings.InkToShape.SolidGeometryEnableCuboid,
+                                            Settings.InkToShape.SolidGeometryEnableSquarePyramid,
+                                            Settings.InkToShape.SolidGeometryEnableTriangularPrism,
+                                            Settings.InkToShape.SolidGeometryEnableTetrahedron).ConfigureAwait(true);
+                                    }
+                                    else
+                                    {
                                     // 先运行低开销的本地图结构识别。只有纯几何证据不足时才调用
                                     // WinRT/IACore，避免每次收笔都启动双引擎分析。
                                     geometryResult = InkGeometrySemanticRecognizer.Recognize(
@@ -833,6 +856,7 @@ namespace Ink_Canvas
                                                 backendHints);
                                         }
                                     }
+                                    }
                                 }
                             }
                             catch (Exception geometryException)
@@ -924,7 +948,7 @@ namespace Ink_Canvas
                                         geometryActiveStroke);
                                     newStrokes = new StrokeCollection();
                                     LogHelper.WriteLogToFile(
-                                        $"[几何语义] 识别并纠正立体图形：{geometryResult.SolidType}，上下文笔画={geometryResult.ContextStrokeCount}，拓扑规则评分={geometryResult.TopologyScore:P0}",
+                                        $"[几何语义] 引擎={geometryResult.BackendName}，识别并纠正立体图形：{geometryResult.SolidType}，上下文笔画={geometryResult.ContextStrokeCount}，置信度={geometryResult.TopologyScore:P0}",
                                         LogHelper.LogType.Info);
                                     return;
                                 }

@@ -44,6 +44,7 @@
                             <ComboBoxItem Content="{x:Static props:CanvasStrings.InkRecog_ShapeEngineAuto}" />
                             <ComboBoxItem Content="IACore" />
                             <ComboBoxItem Content="WinRT" />
+                            <ComboBoxItem Content="{x:Static props:CanvasStrings.InkRecog_ShapeEngineGeometryRecognition}" />
                         </ComboBox>
                     </ui:SettingsCard>
 
