@@ -551,12 +551,13 @@ namespace Ink_Canvas.Helpers
                 ellipseP90Error > 0.18)
                 return null;
 
+            var ellipseCenterValue = new GeoPoint2(ellipseCenter.X, ellipseCenter.Y);
             var ellipsePoints = new[]
             {
-                ellipseCenter - majorAxis * majorRadius,
-                ellipseCenter - minorAxis * minorRadius,
-                ellipseCenter + majorAxis * majorRadius,
-                ellipseCenter + minorAxis * minorRadius
+                ellipseCenterValue - majorAxis * majorRadius,
+                ellipseCenterValue - minorAxis * minorRadius,
+                ellipseCenterValue + majorAxis * majorRadius,
+                ellipseCenterValue + minorAxis * minorRadius
             };
             WriteRecognitionLog(
                 $"[GeometryRecognition 2D/WPF-RoundFallback] selected=Ellipse, " +
