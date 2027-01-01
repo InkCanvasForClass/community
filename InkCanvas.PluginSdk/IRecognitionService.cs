@@ -17,6 +17,8 @@ namespace Ink_Canvas.Plugins
         IACore = 1,
         /// <summary>Windows Runtime 识别。</summary>
         WinRT = 2,
+        /// <summary>GeometryRecognition 0.2.0：统一识别二维形状和三维线框。</summary>
+        GeometryRecognition = 3,
     }
 
     /// <summary>
