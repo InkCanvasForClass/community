@@ -32,6 +32,7 @@ namespace Ink_Canvas.Ink.Composition
         private const int WmPaint = 0x000F;
         private const int WmNcHitTest = 0x0084;
         private const int WmMouseActivate = 0x0021;
+        private const int WmWindowPosChanging = 0x0046;
         private const int HtClient = 1;
         private const int HtTransparent = -1;
         private const int MaNoActivate = 3;
@@ -51,6 +52,7 @@ namespace Ink_Canvas.Ink.Composition
         private readonly IntPtr _hwnd;
         private readonly int _baseExStyle;
         private readonly bool _useDirectComposition;
+        private IntPtr _ownerHwnd;
         private Func<int, int, bool> _canvasHitTest;
         private bool _canvasHitTestEnabled;
         private bool _captureWholeClient;
@@ -153,6 +155,7 @@ namespace Ink_Canvas.Ink.Composition
             IntPtr ownerHwnd = new WindowInteropHelper(owner).Handle;
             if (ownerHwnd == IntPtr.Zero)
                 return;
+            _ownerHwnd = ownerHwnd;
 
             if (!owner.IsVisible || owner.WindowState == WindowState.Minimized
                 || !GetClientRect(ownerHwnd, out NativeRect client)
@@ -283,6 +286,22 @@ namespace Ink_Canvas.Ink.Composition
                 }
                 return new IntPtr(HtTransparent);
             }
+            if (message == WmWindowPosChanging
+                && instance?._ownerHwnd is IntPtr ownerHwnd
+                && ownerHwnd != IntPtr.Zero
+                && lParam != IntPtr.Zero)
+            {
+                var windowPos = Marshal.PtrToStructure<WindowPos>(lParam);
+                if ((windowPos.flags & SwpNoZOrder) == 0)
+                {
+                    // 点击/落笔时 USER32 会尝试把被命中的 TOPMOST 原生窗抬到最前；
+                    // 这里在套用位置前把插入目标固定为主窗，保证原生干墨窗永远只位于
+                    // 主窗下方，不会反手盖住主窗里的白板/展台工具栏。
+                    windowPos.hwndInsertAfter = ownerHwnd;
+                    Marshal.StructureToPtr(windowPos, lParam, false);
+                    return IntPtr.Zero;
+                }
+            }
             if (message == WmMouseActivate)
                 return new IntPtr(MaNoActivate);
             if (message == WmEraseBkgnd)
@@ -315,6 +334,18 @@ namespace Ink_Canvas.Ink.Composition
             public int Top;
             public int Right;
             public int Bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WindowPos
+        {
+            public IntPtr hwnd;
+            public IntPtr hwndInsertAfter;
+            public int x;
+            public int y;
+            public int cx;
+            public int cy;
+            public uint flags;
         }
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

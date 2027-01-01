@@ -88,15 +88,12 @@ namespace InkCanvas.FloatingBar.Tests
                     SetField(_window, "_currentToolMode", "pen");
                     SetField(_window, "penType", 0);
 
-                    if (backend == WetInkBackend.WinRtInk)
-                    {
-                        // 模拟真实故障前态：下层原生窗曾被抬到主窗上方。WinRT 启动
-                        // 路径必须自己把它归位，不能依赖白板后续一次几何同步。
-                        SetWindowPos(nativeHwnd, HwndTopmost,
-                            0, 0, 0, 0, SwpNoSize | SwpNoMove | SwpNoActivate);
-                        Check(IsWindowAbove(nativeHwnd, mainHwnd),
-                            "Smoke setup failed to place the native underlay above main");
-                    }
+                    // 点击/落笔到原生下层窗时 USER32 会尝试把它重新插到最前。
+                    // 原生窗必须在 WM_WINDOWPOSCHANGING 内拒绝越过主窗；这里直接模拟
+                    // 同一类 HWND_TOPMOST 请求并验证请求返回后层级仍然正确。
+                    SetWindowPos(nativeHwnd, HwndTopmost,
+                        0, 0, 0, 0, SwpNoSize | SwpNoMove | SwpNoActivate);
+                    AssertLayerOrder(mainHwnd, nativeHwnd, backend);
 
                     _window.SyncWinRTInkPipelineWithLogicalTool();
                     await PumpForAsync(120);
