@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using WpfCanvas = System.Windows.Controls.Canvas;
 using System.Windows.Input;
 using System.Windows.Ink;
 using System.Windows.Media;
@@ -36,7 +37,7 @@ namespace Ink_Canvas.Windows
         private readonly double _targetWidth;
         private readonly double _targetHeight;
         private readonly Action<StrokeCollection> _apply;
-        private readonly Canvas _surface;
+        private readonly WpfCanvas _surface;
         private readonly ComboBox _toolPicker;
         private readonly ComboBox _sidePicker;
         private readonly CheckBox _ticksToggle;
@@ -149,7 +150,7 @@ namespace Ink_Canvas.Windows
             Grid.SetRow(canvasBorder, 1);
             root.Children.Add(canvasBorder);
 
-            _surface = new Canvas
+            _surface = new WpfCanvas
             {
                 Width = ViewWidth,
                 Height = ViewHeight,
@@ -343,8 +344,8 @@ namespace Ink_Canvas.Windows
                     ToolTip = handle.Name,
                     Tag = i
                 };
-                Canvas.SetLeft(marker, handle.Position.X - HandleRadius);
-                Canvas.SetTop(marker, handle.Position.Y - HandleRadius);
+                WpfCanvas.SetLeft(marker, handle.Position.X - HandleRadius);
+                WpfCanvas.SetTop(marker, handle.Position.Y - HandleRadius);
                 marker.MouseLeftButtonDown += Handle_MouseLeftButtonDown;
                 _surface.Children.Add(marker);
 
