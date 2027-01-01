@@ -49,7 +49,7 @@ namespace InkCanvas.Calibration.Tests
                 ChickenSoupMigrationDoesNotAddMottosWhenCustomSchemeSelectedOrPresetsEmpty,
                 ChickenSoupMigrationPreservesExistingSelectedPresets,
                 ChickenSoupMigrationMigratesLegacySourceToNewFormat, InkResourceCacheTests.RunAll,
-                InkGeometrySemanticTests.RunAll, HandDrawnGeometryDatasetTests.RunAll, FloatingBarEdgeFlip,
+                InkGeometrySemanticTests.RunAll, GeometryRecognitionIntegrationTests.RunAll, HandDrawnGeometryDatasetTests.RunAll, FloatingBarEdgeFlip,
                 AutoUpdateSelectionTests.RunAll, UpdatePolicyTests.RunAll };
             if (Array.IndexOf(args, "--toolbar-edge-only") >= 0) tests = new Action[] { FloatingBarEdgeFlip };
             if (Array.IndexOf(args, "--palm-only") >= 0) tests = new Action[] { PalmGroupInputTests.RunAll, PalmEraserUsesBatchedEraseHistory };
@@ -61,7 +61,7 @@ namespace InkCanvas.Calibration.Tests
             if (Array.IndexOf(args, "--update-only") >= 0)
                 tests = new Action[] { AutoUpdateSelectionTests.RunAll, UpdatePolicyTests.RunAll };
             if (Array.IndexOf(args, "--geometry-only") >= 0)
-                tests = new Action[] { InkGeometrySemanticTests.RunAll, HandDrawnGeometryDatasetTests.RunAll };
+                tests = new Action[] { InkGeometrySemanticTests.RunAll, GeometryRecognitionIntegrationTests.RunAll, HandDrawnGeometryDatasetTests.RunAll };
             int gestureConfigIndex = Array.IndexOf(args, "--gesture-config");
             if (gestureConfigIndex >= 0)
             {

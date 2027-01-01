@@ -17,6 +17,9 @@ namespace Ink_Canvas.Helpers
             if (strokes == null || strokes.Count == 0)
                 return InkShapeRecognitionResult.Empty;
 
+            if (mode == ShapeRecognitionEngineMode.GeometryRecognition)
+                return GeometryRecognitionWpfBackend.Recognize2D(strokes);
+
             if (ShapeRecognitionRouter.ResolveUseWinRt(mode))
                 return InkShapeRecognitionResult.Empty;
 
@@ -37,6 +40,14 @@ namespace Ink_Canvas.Helpers
         {
             try
             {
+                if (mode == ShapeRecognitionEngineMode.GeometryRecognition)
+                {
+                    GeometryRecognitionWpfBackend.Warmup();
+                    if (WinRtHandwritingRecognizer.IsApiAvailable)
+                        WinRtHandwritingRecognizer.Warmup();
+                    return;
+                }
+
                 if (ShapeRecognitionRouter.ResolveUseWinRt(mode))
                 {
                     WinRtInkShapeRecognizer.Warmup();
@@ -85,7 +96,10 @@ namespace Ink_Canvas.Helpers
             return name.Contains("Triangle") || name.Contains("Circle") ||
                    name.Contains("Rectangle") || name.Contains("Diamond") ||
                    name.Contains("Parallelogram") || name.Contains("Square") ||
-                   name.Contains("Ellipse");
+                   name.Contains("Ellipse") || name.Contains("Line") ||
+                   name.Contains("Arrow") || name.Contains("Arc") ||
+                   name.Contains("Trapezoid") || name.Contains("Quadrilateral") ||
+                   name.Contains("Polygon");
         }
     }
 

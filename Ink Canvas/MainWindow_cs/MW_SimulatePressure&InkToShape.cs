@@ -324,6 +324,7 @@ namespace Ink_Canvas
                                     _currentCommitType = CommitReason.UserInput;
                                 }
                                 handwritingScheduleStroke = smoothedStroke;
+                ReplaceShapeRecognitionContextStroke(e.Stroke, smoothedStroke);
                             }
                         }
                     }
@@ -672,7 +673,14 @@ namespace Ink_Canvas
                         try
                         {
                             newStrokes.Add(e.Stroke);
-                            if (newStrokes.Count > 4) newStrokes.RemoveAt(0);
+                            // GeometryRecognition composes independent strokes into one contour.
+                            // Keep a larger bounded context for multi-stroke polygons; legacy
+                            // WinRT/IACore behavior retains its original four-stroke window.
+                            int maxShapeContext = ShapeRecognitionRouter.FromSettingsInt(
+                                Settings.InkToShape.ShapeRecognitionEngine) ==
+                                ShapeRecognitionEngineMode.GeometryRecognition ? 20 : 4;
+                            while (newStrokes.Count > maxShapeContext)
+                                newStrokes.RemoveAt(0);
                             for (var i = 0; i < newStrokes.Count; i++)
                                 if (!inkCanvas.Strokes.Contains(newStrokes[i]))
                                     newStrokes.RemoveAt(i--);
@@ -692,11 +700,49 @@ namespace Ink_Canvas
                                                        inkCanvas.Strokes.Contains(straightStrokeForHandwritingKey)
                                 ? straightStrokeForHandwritingKey
                                 : e.Stroke;
+                            if (ShapeRecognitionRouter.FromSettingsInt(Settings.InkToShape.ShapeRecognitionEngine) ==
+                                    ShapeRecognitionEngineMode.GeometryRecognition &&
+                                geometryActiveStroke != null &&
+                                inkCanvas.Strokes.Contains(geometryActiveStroke) &&
+                                !newStrokes.Contains(geometryActiveStroke))
+                            {
+                                newStrokes.Add(geometryActiveStroke);
+                                while (newStrokes.Count > maxShapeContext)
+                                {
+                                    int removeIndex = newStrokes.IndexOf(geometryActiveStroke) == 0 ? 1 : 0;
+                                    newStrokes.RemoveAt(removeIndex);
+                                }
+                            }
+
                             var geometryResult = InkGeometryRecognitionResult.Empty;
                             try
                             {
                                 if (Settings.InkToShape.EnableSolidGeometryRecognition)
                                 {
+                                    var selectedSolidEngine = ShapeRecognitionRouter.FromSettingsInt(
+                                        Settings.InkToShape.ShapeRecognitionEngine);
+                                    if (selectedSolidEngine == ShapeRecognitionEngineMode.GeometryRecognition)
+                                    {
+                                        int backendWindow = Math.Max(5, Math.Min(80,
+                                            Settings.InkToShape.SolidGeometryContextStrokeCount));
+                                        var backendSnapshot = new StrokeCollection();
+                                        int backendStart = Math.Max(0, inkCanvas.Strokes.Count - backendWindow);
+                                        for (int i = backendStart; i < inkCanvas.Strokes.Count; i++)
+                                            backendSnapshot.Add(inkCanvas.Strokes[i]);
+                                        if (!backendSnapshot.Contains(geometryActiveStroke))
+                                            backendSnapshot.Add(geometryActiveStroke);
+
+                                        geometryResult = await GeometryRecognitionWpfBackend.Recognize3DAsync(
+                                            backendSnapshot,
+                                            geometryActiveStroke,
+                                            inkCanvas.Dispatcher,
+                                            Settings.InkToShape.SolidGeometryEnableCuboid,
+                                            Settings.InkToShape.SolidGeometryEnableSquarePyramid,
+                                            Settings.InkToShape.SolidGeometryEnableTriangularPrism,
+                                            Settings.InkToShape.SolidGeometryEnableTetrahedron).ConfigureAwait(true);
+                                    }
+                                    else
+                                    {
                                     // 先运行低开销的本地图结构识别。只有纯几何证据不足时才调用
                                     // WinRT/IACore，避免每次收笔都启动双引擎分析。
                                     geometryResult = InkGeometrySemanticRecognizer.Recognize(
@@ -833,6 +879,7 @@ namespace Ink_Canvas
                                                 backendHints);
                                         }
                                     }
+                                    }
                                 }
                             }
                             catch (Exception geometryException)
@@ -924,7 +971,7 @@ namespace Ink_Canvas
                                         geometryActiveStroke);
                                     newStrokes = new StrokeCollection();
                                     LogHelper.WriteLogToFile(
-                                        $"[几何语义] 识别并纠正立体图形：{geometryResult.SolidType}，上下文笔画={geometryResult.ContextStrokeCount}，拓扑规则评分={geometryResult.TopologyScore:P0}",
+                                        $"[几何语义] 引擎={geometryResult.BackendName}，识别并纠正立体图形：{geometryResult.SolidType}，上下文笔画={geometryResult.ContextStrokeCount}，置信度={geometryResult.TopologyScore:P0}",
                                         LogHelper.LogType.Info);
                                     return;
                                 }
@@ -944,11 +991,18 @@ namespace Ink_Canvas
                             else
                             {
                                 var strokeReco = new StrokeCollection();
-                                result = await InkRecognizeHelper.RecognizeShapeUnifiedAsync(newStrokes, shapeMode);
+                                result = shapeMode == ShapeRecognitionEngineMode.GeometryRecognition
+                                    ? await GeometryRecognitionWpfBackend.Recognize2DAsync(newStrokes, inkCanvas.Dispatcher, geometryActiveStroke).ConfigureAwait(true)
+                                    : await InkRecognizeHelper.RecognizeShapeUnifiedAsync(newStrokes, shapeMode).ConfigureAwait(true);
                                 for (var i = newStrokes.Count - 1; i >= 0; i--)
                                 {
                                     strokeReco.Add(newStrokes[i]);
-                                    var newResult = await InkRecognizeHelper.RecognizeShapeUnifiedAsync(strokeReco, shapeMode);
+                                    var newResult = shapeMode == ShapeRecognitionEngineMode.GeometryRecognition
+                                        ? await GeometryRecognitionWpfBackend.Recognize2DAsync(
+                                            strokeReco,
+                                            inkCanvas.Dispatcher,
+                                            strokeReco.Contains(geometryActiveStroke) ? geometryActiveStroke : null).ConfigureAwait(true)
+                                        : await InkRecognizeHelper.RecognizeShapeUnifiedAsync(strokeReco, shapeMode).ConfigureAwait(true);
                                     if (newResult.IsSuccess &&
                                         (newResult.ShapeName == "Circle" || newResult.ShapeName == "Ellipse"))
                                     {
@@ -961,14 +1015,22 @@ namespace Ink_Canvas
                             if (!result.IsSuccess)
                                 return;
 
-                            // 拟合度门禁：吻合度过低保留原笔画，不强行纠正（涂鸦误判为形状的主修复点）
-                            if (!PassesShapeFitGate(result))
+                            // GeometryRecognition 的多笔图形需要容忍一定的端点缺口与手绘偏差；
+                            // 仍保留拟合度门禁，防止降低候选置信度后把随手涂鸦替换成规则图形。
+                            if (!PassesShapeFitGate(result, shapeMode))
                                 return;
+
+                            double minimumPolygonExtent = (shapeMode ==
+                                ShapeRecognitionEngineMode.GeometryRecognition ? 70.0 : 100.0) *
+                                GetResolutionScale();
+                            double minimumRoundExtent = (shapeMode ==
+                                ShapeRecognitionEngineMode.GeometryRecognition ? 60.0 : 75.0) *
+                                GetResolutionScale();
 
                             if (result.ShapeName == "Circle" &&
                                 Settings.InkToShape.IsInkToShapeRounded)
                             {
-                                if (result.ShapeWidth > 75 * GetResolutionScale())
+                                if (result.ShapeWidth > minimumRoundExtent)
                                 {
                                     foreach (var circle in circles)
                                         //判断是否画同心圆
@@ -1036,7 +1098,7 @@ namespace Ink_Canvas
                                 result.Centroid = new Point((p[0].X + p[2].X) / 2, (p[0].Y + p[2].Y) / 2);
                                 var needRotation = true;
 
-                                if (result.ShapeWidth > 75 * GetResolutionScale() || (result.ShapeHeight > 75 * GetResolutionScale() && p.Count == 4))
+                                if (result.ShapeWidth > minimumRoundExtent || (result.ShapeHeight > minimumRoundExtent && p.Count == 4))
                                 {
                                     var iniP = new Point(result.Centroid.X - result.ShapeWidth / 2,
                                         result.Centroid.Y - result.ShapeHeight / 2);
@@ -1163,9 +1225,9 @@ namespace Ink_Canvas
                             {
                                 var p = result.HotPoints;
                                 if ((Math.Max(Math.Max(p[0].X, p[1].X), p[2].X) -
-                                     Math.Min(Math.Min(p[0].X, p[1].X), p[2].X) >= 100 * GetResolutionScale() ||
+                                     Math.Min(Math.Min(p[0].X, p[1].X), p[2].X) >= minimumPolygonExtent ||
                                      Math.Max(Math.Max(p[0].Y, p[1].Y), p[2].Y) -
-                                     Math.Min(Math.Min(p[0].Y, p[1].Y), p[2].Y) >= 100 * GetResolutionScale()) &&
+                                     Math.Min(Math.Min(p[0].Y, p[1].Y), p[2].Y) >= minimumPolygonExtent) &&
                                     result.HotPoints.Count == 3)
                                 {
                                     //纠正垂直与水平关系
@@ -1202,11 +1264,11 @@ namespace Ink_Canvas
                                      Settings.InkToShape.IsInkToShapeRectangle)
                             {
                                 var p = result.HotPoints;
-                                if ((Math.Max(Math.Max(Math.Max(p[0].X, p[1].X), p[2].X), p[3].X) -
-                                     Math.Min(Math.Min(Math.Min(p[0].X, p[1].X), p[2].X), p[3].X) >= 100 * GetResolutionScale() ||
+                                if (result.HotPoints != null && result.HotPoints.Count == 4 &&
+                                    (Math.Max(Math.Max(Math.Max(p[0].X, p[1].X), p[2].X), p[3].X) -
+                                     Math.Min(Math.Min(Math.Min(p[0].X, p[1].X), p[2].X), p[3].X) >= minimumPolygonExtent ||
                                      Math.Max(Math.Max(Math.Max(p[0].Y, p[1].Y), p[2].Y), p[3].Y) -
-                                     Math.Min(Math.Min(Math.Min(p[0].Y, p[1].Y), p[2].Y), p[3].Y) >= 100 * GetResolutionScale()) &&
-                                    result.HotPoints.Count == 4)
+                                     Math.Min(Math.Min(Math.Min(p[0].Y, p[1].Y), p[2].Y), p[3].Y) >= minimumPolygonExtent))
                                 {
                                     //纠正垂直与水平关系
                                     var newPoints = FixPointsDirection(p[0], p[1]);
@@ -1301,6 +1363,17 @@ namespace Ink_Canvas
         /// 3. 如果原始笔画仍然存在于画布中且平滑后的笔画不同，则替换原始笔画
         /// 4. 捕获并记录可能的异常
         /// </remarks>
+        private void ReplaceShapeRecognitionContextStroke(Stroke originalStroke, Stroke replacementStroke)
+        {
+            if (originalStroke == null || replacementStroke == null ||
+                ReferenceEquals(originalStroke, replacementStroke))
+                return;
+
+            int contextIndex = newStrokes.IndexOf(originalStroke);
+            if (contextIndex >= 0 && !newStrokes.Contains(replacementStroke))
+                newStrokes[contextIndex] = replacementStroke;
+        }
+
         private async Task ProcessStrokeAsync(Stroke originalStroke)
         {
             try
@@ -1335,6 +1408,7 @@ namespace Ink_Canvas
                             inkCanvas.Strokes.Add(smoothed);
                             _currentCommitType = CommitReason.UserInput;
                         }
+                        ReplaceShapeRecognitionContextStroke(original, smoothed);
                         // 平滑后的识别快照由回调在画布替换完成后生成，避免防抖线程读取平滑前的旧点。
                         MigrateHandwritingBeautifyCanvasStrokeReference(original, smoothed);
                         UpdateHandwritingBeautifyRecognitionSnapshot(smoothed);
@@ -2772,13 +2846,11 @@ namespace Ink_Canvas
         }
 
         /// <summary>
-        /// 形状纠正拟合度门禁：把 WinRT/IACore 识别出的理想形状与原始笔画对比，
-        /// 吻合度过低则返回 false（消费端 return，保留原笔画而不强行纠正）。
-        /// 任一度量异常或数据不足时 fail-open 返回 true，避免度量 bug 静默关掉整个形状纠正。
-        /// 阈值固定为默认严格度（等价 strictness=0.5）：多边形归一化残差 ≤0.20，
-        /// 椭圆代数残差 mean|q| ≤0.25 且闭合度 ≤0.25。
+        /// 形状纠正拟合度门禁：比较识别出的理想形状与原始笔画，避免把随手涂鸦强行替换。
+        /// 任一度量异常或数据不足时 fail-open 返回 true，避免度量问题静默关闭形状纠正。
+        /// GeometryRecognition 使用适合多笔闭合轮廓的残差阈值；WinRT/IACore 保持原有严格度。
         /// </summary>
-        private bool PassesShapeFitGate(InkShapeRecognitionResult result)
+        private bool PassesShapeFitGate(InkShapeRecognitionResult result, ShapeRecognitionEngineMode shapeMode)
         {
             if (result == null || !result.IsSuccess || result.StrokesToRemove == null || result.StrokesToRemove.Count == 0)
                 return true; // 上游已 IsSuccess 判过；到这里说明可放行
@@ -2823,6 +2895,15 @@ namespace Ink_Canvas
                         return true; // 反推失败→不拦，交给既有逻辑
 
                     var residual = MeasureEllipseAlgebraicResidual(result.StrokesToRemove, centroid, a, b, thetaRad);
+                    if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
+                    {
+                        // GeometryRecognition emits round candidates from a closed graph
+                        // contour assembled from the source arcs. The legacy openness
+                        // metric concatenates separate strokes as if pen-up gaps were
+                        // drawn segments, so it incorrectly rejects valid multi-stroke loops.
+                        return residual <= 0.32;
+                    }
+
                     var openness = MeasureOpennessRatio(result.StrokesToRemove);
                     return residual <= 0.25 && openness <= 0.25;
                 }
@@ -2835,7 +2916,10 @@ namespace Ink_Canvas
                     if (result.HotPoints == null || result.HotPoints.Count < 3)
                         return true;
                     var residual = MeasurePolygonFitResidual(result.StrokesToRemove, result.HotPoints, out _);
-                    return residual <= 0.20;
+                    double maximumResidual = shapeMode == ShapeRecognitionEngineMode.GeometryRecognition
+                        ? 0.28
+                        : 0.20;
+                    return residual <= maximumResidual;
                 }
 
                 return true;

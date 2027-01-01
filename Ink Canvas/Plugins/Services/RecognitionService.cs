@@ -17,6 +17,8 @@ namespace Ink_Canvas.Plugins
         {
             PluginRecognitionEngine.IACore => ShapeRecognitionEngineMode.IACore,
             PluginRecognitionEngine.WinRT => ShapeRecognitionEngineMode.WinRT,
+            PluginRecognitionEngine.GeometryRecognition => ShapeRecognitionEngineMode.GeometryRecognition,
+            PluginRecognitionEngine.GeometryRecognition => ShapeRecognitionEngineMode.GeometryRecognition,
             _ => ShapeRecognitionEngineMode.Auto,
         };
 

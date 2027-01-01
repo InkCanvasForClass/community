@@ -29,6 +29,25 @@ jobs:
       - name: Run geometry semantic regressions
         run: dotnet run --project InkCanvas.Calibration.Tests/InkCanvas.Calibration.Tests.csproj -c Debug -p:Platform=x64 -- --geometry-only
 
+      - name: Report restored GeometryRecognition lock hashes
+        if: always() && github.event_name == 'pull_request' && github.head_ref == 'feat/net6-geometryrecognition-0.3.0'
+        shell: pwsh
+        run: |
+          $lockPath = "Ink Canvas/packages.lock.json"
+          if (-not (Test-Path $lockPath)) { throw "packages.lock.json was not generated." }
+          $lock = Get-Content $lockPath -Raw | ConvertFrom-Json
+          foreach ($framework in $lock.dependencies.PSObject.Properties) {
+            foreach ($id in @("GeometryRecognition", "GeometryRecognition.Wpf")) {
+              $entry = $framework.Value.PSObject.Properties[$id]
+              if ($entry) {
+                $package = $entry.Value
+                Write-Host ("LOCK " + $framework.Name + " " + $id +
+                  " resolved=" + $package.resolved +
+                  " contentHash=" + $package.contentHash)
+              }
+            }
+          }
+
   palm-eraser-regression:
     name: Palm Eraser Undo Regression (offline x64)
     runs-on: windows-latest

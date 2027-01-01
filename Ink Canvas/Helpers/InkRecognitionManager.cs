@@ -63,12 +63,20 @@ namespace Ink_Canvas.Helpers
             StrokeCollection strokes,
             ShapeRecognitionEngineMode mode)
         {
-            EnsureInitialized();
-            if (!_isInitialized || strokes == null || strokes.Count == 0)
+            if (strokes == null || strokes.Count == 0)
                 return Task.FromResult(InkShapeRecognitionResult.Empty);
 
             try
             {
+                // GeometryRecognition is independent of the optional WinRT/IACore
+                // capability probe; selecting it must not be blocked by WinRT startup.
+                if (mode == ShapeRecognitionEngineMode.GeometryRecognition)
+                    return GeometryRecognitionWpfBackend.Recognize2DAsync(strokes);
+
+                EnsureInitialized();
+                if (!_isInitialized)
+                    return Task.FromResult(InkShapeRecognitionResult.Empty);
+
                 if (ShapeRecognitionRouter.ResolveUseWinRt(mode)
                     && WinRtInkShapeRecognizer.IsApiAvailable)
                 {
@@ -168,7 +176,7 @@ namespace Ink_Canvas.Helpers
             try
             {
                 // 文字引擎跟随形状引擎：IACore 形状 → IACore 文字(IPC)；WinRT/Auto 形状 → WinRT 文字。
-                if (!ShapeRecognitionRouter.ResolveUseWinRt(mode))
+                if (!ShapeRecognitionRouter.ResolveUseWinRtForHandwriting(mode))
                 {
                     // IACore 文字识别：走 IPC 辅助进程（IAWinFX InkAnalyzer + AnalysisHintNode）。
                     // 辅助进程不可用或识别失败时回落 WinRT（若可用），保证功能不丢失。
@@ -228,11 +236,18 @@ namespace Ink_Canvas.Helpers
                        || shapeName.Contains("Rectangle") || shapeName.Contains("Diamond")
                        || shapeName.Contains("Parallelogram") || shapeName.Contains("Square")
                        || shapeName.Contains("Ellipse") || shapeName.Contains("Line")
-                       || shapeName.Contains("Arrow"));
+                       || shapeName.Contains("Arrow") || shapeName.Contains("Arc")
+                       || shapeName.Contains("Trapezoid") || shapeName.Contains("Quadrilateral")
+                       || shapeName.Contains("Polygon"));
         }
 
         public string GetSystemInfo()
         {
+            var selectedMode = ShapeRecognitionRouter.FromSettingsInt(
+                Ink_Canvas.Windows.SettingsViews.Helpers.SettingsManager.Settings?.InkToShape?.ShapeRecognitionEngine ?? 0);
+            if (selectedMode == ShapeRecognitionEngineMode.GeometryRecognition)
+                return "GeometryRecognition 0.3.0 (WPF InkCanvas · 2D + 3D)";
+
             if (_isModernSystemAvailable)
                 return $"现代化墨迹识别系统 (Windows Runtime API) - 进程架构: {Environment.Is64BitProcess}";
             if (IpcIACoreClient.Instance.IsAvailable)

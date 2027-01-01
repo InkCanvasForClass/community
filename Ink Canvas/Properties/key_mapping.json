@@ -4395,6 +4395,10 @@
                                      "NewKey":  "InkRecog_ShapeEngineHint",
                                      "Group":  "CanvasStrings"
                                  },
+    "InkRecog_ShapeEngineGeometryRecognition":  {
+                                                  "NewKey":  "InkRecog_ShapeEngineGeometryRecognition",
+                                                  "Group":  "CanvasStrings"
+                                              },
     "Startup_NoFocusModeHint":  {
                                     "NewKey":  "NoFocusModeHint",
                                     "Group":  "StartupStrings"
