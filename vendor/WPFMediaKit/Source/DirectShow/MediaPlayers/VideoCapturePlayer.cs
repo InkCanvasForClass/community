@@ -577,7 +577,7 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
 
                 if (EnableRawFrameOutput)
                 {
-                    SetupRawFrameOutput();
+                    SetupRawFrameOutput(graphBuilder);
                 }
                 else
                 {
@@ -775,9 +775,9 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
             if (!DisableMjpegAsDefault
                 && TrySetVideoFormat(
                     capGraph, m_captureDevice, MediaSubType.MJPG,
-                    DesiredWidth, DesiredHeight, FPS)
-                && AddLavVideoDecoder())
+                    DesiredWidth, DesiredHeight, FPS))
             {
+                AddLavVideoDecoder();
                 m_rawCaptureSubType = MediaSubType.RGB32;
                 ActiveVideoSubType = "MJPG";
                 return;
@@ -1340,7 +1340,7 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
             DsError.ThrowExceptionForHR(hr);
         }
 
-        private void SetupRawFrameOutput()
+        private void SetupRawFrameOutput(ICaptureGraphBuilder2 graphBuilder)
         {
             m_sampleGrabberFilter = (IBaseFilter)new SampleGrabber();
             m_sampleGrabber = (ISampleGrabber)m_sampleGrabberFilter;
@@ -1354,6 +1354,7 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
             m_renderer = nullRenderer;
 
             bool connected = false;
+            bool usedLav = false;
             if (m_lavVideoDecoder != null)
             {
                 try
@@ -1361,6 +1362,7 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
                     connected =
                         ConnectFilters(m_captureDevice, m_lavVideoDecoder, m_graph)
                         && ConnectFilters(m_lavVideoDecoder, m_sampleGrabberFilter, m_graph);
+                    usedLav = connected;
                 }
                 catch
                 {
@@ -1376,6 +1378,23 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
                 try { Marshal.FinalReleaseComObject(failedDecoder); } catch { }
             }
 
+            if (!connected && graphBuilder != null)
+            {
+                try
+                {
+                    connected = graphBuilder.RenderStream(
+                        PinCategory.Capture,
+                        MediaType.Video,
+                        m_captureDevice,
+                        null,
+                        m_sampleGrabberFilter) >= 0;
+                }
+                catch
+                {
+                    connected = false;
+                }
+            }
+
             if (!connected
                 && !ConnectFilters(m_captureDevice, m_sampleGrabberFilter, m_graph))
             {
@@ -1388,7 +1407,7 @@ namespace WPFMediaKit.DirectShow.MediaPlayers
                     "Unable to connect the raw frame SampleGrabber to NullRenderer.");
             }
 
-            ActiveDecoderName = connected ? "LAV" : "System";
+            ActiveDecoderName = usedLav ? "LAV" : "System";
             ReadRawFrameFormat();
         }
 

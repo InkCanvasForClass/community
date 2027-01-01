@@ -11,7 +11,7 @@
 .\InkCanvas.VideoPipelineBenchmark.exe
 ```
 
-无参数时默认运行完整套件，并自动选择第一个非虚拟摄像头。若机器上有多个摄像头：
+无参数时默认运行完整套件，并遍历所有非虚拟摄像头。也可只指定一枚摄像头：
 
 ```powershell
 .\InkCanvas.VideoPipelineBenchmark.exe --camera "USB Video Device"
@@ -37,7 +37,8 @@
 完整套件包含：
 
 1. `D3D11` 适配器、Feature Level、解码 profile 和 VideoProcessor 能力；
-2. Media Foundation 硬件 MJPEG 解码 MFT 与 `D3D11Aware` 探测；
+2. Media Foundation 硬件 MJPEG 解码 MFT、`D3D11Aware` 及实际
+   `MFT_MESSAGE_SET_D3D_MANAGER` 握手结果；
 3. 所有 DirectShow 摄像头格式枚举（含上下翻转标记）；
 4. 真实采集回调矩阵：`SampleCB` 无拷贝、`SampleCB` 环形拷贝、
    `BufferCB` 内部拷贝 + 环形拷贝，统计帧率、间隔抖动、回调和带宽；

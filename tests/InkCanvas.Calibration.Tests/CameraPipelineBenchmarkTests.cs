@@ -147,29 +147,33 @@ namespace InkCanvas.Calibration.Tests
             ProbeMediaFoundationMjpeg();
             Console.WriteLine();
 
-            string camera = ArgumentValue(args, "--camera");
-            if (string.IsNullOrWhiteSpace(camera)
-                || string.Equals(camera, "auto", StringComparison.OrdinalIgnoreCase))
+            string requestedCamera = ArgumentValue(args, "--camera");
+            List<string> cameras = GetRealCameraNames();
+            if (!string.IsNullOrWhiteSpace(requestedCamera)
+                && !string.Equals(requestedCamera, "all", StringComparison.OrdinalIgnoreCase))
             {
-                camera = AutoSelectCamera();
+                cameras = string.Equals(
+                    requestedCamera, "auto", StringComparison.OrdinalIgnoreCase)
+                    ? cameras.Take(1).ToList()
+                    : new List<string> { requestedCamera };
             }
 
-            HashSet<string> advertised = string.IsNullOrWhiteSpace(camera)
-                ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-                : EnumerateDirectShowFormats(camera);
-            if (!string.IsNullOrWhiteSpace(camera))
+            string[] captureModes =
             {
+                "samplecb-noop",
+                "samplecb-copy",
+                "buffercb-copy"
+            };
+            int captureSeconds = Math.Clamp(seconds, 2, 3);
+            foreach (string camera in cameras)
+            {
+                HashSet<string> advertised = EnumerateDirectShowFormats(camera);
+                if (advertised.Count == 0)
+                    continue;
                 Console.WriteLine();
                 string[] formats = ArgumentValue(args, "--format") is { } requestedFormat
                     ? new[] { requestedFormat }
                     : GetCaptureFormats(advertised);
-                string[] captureModes =
-                {
-                    "samplecb-noop",
-                    "samplecb-copy",
-                    "buffercb-copy"
-                };
-                int captureSeconds = Math.Clamp(seconds, 2, 3);
                 foreach (string formatName in formats)
                 {
                     Guid? subtype = ParseSubtype(formatName);
@@ -243,13 +247,18 @@ namespace InkCanvas.Calibration.Tests
 
         private static string AutoSelectCamera()
         {
+            return GetRealCameraNames().FirstOrDefault();
+        }
+
+        private static List<string> GetRealCameraNames()
+        {
             DsDevice[] devices = DsDevice.GetDevicesOfCat(FilterCategory.VideoInputDevice);
             Console.WriteLine("== DirectShow video devices ==");
             foreach (DsDevice device in devices)
                 Console.WriteLine("  " + device.Name);
+            var result = new List<string>();
             if (devices.Length == 0)
-                return null;
-
+                return result;
             string[] virtualMarkers =
             {
                 "OBS", "DroidCam", "Kwai", "Virtual", "GameViewer", "ManyCam", "Snap Camera"
@@ -259,9 +268,11 @@ namespace InkCanvas.Calibration.Tests
                 bool isVirtual = virtualMarkers.Any(marker =>
                     device.Name.IndexOf(marker, StringComparison.OrdinalIgnoreCase) >= 0);
                 if (!isVirtual)
-                    return device.Name;
+                    result.Add(device.Name);
             }
-            return devices[0].Name;
+            if (result.Count == 0)
+                result.Add(devices[0].Name);
+            return result;
         }
 
         private static string[] GetCaptureFormats(HashSet<string> advertised)
@@ -415,17 +426,60 @@ namespace InkCanvas.Calibration.Tests
         {
             Console.WriteLine();
             Console.WriteLine("== Media Foundation MJPEG decoder MFTs ==");
+            int coHr = CoInitializeEx(IntPtr.Zero, 0);
+            bool shouldUninitializeCom = coHr >= 0;
             const uint mfVersion = 0x00020070;
             int hr = MFStartup(mfVersion, 0);
             if (hr < 0)
             {
                 Console.WriteLine($"  MFStartup failed: 0x{hr:X8}");
+                if (shouldUninitializeCom)
+                    CoUninitialize();
                 return;
             }
 
             IntPtr activateArray = IntPtr.Zero;
+            ID3D11Device handshakeDevice = null;
+            ID3D11DeviceContext handshakeContext = null;
+            IntPtr deviceManager = IntPtr.Zero;
             try
             {
+                if (TryCreateHandshakeD3DDevice(
+                        out handshakeDevice, out handshakeContext))
+                {
+                    try
+                    {
+                        int managerHr = MFCreateDXGIDeviceManager(
+                            out uint resetToken, out deviceManager);
+                        if (managerHr >= 0 && deviceManager != IntPtr.Zero)
+                        {
+                            int resetHr = GetComResetDevice(deviceManager)(
+                                deviceManager,
+                                handshakeDevice.NativePointer,
+                                resetToken);
+                            if (resetHr < 0)
+                            {
+                                Console.WriteLine(
+                                    $"  D3D11 device manager ResetDevice failed: 0x{resetHr:X8}");
+                                ReleaseComPointer(deviceManager);
+                                deviceManager = IntPtr.Zero;
+                            }
+                        }
+                        else
+                        {
+                            Console.WriteLine(
+                                $"  MFCreateDXGIDeviceManager failed: 0x{managerHr:X8}");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine(
+                            "  D3D11 device manager unavailable: " + ex.Message);
+                    }
+                }
+                Console.WriteLine(
+                    $"  d3d11DeviceManager={(deviceManager != IntPtr.Zero ? "ready" : "unavailable")}");
+
                 Guid category = MftCategoryVideoDecoder;
                 hr = MFTEnumEx(
                     ref category,
@@ -469,7 +523,8 @@ namespace InkCanvas.Calibration.Tests
                         if (d3d11Aware != 0)
                             d3d11Candidates++;
                         Console.WriteLine(
-                            $"  MFT={name} d3d11Aware={d3d11Aware} async={isAsync}");
+                            $"  MFT={name} d3d11Aware={d3d11Aware} async={isAsync} " +
+                            ProbeTransformD3D11Handshake(activate, deviceManager));
                     }
                     catch (Exception ex)
                     {
@@ -489,7 +544,95 @@ namespace InkCanvas.Calibration.Tests
             {
                 if (activateArray != IntPtr.Zero)
                     Marshal.FreeCoTaskMem(activateArray);
+                ReleaseComPointer(deviceManager);
+                handshakeContext?.Dispose();
+                handshakeDevice?.Dispose();
                 MFShutdown();
+                if (shouldUninitializeCom)
+                    CoUninitialize();
+            }
+        }
+
+        private static bool TryCreateHandshakeD3DDevice(
+            out ID3D11Device device,
+            out ID3D11DeviceContext context)
+        {
+            FeatureLevel[] levels =
+            {
+                FeatureLevel.Level_11_1,
+                FeatureLevel.Level_11_0,
+                FeatureLevel.Level_10_1,
+                FeatureLevel.Level_10_0
+            };
+            Result hr = Vortice.Direct3D11.D3D11.D3D11CreateDevice(
+                null,
+                DriverType.Hardware,
+                DeviceCreationFlags.BgraSupport,
+                levels,
+                out device,
+                out _,
+                out context);
+            if (hr.Failure)
+            {
+                hr = Vortice.Direct3D11.D3D11.D3D11CreateDevice(
+                    null,
+                    DriverType.Hardware,
+                    DeviceCreationFlags.BgraSupport,
+                    levels.Skip(1).ToArray(),
+                    out device,
+                    out _,
+                    out context);
+            }
+            if (hr.Success && device != null && context != null)
+                return true;
+            context?.Dispose();
+            device?.Dispose();
+            context = null;
+            device = null;
+            return false;
+        }
+
+        private static string ProbeTransformD3D11Handshake(
+            IntPtr activate,
+            IntPtr deviceManager)
+        {
+            if (deviceManager == IntPtr.Zero)
+                return "d3d11Handshake=unavailable";
+            IntPtr transform = IntPtr.Zero;
+            IntPtr attributes = IntPtr.Zero;
+            try
+            {
+                Guid iidTransform = MftTransformIid;
+                int hr = GetComActivateObject(activate)(
+                    activate, ref iidTransform, out transform);
+                if (hr < 0 || transform == IntPtr.Zero)
+                    return $"d3d11Handshake=activate-0x{hr:X8}";
+
+                hr = GetComGetAttributes(transform)(transform, out attributes);
+                if (hr >= 0 && attributes != IntPtr.Zero)
+                {
+                    Guid unlock = MfTransformAsyncUnlock;
+                    GetComSetUInt32(attributes)(attributes, ref unlock, 1);
+                    ReleaseComPointer(attributes);
+                    attributes = IntPtr.Zero;
+                }
+
+                int messageHr = GetComProcessMessage(transform)(
+                    transform,
+                    2, // MFT_MESSAGE_SET_D3D_MANAGER
+                    (UIntPtr)deviceManager);
+                return messageHr >= 0
+                    ? $"d3d11Handshake=ok(0x{messageHr:X8})"
+                    : $"d3d11Handshake=failed(0x{messageHr:X8})";
+            }
+            catch (Exception ex)
+            {
+                return "d3d11Handshake=exception:" + ex.Message;
+            }
+            finally
+            {
+                ReleaseComPointer(attributes);
+                ReleaseComPointer(transform);
             }
         }
 
@@ -663,7 +806,7 @@ namespace InkCanvas.Calibration.Tests
             Console.WriteLine(
                 $"  negotiated={session.Width}x{session.Height} " +
                 $"{session.Fps:F3} fps subtype={FormatName(session.NegotiatedSubtype)} " +
-                $"stride={session.Stride} buffer={session.BufferBytes} bytes");
+                $"stride={session.Stride} ringCapacity={session.BufferBytes} bytes");
             session.Start();
             Thread.Sleep(TimeSpan.FromSeconds(Math.Max(1, seconds)));
             CaptureStats stats = session.StopAndSnapshot();
@@ -1027,7 +1170,9 @@ namespace InkCanvas.Calibration.Tests
                     }
                     grabber.SetOneShot(false);
 
-                    int bufferBytes = Math.Max(1, selectedInfo.Stride * selectedInfo.Height);
+                    int bufferBytes = subtype == MediaSubType.MJPG
+                        ? 32 * 1024 * 1024
+                        : Math.Max(1, selectedInfo.Stride * selectedInfo.Height);
                     var callback = new CaptureCallback(copyFrame, bufferBytes);
                     hr = grabber.SetCallback(callback, bufferCallback ? 1 : 0);
                     if (hr < 0)
@@ -1444,6 +1589,10 @@ namespace InkCanvas.Calibration.Tests
             new Guid("206b4fc8-fcf9-4c51-afe3-9764369e33a0");
         private static readonly Guid MfTransformAsync =
             new Guid("f81a699a-649a-497d-8c73-29f8fed6ad7a");
+        private static readonly Guid MftTransformIid =
+            new Guid("bf94c121-5b05-4e6f-8000-ba598961414d");
+        private static readonly Guid MfTransformAsyncUnlock =
+            new Guid("e5666d6b-3422-4eb6-a421-da7db1f8e207");
 
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         private delegate int ComGetUInt32Delegate(
@@ -1461,6 +1610,78 @@ namespace InkCanvas.Calibration.Tests
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         private delegate uint ComReleaseDelegate(IntPtr self);
 
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate int ComResetDeviceDelegate(
+            IntPtr self,
+            IntPtr device,
+            uint resetToken);
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate int ComActivateObjectDelegate(
+            IntPtr self,
+            ref Guid iid,
+            out IntPtr instance);
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate int ComGetAttributesDelegate(
+            IntPtr self,
+            out IntPtr attributes);
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate int ComSetUInt32Delegate(
+            IntPtr self,
+            ref Guid key,
+            uint value);
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate int ComProcessMessageDelegate(
+            IntPtr self,
+            uint message,
+            UIntPtr parameter);
+
+        private static ComResetDeviceDelegate GetComResetDevice(IntPtr comObject)
+        {
+            IntPtr vtbl = Marshal.ReadIntPtr(comObject);
+            IntPtr function = Marshal.ReadIntPtr(vtbl, 7 * IntPtr.Size);
+            return Marshal.GetDelegateForFunctionPointer<ComResetDeviceDelegate>(
+                function);
+        }
+
+        private static ComActivateObjectDelegate GetComActivateObject(
+            IntPtr comObject)
+        {
+            IntPtr vtbl = Marshal.ReadIntPtr(comObject);
+            IntPtr function = Marshal.ReadIntPtr(vtbl, 33 * IntPtr.Size);
+            return Marshal.GetDelegateForFunctionPointer<ComActivateObjectDelegate>(
+                function);
+        }
+
+        private static ComGetAttributesDelegate GetComGetAttributes(
+            IntPtr comObject)
+        {
+            IntPtr vtbl = Marshal.ReadIntPtr(comObject);
+            IntPtr function = Marshal.ReadIntPtr(vtbl, 8 * IntPtr.Size);
+            return Marshal.GetDelegateForFunctionPointer<ComGetAttributesDelegate>(
+                function);
+        }
+
+        private static ComSetUInt32Delegate GetComSetUInt32(IntPtr comObject)
+        {
+            IntPtr vtbl = Marshal.ReadIntPtr(comObject);
+            IntPtr function = Marshal.ReadIntPtr(vtbl, 21 * IntPtr.Size);
+            return Marshal.GetDelegateForFunctionPointer<ComSetUInt32Delegate>(
+                function);
+        }
+
+        private static ComProcessMessageDelegate GetComProcessMessage(
+            IntPtr comObject)
+        {
+            IntPtr vtbl = Marshal.ReadIntPtr(comObject);
+            IntPtr function = Marshal.ReadIntPtr(vtbl, 23 * IntPtr.Size);
+            return Marshal.GetDelegateForFunctionPointer<ComProcessMessageDelegate>(
+                function);
+        }
+
         [DllImport("mfplat.dll")]
         private static extern int MFStartup(uint version, uint flags);
 
@@ -1475,5 +1696,18 @@ namespace InkCanvas.Calibration.Tests
             IntPtr outputType,
             out IntPtr activateArray,
             out uint count);
+
+        [DllImport("mfplat.dll")]
+        private static extern int MFCreateDXGIDeviceManager(
+            out uint resetToken,
+            out IntPtr deviceManager);
+
+        [DllImport("ole32.dll")]
+        private static extern int CoInitializeEx(
+            IntPtr reserved,
+            uint coInit);
+
+        [DllImport("ole32.dll")]
+        private static extern void CoUninitialize();
     }
 }
