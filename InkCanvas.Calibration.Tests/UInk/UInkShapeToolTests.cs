@@ -87,6 +87,16 @@ namespace InkCanvas.Calibration.Tests.UInk
                 if (stored == null) continue;
                 c.Equal(item.Kind, stored.Kind, item.Kind + " preserves construction kind");
                 c.Equal(definition.ObjectId, stored.ObjectId, item.Kind + " preserves stable object identity");
+                var serializedInk = UInkConversion.StrokeToInk(objectStrokes[0]);
+                c.That(serializedInk.Extra != null &&
+                       serializedInk.Extra.ContainsKey(GeometryConstructionStroke.ExtraKey),
+                    item.Kind + " metadata is written to the UInk extension field");
+                var restoredStroke = UInkConversion.InkToStroke(serializedInk);
+                c.That(GeometryConstructionStroke.TryRead(restoredStroke, out var restoredDefinition),
+                    item.Kind + " metadata is restored when loading UInk");
+                if (restoredDefinition != null)
+                    c.Equal(definition.ObjectId, restoredDefinition.ObjectId,
+                        item.Kind + " retains its selectable identity after UInk roundtrip");
 
                 foreach (Stroke member in objectStrokes)
                 {
