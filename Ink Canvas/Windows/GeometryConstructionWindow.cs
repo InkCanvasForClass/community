@@ -420,21 +420,44 @@ namespace Ink_Canvas.Windows
             if (_draggingHandle > 0 && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
                 point = SnapFromOrigin(_handles[0].Position, point);
 
-            if (_kind == GeometryConstructionKind.Ellipse && _draggingHandle == 2 && _handles.Count >= 2)
+            Point previous = _handles[_draggingHandle].Position;
+            if (_draggingHandle == 0)
             {
-                Point center = _handles[0].Position;
-                Vector major = _handles[1].Position - center;
-                Vector focus = point - center;
-                double limit = Math.Max(3, major.Length * 0.97);
-                if (focus.Length > limit)
-                {
-                    focus.Normalize();
-                    point = center + focus * limit;
-                }
+                // Moving the base handle translates the whole construction instead of deforming it.
+                Vector offset = point - previous;
+                foreach (var handle in _handles)
+                    handle.Position += offset;
+            }
+            else
+            {
+                _handles[_draggingHandle].Position = point;
+                ConstrainDependentHandles();
             }
 
-            _handles[_draggingHandle].Position = point;
             RenderPreview();
+        }
+
+        private void ConstrainDependentHandles()
+        {
+            if (_handles.Count < 3 ||
+                (_kind != GeometryConstructionKind.Ellipse && _kind != GeometryConstructionKind.Hyperbola))
+                return;
+
+            Point center = _handles[0].Position;
+            Vector major = _handles[1].Position - center;
+            double length = major.Length;
+            if (length < 0.001) return;
+
+            Vector axis = major / length;
+            Vector dependentAxis = _kind == GeometryConstructionKind.Ellipse
+                ? axis
+                : new Vector(-axis.Y, axis.X);
+            double projection = Vector.Multiply(_handles[2].Position - center, dependentAxis);
+
+            if (_kind == GeometryConstructionKind.Ellipse)
+                projection = Math.Max(-length * 0.97, Math.Min(length * 0.97, projection));
+
+            _handles[2].Position = center + dependentAxis * projection;
         }
 
         private static Point SnapFromOrigin(Point origin, Point point)
