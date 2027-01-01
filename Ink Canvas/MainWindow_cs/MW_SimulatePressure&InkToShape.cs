@@ -1012,13 +1012,61 @@ namespace Ink_Canvas
                                 }
                             }
 
+                            if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
+                            {
+                                LogHelper.WriteLogToFile(
+                                    $"[GeometryRecognition 2D/Correction] result={(result.IsSuccess ? "success" : "empty")}, " +
+                                    $"shape={result.ShapeName}, sourceStrokes={result.StrokesToRemove?.Count ?? 0}, " +
+                                    $"hotPoints={result.HotPoints?.Count ?? 0}, size={result.ShapeWidth:0.#}x{result.ShapeHeight:0.#}, " +
+                                    $"center=({result.Centroid.X:0.#},{result.Centroid.Y:0.#}), " +
+                                    $"triangleEnabled={Settings.InkToShape.IsInkToShapeTriangle}, " +
+                                    $"roundEnabled={Settings.InkToShape.IsInkToShapeRounded}, " +
+                                    $"rectangleEnabled={Settings.InkToShape.IsInkToShapeRectangle}.",
+                                    LogHelper.LogType.Info);
+                            }
+
                             if (!result.IsSuccess)
+                            {
+                                if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
+                                    LogHelper.WriteLogToFile(
+                                        "[GeometryRecognition 2D/Correction] no mapped 2D candidate; no WPF strokes were replaced.",
+                                        LogHelper.LogType.Info);
                                 return;
+                            }
 
                             // GeometryRecognition 的多笔图形需要容忍一定的端点缺口与手绘偏差；
                             // 仍保留拟合度门禁，防止降低候选置信度后把随手涂鸦替换成规则图形。
-                            if (!PassesShapeFitGate(result, shapeMode))
+                            bool passedFitGate = PassesShapeFitGate(result, shapeMode);
+                            if (!passedFitGate)
+                            {
+                                if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
+                                    LogHelper.WriteLogToFile(
+                                        $"[GeometryRecognition 2D/Correction] rejected by fit gate: shape={result.ShapeName}, " +
+                                        $"sourceStrokes={result.StrokesToRemove.Count}, hotPoints={result.HotPoints?.Count ?? 0}.",
+                                        LogHelper.LogType.Info);
                                 return;
+                            }
+
+                            if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
+                            {
+                                if ((result.ShapeName == "Circle" || result.ShapeName.Contains("Ellipse")) &&
+                                    !Settings.InkToShape.IsInkToShapeRounded)
+                                    LogHelper.WriteLogToFile(
+                                        $"[GeometryRecognition 2D/Correction] {result.ShapeName} recognized but rounded-shape correction is disabled.",
+                                        LogHelper.LogType.Info);
+                                else if (result.ShapeName.Contains("Triangle") &&
+                                         !Settings.InkToShape.IsInkToShapeTriangle)
+                                    LogHelper.WriteLogToFile(
+                                        "[GeometryRecognition 2D/Correction] Triangle recognized but triangle correction is disabled.",
+                                        LogHelper.LogType.Info);
+                                else if ((result.ShapeName.Contains("Rectangle") || result.ShapeName.Contains("Diamond") ||
+                                          result.ShapeName.Contains("Parallelogram") || result.ShapeName.Contains("Square") ||
+                                          result.ShapeName.Contains("Trapezoid") || result.ShapeName.Contains("Quadrilateral")) &&
+                                         !Settings.InkToShape.IsInkToShapeRectangle)
+                                    LogHelper.WriteLogToFile(
+                                        $"[GeometryRecognition 2D/Correction] {result.ShapeName} recognized but quadrilateral correction is disabled.",
+                                        LogHelper.LogType.Info);
+                            }
 
                             double minimumPolygonExtent = (shapeMode ==
                                 ShapeRecognitionEngineMode.GeometryRecognition ? 70.0 : 100.0) *
@@ -1079,7 +1127,18 @@ namespace Ink_Canvas
                                     UInk.IccShapeDescriptor.Commit(new StrokeCollection { stroke }, 4);
                                     circles.Add(new Circle(result.Centroid, result.ShapeWidth / 2.0, stroke));
                                     ReplaceStrokesSafely(result.StrokesToRemove, stroke, e.Stroke);
+                                    if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
+                                        LogHelper.WriteLogToFile(
+                                            $"[GeometryRecognition 2D/Correction] Circle replacement applied; diameter={result.ShapeWidth:0.#}.",
+                                            LogHelper.LogType.Info);
                                     newStrokes = new StrokeCollection();
+                                }
+                                else if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
+                                {
+                                    LogHelper.WriteLogToFile(
+                                        $"[GeometryRecognition 2D/Correction] Circle candidate below size threshold: width={result.ShapeWidth:0.#}, " +
+                                        $"minimum={minimumRoundExtent:0.#}.",
+                                        LogHelper.LogType.Info);
                                 }
                             }
                             else if (result.ShapeName.Contains("Ellipse") &&
@@ -1216,8 +1275,19 @@ namespace Ink_Canvas
                                     }
 
                                     ReplaceStrokesSafely(result.StrokesToRemove, stroke, e.Stroke);
+                                    if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
+                                        LogHelper.WriteLogToFile(
+                                            $"[GeometryRecognition 2D/Correction] Ellipse replacement applied; axes={a:0.#}x{b:0.#}, rotation={(needRotation ? "yes" : "no")}.",
+                                            LogHelper.LogType.Info);
                                     GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
                                     newStrokes = new StrokeCollection();
+                                }
+                                else if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
+                                {
+                                    LogHelper.WriteLogToFile(
+                                        $"[GeometryRecognition 2D/Correction] Ellipse candidate below size threshold: size={result.ShapeWidth:0.#}x{result.ShapeHeight:0.#}, " +
+                                        $"minimum={minimumRoundExtent:0.#}, hotPoints={result.HotPoints?.Count ?? 0}.",
+                                        LogHelper.LogType.Info);
                                 }
                             }
                             else if (result.ShapeName.Contains("Triangle") &&
@@ -1251,8 +1321,20 @@ namespace Ink_Canvas
                                     stroke.AddPropertyData(Helpers.ModernInkAnalyzer.ShapeStrokePropertyGuid, true);
                                     UInk.IccShapeDescriptor.Recognize(stroke, UInk.IccShapeDescriptor.Tool.Polygon);
                                     ReplaceStrokesSafely(result.StrokesToRemove, stroke, e.Stroke);
+                                    if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
+                                        LogHelper.WriteLogToFile(
+                                            $"[GeometryRecognition 2D/Correction] Triangle replacement applied; vertices={p.Count}.",
+                                            LogHelper.LogType.Info);
                                     GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
                                     newStrokes = new StrokeCollection();
+                                }
+                                else if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
+                                {
+                                    LogHelper.WriteLogToFile(
+                                        $"[GeometryRecognition 2D/Correction] Triangle candidate failed correction size/point gate: " +
+                                        $"bounds={result.ShapeWidth:0.#}x{result.ShapeHeight:0.#}, minimum={minimumPolygonExtent:0.#}, " +
+                                        $"hotPoints={result.HotPoints?.Count ?? 0}.",
+                                        LogHelper.LogType.Info);
                                 }
                             }
                             else if ((result.ShapeName.Contains("Rectangle") ||
@@ -1294,6 +1376,10 @@ namespace Ink_Canvas
                                     stroke.AddPropertyData(Helpers.ModernInkAnalyzer.ShapeStrokePropertyGuid, true);
                                     UInk.IccShapeDescriptor.Recognize(stroke, UInk.IccShapeDescriptor.Tool.Polygon);
                                     ReplaceStrokesSafely(result.StrokesToRemove, stroke, e.Stroke);
+                                    if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
+                                        LogHelper.WriteLogToFile(
+                                            $"[GeometryRecognition 2D/Correction] Quadrilateral replacement applied; vertices={p.Count}.",
+                                            LogHelper.LogType.Info);
                                     GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
                                     newStrokes = new StrokeCollection();
                                 }
