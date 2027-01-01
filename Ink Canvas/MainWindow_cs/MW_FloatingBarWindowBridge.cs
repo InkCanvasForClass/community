@@ -33,7 +33,7 @@ namespace Ink_Canvas
 
         private HwndSource _ownerHwndSource;
         private bool _floatingBarZOrderGuardInstalled;
-        private bool _floatingBarZOrderAssertPending;
+        private bool _floatingBarZOrderSynchronizing;
         private ZOrderWatcher _floatingBarZOrderWatcher;
 
         private DependencyPropertyDescriptor _floatingBarScaleXDescriptor;
@@ -93,15 +93,19 @@ namespace Ink_Canvas
         internal void ShowFloatingToolbarWindow()
         {
             EnsureFloatingToolbarWindow();
+            bool ownerChanged = false;
             if (_floatingToolbarWindow.Visibility != Visibility.Visible)
             {
                 // 设为主窗口的从属窗口：主窗口最小化/隐藏时自动跟走，层级也天然在主窗口之上。
                 _floatingToolbarWindow.Owner = this;
                 _floatingToolbarWindow.Topmost = Topmost;
                 _floatingToolbarWindow.Show();
+                ownerChanged = true;
             }
 
             _floatingToolbarWindow.SyncToOwnerBounds();
+            if (ownerChanged)
+                WindowTopmostManager.RestoreMainWindowZOrder(ownershipChanged: true);
             _floatingToolbarWindow.EnsureAboveOwner();
             SyncFloatingBarHostState();
             // 设置可能晚于窗口创建才加载，这里再同步一次调试描边开关。
@@ -271,26 +275,45 @@ namespace Ink_Canvas
             const int WM_ACTIVATE = 0x0006;
             const int WM_WINDOWPOSCHANGED = 0x0047;
 
-            if (msg == WM_ACTIVATE || msg == WM_WINDOWPOSCHANGED)
+            bool activating = msg == WM_ACTIVATE && ((long)wParam & 0xFFFF) != 0;
+            if (activating || msg == WM_WINDOWPOSCHANGED)
             {
-                if (_floatingToolbarWindow?.IsZOrderAboveOwner() != true)
-                    QueueFloatingBarZOrderAssert();
+                if (!_floatingBarZOrderSynchronizing
+                    && _floatingToolbarWindow?.IsZOrderAboveOwner() != true)
+                {
+                    SynchronizeFloatingBarZOrderSynchronously();
+                }
             }
 
             return IntPtr.Zero;
         }
 
-        /// <summary>把重排合并成一次调度，避免连续消息里反复调用 SetWindowPos。</summary>
-        private void QueueFloatingBarZOrderAssert()
+        /// <summary>
+        /// 必须在当前窗口消息内完成修复。排到 Dispatcher 下一轮会让错误的层序
+        /// 被合成器先呈现一帧，再看到工具栏闪回主窗口上方。
+        /// </summary>
+        private void SynchronizeFloatingBarZOrderSynchronously()
         {
-            if (_floatingBarZOrderAssertPending) return;
-            _floatingBarZOrderAssertPending = true;
-
-            Dispatcher.BeginInvoke(new Action(() =>
+            _floatingBarZOrderSynchronizing = true;
+            try
             {
-                _floatingBarZOrderAssertPending = false;
-                EnsureChromeWindowZOrderStack();
-            }), DispatcherPriority.Input);
+                bool restoredByManager = WindowTopmostManager.RestoreMainWindowZOrder();
+                if (!restoredByManager
+                    && _floatingToolbarWindow?.IsZOrderAboveOwner() != true)
+                {
+                    EnsureChromeWindowZOrderStack();
+                }
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile(
+                    $"[浮动工具栏] 同步修复 Z 序失败: {ex.Message}",
+                    LogHelper.LogType.Warning);
+            }
+            finally
+            {
+                _floatingBarZOrderSynchronizing = false;
+            }
         }
 
         /// <summary>

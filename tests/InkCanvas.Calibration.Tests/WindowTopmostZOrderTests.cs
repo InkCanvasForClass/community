@@ -17,6 +17,11 @@ namespace InkCanvas.Calibration.Tests
         private const uint GwHwndPrev = 3;
         private const int GwlExStyle = -20;
         private const long WsExTopmost = 0x00000008L;
+        private static readonly IntPtr HwndTopmost = new IntPtr(-1);
+        private const uint SwpNoSize = 0x0001;
+        private const uint SwpNoMove = 0x0002;
+        private const uint SwpNoActivate = 0x0010;
+        private const uint SwpNoOwnerZOrder = 0x0200;
 
         public static void RunAll()
         {
@@ -37,6 +42,9 @@ namespace InkCanvas.Calibration.Tests
                 companion = CreateTestWindow("TopmostCompanion");
                 underlay = CreateTestWindow("TopmostUnderlay");
                 main.Show();
+                PumpDispatcher();
+
+                companion.Owner = main;
                 companion.Show();
                 underlay.Show();
                 PumpDispatcher();
@@ -49,6 +57,11 @@ namespace InkCanvas.Calibration.Tests
                     "Topmost Z-order test windows must have valid HWNDs");
 
                 WindowTopmostManager.Initialize(main, skipScan: true);
+                Check(IsTopmost(companionHandle),
+                    "Owned companion must enter the topmost band with its owner");
+                Check(IsWindowAbove(companionHandle, mainHandle),
+                    "Owned companion must settle above the main window after a topmost band switch");
+
                 WindowTopmostManager.ExcludeWindow(companion);
                 WindowTopmostManager.RegisterMainWindowUnderlay(underlayHandle);
 
@@ -87,6 +100,35 @@ namespace InkCanvas.Calibration.Tests
                 Check(IsWindowAbove(mainHandle, underlayHandle),
                     "Main activation moved the native underlay above the main window");
 
+                // 隔离验证主窗自身的根抬升：即使伴随窗同步器暂时不存在，主窗激活也必须
+                // 通过 Win32 owner 链把 owned 工具栏带回上方，且不能等到下一次 Dispatcher。
+                WindowTopmostManager.UnregisterCompanionZOrderSynchronizer(synchronizer);
+                synchronizer = null;
+                bool forced = SetWindowPos(
+                    mainHandle,
+                    HwndTopmost,
+                    0, 0, 0, 0,
+                    SwpNoSize | SwpNoMove | SwpNoActivate | SwpNoOwnerZOrder);
+                Check(forced && IsWindowAbove(mainHandle, companionHandle),
+                    "Test setup must place the main window temporarily above its owned companion");
+
+                WindowTopmostManager.HandleWindowActivated(main);
+                Check(IsWindowAbove(companionHandle, mainHandle),
+                    "Main activation must synchronously settle owned companions above the root");
+                Check(IsWindowAbove(mainHandle, underlayHandle),
+                    "Root settle must keep the native underlay below the main window");
+
+                synchronizer = () =>
+                {
+                    synchronizeCount++;
+                    companion.Topmost = main.Topmost;
+                    if (main.Topmost)
+                        NativeWindowHelper.SetTopmost(companionHandle);
+                    else
+                        NativeWindowHelper.SetNotTopmost(companionHandle);
+                };
+                WindowTopmostManager.RegisterCompanionZOrderSynchronizer(synchronizer);
+
                 var popupContent = new Border
                 {
                     Width = 80,
@@ -120,6 +162,11 @@ namespace InkCanvas.Calibration.Tests
                     "Disabling topmost must clear the native underlay's WS_EX_TOPMOST");
                 Check(IsWindowAbove(mainHandle, underlayHandle),
                     "Native underlay must remain below the main window after leaving topmost");
+                Check(NativeWindowHelper.RootBandChangeNeedsSettle(true, false)
+                    && NativeWindowHelper.RootBandChangeNeedsSettle(false, true)
+                    && NativeWindowHelper.RootBandChangeNeedsSettle(true, true)
+                    && !NativeWindowHelper.RootBandChangeNeedsSettle(false, false),
+                    "Root band settle policy must cover band and ownership changes");
             }
             finally
             {
@@ -177,6 +224,12 @@ namespace InkCanvas.Calibration.Tests
             return false;
         }
 
+        private static bool IsTopmost(IntPtr handle)
+        {
+            return handle != IntPtr.Zero
+                && (GetWindowLongPtr(handle, GwlExStyle).ToInt64() & WsExTopmost) != 0;
+        }
+
         private static void Check(bool condition, string message)
         {
             if (!condition)
@@ -185,6 +238,10 @@ namespace InkCanvas.Calibration.Tests
 
         [DllImport("user32.dll")]
         private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetWindowPos(
+            IntPtr hwnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
 
         [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
         private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);

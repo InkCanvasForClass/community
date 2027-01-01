@@ -114,6 +114,35 @@ namespace Ink_Canvas.Helpers
         }
 
         /// <summary>
+        /// 只设置根窗口的 Topmost 带，保留 Win32 对 owned 窗口的联动。
+        /// 不能带 SWP_NOOWNERZORDER，否则根窗口会单独越过工具栏等 owned 窗口。
+        /// </summary>
+        public static bool SetRootWindowBand(IntPtr handle, bool topmost, bool settleOwnerChain)
+        {
+            if (handle == IntPtr.Zero) return false;
+
+            const SET_WINDOW_POS_FLAGS flags =
+                SET_WINDOW_POS_FLAGS.SWP_NOMOVE
+                | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
+                | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE;
+            var hwnd = new HWND(handle);
+            var insertAfter = new HWND(topmost ? HWND_TOPMOST : HWND_NOTOPMOST);
+
+            bool succeeded = PInvoke.SetWindowPos(hwnd, insertAfter, 0, 0, 0, 0, flags);
+            if (succeeded && settleOwnerChain)
+            {
+                // 切换 Topmost 带或 owner 链刚变化时，第一次调用可能只完成带切换，
+                // owned 窗口仍暂时落在根窗口下面；同参再补一次，让系统在本次消息内规整。
+                succeeded = PInvoke.SetWindowPos(hwnd, insertAfter, 0, 0, 0, 0, flags);
+            }
+
+            return succeeded;
+        }
+
+        internal static bool RootBandChangeNeedsSettle(bool bandChanged, bool ownershipChanged)
+            => bandChanged || ownershipChanged;
+
+        /// <summary>
         /// 检查窗口句柄是否有效（存在 + 可见 + 非最小化）
         /// </summary>
         public static bool IsWindowReady(IntPtr handle)

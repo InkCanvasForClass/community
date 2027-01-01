@@ -29,6 +29,7 @@ namespace Ink_Canvas.Helpers
         private static Window _mainWindow;
         private static Action _companionZOrderSynchronizer;
         private static bool _synchronizingCompanionZOrder;
+        private static bool _applyingZOrderCore;
         private static bool _windowAutoRegistrationHandlerInstalled;
         private static bool _managerInitialized;
         private static bool _isPaused;
@@ -83,6 +84,7 @@ namespace Ink_Canvas.Helpers
                     _zOrderWatcher = null;
                     _companionZOrderSynchronizer = null;
                     _synchronizingCompanionZOrder = false;
+                    _applyingZOrderCore = false;
                     _topmostMaintenanceEnabled = false;
                     _mainWindowTopmostEnabled = false;
                     _isPaused = false;
@@ -570,14 +572,15 @@ namespace Ink_Canvas.Helpers
 
             lock (SyncRoot)
             {
+                bool activatingMainWindow = ReferenceEquals(window, _mainWindow);
                 var managedWindow = ManagedWindows.FirstOrDefault(w => w.Window == window);
                 if (managedWindow != null)
                 {
                     managedWindow.ZOrder = ++_zOrderSeed;
-                    // 主窗激活时不要清 AppliedTopmost：已经置顶的主窗再调用一次
-                    // SetWindowPos(HWND_TOPMOST) 会先跳到工具栏上方，下一帧再被修回来，
-                    // 正是首次点击时 AB -> BA -> AB 的一次性闪动来源。
-                    // 子窗口仍按激活顺序提升，保证最后点击的弹窗在同类窗口最上面。
+                    activatingMainWindow |= managedWindow.IsMainWindow;
+                    // 主窗激活时不清 AppliedTopmost，避免额外的 WPF Topmost 状态切换；
+                    // 但下面仍会对根窗口执行 owner 链联动的 Z 序归位，让工具栏同步回到上方。
+                    // 子窗口按激活顺序提升，保证最后点击的弹窗在同类窗口最上面。
                     if (!managedWindow.IsMainWindow)
                         managedWindow.AppliedTopmost = false;
 
@@ -591,11 +594,44 @@ namespace Ink_Canvas.Helpers
 
                 if (!_isPaused && (_mainWindowTopmostEnabled || _topmostMaintenanceEnabled))
                 {
-                    // 主窗被系统激活时可能已由 DWM 临时抬高；在同一次 UI 回调里
-                    // 同步重排子窗和伴随窗，不再等 Dispatcher 的下一轮异步修复。
-                    ApplyZOrderCore(forceRaiseChildren: true);
+                    // 主窗被系统激活时可能已经暂时抬到 owned 工具栏上方；在同一次 UI
+                    // 回调里对根窗口归位，保留 Win32 owner 链联动，不再等下一帧补修。
+                    ApplyZOrderCore(
+                        forceRaiseChildren: true,
+                        forceRaiseMain: activatingMainWindow);
                 }
             }
+        }
+
+        /// <summary>
+        /// 系统激活或窗口消息发现根窗口越过 owned 工具栏时，同步恢复整组层序。
+        /// 返回 false 表示当前管理器未启用，由调用方走自己的伴随窗兜底。
+        /// </summary>
+        internal static bool RestoreMainWindowZOrder(bool ownershipChanged = false)
+        {
+            bool applied = false;
+            RunOnDispatcher(() =>
+            {
+                lock (SyncRoot)
+                {
+                    if (_isPaused
+                        || (!_mainWindowTopmostEnabled && !_topmostMaintenanceEnabled))
+                        return;
+
+                    if (_applyingZOrderCore)
+                    {
+                        applied = true;
+                        return;
+                    }
+
+                    ApplyZOrderCore(
+                        forceRaiseChildren: true,
+                        forceRaiseMain: true,
+                        rootOwnershipChanged: ownershipChanged);
+                    applied = true;
+                }
+            });
+            return applied;
         }
 
         private static void Window_Closed(object sender, EventArgs e)
@@ -722,7 +758,29 @@ namespace Ink_Canvas.Helpers
             }
         }
 
-        private static void ApplyZOrderCore(bool forceRaiseChildren = false)
+        private static void ApplyZOrderCore(
+            bool forceRaiseChildren = false,
+            bool forceRaiseMain = false,
+            bool rootOwnershipChanged = false)
+        {
+            if (_applyingZOrderCore)
+                return;
+
+            _applyingZOrderCore = true;
+            try
+            {
+                ApplyZOrderCoreImpl(forceRaiseChildren, forceRaiseMain, rootOwnershipChanged);
+            }
+            finally
+            {
+                _applyingZOrderCore = false;
+            }
+        }
+
+        private static void ApplyZOrderCoreImpl(
+            bool forceRaiseChildren,
+            bool forceRaiseMain,
+            bool rootOwnershipChanged)
         {
             CleanupInvalidWindowsCore();
 
@@ -759,12 +817,22 @@ namespace Ink_Canvas.Helpers
                 // 1) 主窗口先设为 TOPMOST
                 if (mainWindow != null && NativeWindowHelper.IsWindowReady(mainWindow.Handle))
                 {
-                    if (!mainWindow.AppliedTopmost
-                        || !IsTopmostApplied(mainWindow.Handle)
-                        || NativeWindowHelper.IsTaskbarAboveWindow(mainWindow.Handle))
+                    bool bandChanged = !IsTopmostApplied(mainWindow.Handle);
+                    bool taskbarAbove = NativeWindowHelper.IsTaskbarAboveWindow(mainWindow.Handle);
+                    if (forceRaiseMain
+                        || !mainWindow.AppliedTopmost
+                        || bandChanged
+                        || taskbarAbove)
                     {
-                        mainWindow.Window.Topmost = true;
-                        NativeWindowHelper.SetTopmost(mainWindow.Handle);
+                        if (!mainWindow.Window.Topmost)
+                            mainWindow.Window.Topmost = true;
+
+                        NativeWindowHelper.SetRootWindowBand(
+                            mainWindow.Handle,
+                            topmost: true,
+                            settleOwnerChain: NativeWindowHelper.RootBandChangeNeedsSettle(
+                                bandChanged,
+                                rootOwnershipChanged));
                         mainWindow.AppliedTopmost = true;
                     }
                 }
@@ -799,10 +867,18 @@ namespace Ink_Canvas.Helpers
             {
                 if (mainWindow != null && NativeWindowHelper.IsWindowReady(mainWindow.Handle))
                 {
-                    if (mainWindow.AppliedTopmost || mainWindow.Window.Topmost)
+                    bool bandChanged = IsTopmostApplied(mainWindow.Handle);
+                    if (mainWindow.AppliedTopmost || mainWindow.Window.Topmost || bandChanged)
                     {
-                        mainWindow.Window.Topmost = false;
-                        NativeWindowHelper.SetNotTopmost(mainWindow.Handle);
+                        if (mainWindow.Window.Topmost)
+                            mainWindow.Window.Topmost = false;
+
+                        NativeWindowHelper.SetRootWindowBand(
+                            mainWindow.Handle,
+                            topmost: false,
+                            settleOwnerChain: NativeWindowHelper.RootBandChangeNeedsSettle(
+                                bandChanged,
+                                rootOwnershipChanged));
                         mainWindow.AppliedTopmost = false;
                     }
                 }

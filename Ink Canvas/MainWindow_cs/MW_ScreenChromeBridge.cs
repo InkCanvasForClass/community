@@ -164,29 +164,34 @@ namespace Ink_Canvas
             if (_nativeCompositionActive)
             {
                 EnsureSidePanelChromeWindows();
-                ShowOwnedChromeWindow(_leftSidePanelChromeWindow);
-                ShowOwnedChromeWindow(_rightSidePanelChromeWindow);
+                bool ownersChanged = ShowOwnedChromeWindow(_leftSidePanelChromeWindow);
+                ownersChanged |= ShowOwnedChromeWindow(_rightSidePanelChromeWindow);
                 SyncScreenChromeWindowGeometry();
+                if (ownersChanged)
+                    WindowTopmostManager.RestoreMainWindowZOrder(ownershipChanged: true);
                 return;
             }
 
             EnsureScreenChromeWindow();
 
-            ShowOwnedChromeWindow(_screenChromeWindow);
-            ShowOwnedChromeWindow(_drawingCursorWindow);
-            ShowOwnedChromeWindow(_leftSidePanelChromeWindow);
-            ShowOwnedChromeWindow(_rightSidePanelChromeWindow);
+            bool allOwnersChanged = ShowOwnedChromeWindow(_screenChromeWindow);
+            allOwnersChanged |= ShowOwnedChromeWindow(_drawingCursorWindow);
+            allOwnersChanged |= ShowOwnedChromeWindow(_leftSidePanelChromeWindow);
+            allOwnersChanged |= ShowOwnedChromeWindow(_rightSidePanelChromeWindow);
 
             SyncScreenChromeWindowGeometry();
+            if (allOwnersChanged)
+                WindowTopmostManager.RestoreMainWindowZOrder(ownershipChanged: true);
         }
 
-        private void ShowOwnedChromeWindow(Window window)
+        private bool ShowOwnedChromeWindow(Window window)
         {
-            if (window == null || window.Visibility == Visibility.Visible) return;
+            if (window == null || window.Visibility == Visibility.Visible) return false;
 
             window.Owner = this;
             window.Topmost = Topmost;
             window.Show();
+            return true;
         }
 
         private void AttachScreenChromeWindowHooks()
