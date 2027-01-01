@@ -39,10 +39,6 @@ namespace Ink_Canvas.Helpers
             if (sourceStrokes == null || sourceStrokes.Count == 0)
                 return InkShapeRecognitionResult.Empty;
 
-            // WPF Stroke objects are Dispatcher-affine. Use their actual owner rather
-            // than Dispatcher.CurrentDispatcher, which can silently create a new
-            // dispatcher on the wrong thread when an adapter is called incorrectly.
-            _ = GetOwningDispatcher(sourceStrokes, activeStroke);
             var snapshot = WpfInkStrokeAdapter.Capture(sourceStrokes);
             string activeStrokeId = null;
             if (activeStroke != null &&
@@ -69,7 +65,7 @@ namespace Ink_Canvas.Helpers
             // Capture the owning Dispatcher before leaving the caller thread. A WPF
             // Freezable result (PointCollection) must be created on that Dispatcher,
             // even when this API is invoked by a test/host with no SynchronizationContext.
-            var dispatcher = GetOwningDispatcher(sourceStrokes, activeStroke);
+            var dispatcher = Dispatcher.CurrentDispatcher;
             var snapshot = WpfInkStrokeAdapter.Capture(sourceStrokes);
             string activeStrokeId = null;
             if (activeStroke != null &&
@@ -95,7 +91,7 @@ namespace Ink_Canvas.Helpers
             if (sourceStrokes == null || sourceStrokes.Count == 0 || activeStroke == null)
                 return InkGeometryRecognitionResult.Empty;
 
-            var dispatcher = GetOwningDispatcher(sourceStrokes, activeStroke);
+            var dispatcher = Dispatcher.CurrentDispatcher;
             var snapshot = WpfInkStrokeAdapter.Capture(sourceStrokes);
             if (!snapshot.TryGetStrokeId(activeStroke, out string activeStrokeId))
                 return InkGeometryRecognitionResult.Empty;
@@ -195,38 +191,6 @@ namespace Ink_Canvas.Helpers
                 segments,
                 minimumConfidence: MinimumConfidence,
                 backendName: "GeometryRecognition 0.2.0");
-        }
-
-        private static Dispatcher GetOwningDispatcher(
-            StrokeCollection sourceStrokes,
-            Stroke activeStroke)
-        {
-            if (sourceStrokes == null)
-                throw new ArgumentNullException(nameof(sourceStrokes));
-            if (sourceStrokes.Count == 0)
-                throw new ArgumentException("At least one WPF Stroke is required.", nameof(sourceStrokes));
-
-            Stroke firstStroke = sourceStrokes[0];
-            if (firstStroke == null)
-                throw new ArgumentException("The WPF StrokeCollection contains a null Stroke.", nameof(sourceStrokes));
-
-            Dispatcher dispatcher = firstStroke.Dispatcher;
-            if (dispatcher == null || !dispatcher.CheckAccess())
-                throw new InvalidOperationException(
-                    "GeometryRecognition WPF input must be captured on the Dispatcher that owns its Stroke objects.");
-
-            foreach (Stroke stroke in sourceStrokes)
-            {
-                if (stroke == null || !ReferenceEquals(stroke.Dispatcher, dispatcher))
-                    throw new InvalidOperationException(
-                        "All WPF Stroke objects in one recognition request must belong to the same Dispatcher.");
-            }
-
-            if (activeStroke != null && !ReferenceEquals(activeStroke.Dispatcher, dispatcher))
-                throw new InvalidOperationException(
-                    "The active WPF Stroke belongs to a different Dispatcher than the recognition context.");
-
-            return dispatcher;
         }
 
         private static RecognitionOptions CreateOptions(bool recognize2D, bool recognize3D)

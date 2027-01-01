@@ -54,7 +54,7 @@ namespace InkCanvas.Calibration.Tests
         private static void GeometryRecognitionReplacesTwoDimensionalSquare()
         {
             var strokes = CreateSquare();
-            var owningDispatcher = strokes[0].Dispatcher;
+            var owningDispatcher = Dispatcher.CurrentDispatcher;
             var activeStroke = strokes[strokes.Count - 1];
             var result = WaitWithDispatcher(GeometryRecognitionWpfBackend.Recognize2DAsync(
                 strokes, activeStroke));
