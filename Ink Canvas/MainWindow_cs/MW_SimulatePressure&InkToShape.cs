@@ -2763,7 +2763,7 @@ namespace Ink_Canvas
         /// </summary>
         // GeometryRecognition 0.4.0 already returns validated conic axis controls.
         // Reuse those points directly; never refit a circle/ellipse from WPF ink here.
-        private static bool TryGetEllipseParamsFromRecognizedHotPoints(
+        private bool TryGetEllipseParamsFromRecognizedHotPoints(
             PointCollection hotPoints,
             out Point centroid,
             out double a,
