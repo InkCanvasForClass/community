@@ -78,8 +78,9 @@ namespace Ink_Canvas.UInk
                 {
                     axis.Normalize();
                     Vector offset = point - points[0];
-                    double distance = Math.Max(0, Math.Min((points[1] - points[0]).Length * 0.97,
-                        Vector.Multiply(offset, axis)));
+                    double axisLength = (points[1] - points[0]).Length * 0.97;
+                    double distance = Math.Max(-axisLength,
+                        Math.Min(axisLength, Vector.Multiply(offset, axis)));
                     point = points[0] + axis * distance;
                 }
             }
