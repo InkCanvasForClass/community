@@ -357,8 +357,8 @@ namespace Ink_Canvas.Windows
                     Background = new SolidColorBrush(Color.FromArgb(210, 255, 255, 255)),
                     IsHitTestVisible = false
                 };
-                Canvas.SetLeft(label, handle.Position.X + 12);
-                Canvas.SetTop(label, handle.Position.Y + 6);
+                WpfCanvas.SetLeft(label, handle.Position.X + 12);
+                WpfCanvas.SetTop(label, handle.Position.Y + 6);
                 _surface.Children.Add(label);
             }
 
