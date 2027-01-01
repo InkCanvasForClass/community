@@ -16,6 +16,7 @@ namespace InkCanvas.Calibration.Tests
             WpfAdapterKeepsOriginalStrokeMapping();
             GeometryRecognitionShapeKindsAreAdvertised();
             GeometryRecognitionReplacesTwoDimensionalSquare();
+            GeometryRecognitionSelectsTheCandidateContainingTheActiveStroke();
             GeometryRecognitionRecognizesThreeDimensionalCuboid();
         }
 
@@ -52,14 +53,39 @@ namespace InkCanvas.Calibration.Tests
         private static void GeometryRecognitionReplacesTwoDimensionalSquare()
         {
             var strokes = CreateSquare();
-            var result = WaitWithDispatcher(InkRecognitionManager.Instance.RecognizeShapeAsync(
-                strokes, ShapeRecognitionEngineMode.GeometryRecognition));
+            var activeStroke = strokes[strokes.Count - 1];
+            var result = WaitWithDispatcher(GeometryRecognitionWpfBackend.Recognize2DAsync(
+                strokes, activeStroke));
             Require(result.IsSuccess, "GeometryRecognition must recognize a four-stroke 2D square");
             Require(result.ShapeName == "Square" || result.ShapeName == "Rectangle" ||
                     result.ShapeName == "Quadrilateral",
                 "The 2D square must map to a supported WPF shape name");
             Require(result.StrokesToRemove.Count == 4,
                 "The composite square must retain provenance for all four source strokes");
+            Require(result.StrokesToRemove.Contains(activeStroke),
+                "A composite 2D candidate must retain the just-completed source stroke");
+            Require(result.HotPoints.Count == 4,
+                "A quadrilateral candidate must expose exactly four normalized corner points");
+        }
+
+        private static void GeometryRecognitionSelectsTheCandidateContainingTheActiveStroke()
+        {
+            var strokes = CreateSquare();
+            var currentSquare = CreateSquare(360, 0);
+            foreach (var stroke in currentSquare)
+                strokes.Add(stroke);
+
+            var activeStroke = currentSquare[currentSquare.Count - 1];
+            var result = WaitWithDispatcher(GeometryRecognitionWpfBackend.Recognize2DAsync(
+                strokes, activeStroke));
+
+            Require(result.IsSuccess, "GeometryRecognition must find a square in a mixed context");
+            Require(result.StrokesToRemove.Count == 4,
+                "The selected candidate must not consume an unrelated older square");
+            Require(result.StrokesToRemove.Contains(activeStroke),
+                "The selected candidate must include the current stroke");
+            Require(result.Centroid.X > 360,
+                "The active-stroke candidate must be selected instead of the older shape");
         }
 
         private static void GeometryRecognitionRecognizesThreeDimensionalCuboid()
@@ -93,15 +119,15 @@ namespace InkCanvas.Calibration.Tests
             return task.GetAwaiter().GetResult();
         }
 
-        private static StrokeCollection CreateSquare()
+        private static StrokeCollection CreateSquare(double offsetX = 0, double offsetY = 0)
         {
             var result = new StrokeCollection();
             Point[] corners =
             {
-                new Point(100, 100),
-                new Point(220, 100),
-                new Point(220, 220),
-                new Point(100, 220)
+                new Point(100 + offsetX, 100 + offsetY),
+                new Point(220 + offsetX, 100 + offsetY),
+                new Point(220 + offsetX, 220 + offsetY),
+                new Point(100 + offsetX, 220 + offsetY)
             };
             for (int i = 0; i < corners.Length; i++)
                 result.Add(Line(corners[i], corners[(i + 1) % corners.Length]));
