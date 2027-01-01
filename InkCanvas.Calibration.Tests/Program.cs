@@ -49,7 +49,7 @@ namespace InkCanvas.Calibration.Tests
                 ChickenSoupMigrationDoesNotAddMottosWhenCustomSchemeSelectedOrPresetsEmpty,
                 ChickenSoupMigrationPreservesExistingSelectedPresets,
                 ChickenSoupMigrationMigratesLegacySourceToNewFormat, InkResourceCacheTests.RunAll,
-                InkGeometrySemanticTests.RunAll, HandDrawnGeometryDatasetTests.RunAll, FloatingBarEdgeFlip,
+                InkGeometrySemanticTests.RunAll, GeometryRecognitionIntegrationTests.RunAll, HandDrawnGeometryDatasetTests.RunAll, FloatingBarEdgeFlip,
                 AutoUpdateSelectionTests.RunAll, UpdatePolicyTests.RunAll };
             if (Array.IndexOf(args, "--toolbar-edge-only") >= 0) tests = new Action[] { FloatingBarEdgeFlip };
             if (Array.IndexOf(args, "--palm-only") >= 0) tests = new Action[] { PalmGroupInputTests.RunAll, PalmEraserUsesBatchedEraseHistory };

@@ -312,6 +312,9 @@
   <data name="InkRecog_ShapeEngineAuto" xml:space="preserve">
     <value>Auto</value>
   </data>
+  <data name="InkRecog_ShapeEngineGeometryRecognition" xml:space="preserve">
+    <value>GeometryRecognition (2D + 3D)</value>
+  </data>
   <data name="InkRecog_ShapeEngineHint" xml:space="preserve">
     <value>Auto: Uses WinRT on Windows 10 or later, otherwise uses IACore. Supports forcing IACore or WinRT. IACore runs via an IPC helper process and is compatible with both 32-bit and 64-bit main processes.</value>
   </data>
