@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Ink;
 using System.Windows.Input;
@@ -21,6 +22,9 @@ namespace InkCanvas.Calibration.Tests
             GeometryRecognitionDoesNotJoinNearbyParallelShapes();
             GeometryRecognitionSelectsTheCandidateContainingTheActiveStroke();
             GeometryRecognitionRecognizesTwoDimensionalTriangle();
+            GeometryRecognitionRecognizesSingleStrokeTriangleWithPenLiftGap();
+            GeometryRecognitionRecognizesSingleStrokeCircle();
+            GeometryRecognitionRecognizesRotatedSingleStrokeEllipse();
             GeometryRecognitionRecognizesThreeDimensionalCuboid();
         }
 
@@ -180,6 +184,54 @@ namespace InkCanvas.Calibration.Tests
             Require(result.HotPoints.IsFrozen, "Triangle hot points must be frozen before returning from asynchronous recognition");
         }
 
+        private static void GeometryRecognitionRecognizesSingleStrokeTriangleWithPenLiftGap()
+        {
+            var stroke = CreateSingleStrokeTriangleWithGap();
+            var strokes = new StrokeCollection { stroke };
+            var result = WaitWithDispatcher(GeometryRecognitionWpfBackend.Recognize2DAsync(
+                strokes, Dispatcher.CurrentDispatcher, stroke));
+
+            Require(result.IsSuccess,
+                "GeometryRecognition must recognize a one-stroke triangle whose pen-up endpoint misses the start slightly");
+            Require(result.ShapeName == "Triangle",
+                "A one-stroke near-closed triangle must map to the Triangle correction contract");
+            Require(result.HotPoints.Count == 3,
+                "A one-stroke triangle must expose exactly three semantic corners");
+            Require(result.StrokesToRemove.Count == 1 &&
+                    ReferenceEquals(result.StrokesToRemove[0], stroke),
+                "A one-stroke triangle must map back to its exact original WPF Stroke");
+        }
+
+        private static void GeometryRecognitionRecognizesSingleStrokeCircle()
+        {
+            var stroke = CreateRoundStroke(82, 82, 0, 128);
+            var result = WaitWithDispatcher(GeometryRecognitionWpfBackend.Recognize2DAsync(
+                new StrokeCollection { stroke }, Dispatcher.CurrentDispatcher, stroke));
+
+            Require(result.IsSuccess && result.ShapeName == "Circle",
+                "GeometryRecognition must recognize a single continuous freehand circle");
+            Require(Math.Abs(result.ShapeWidth - result.ShapeHeight) < 0.01,
+                "Circle correction must receive equal width and height instead of an oval bounding box");
+            Require(result.StrokesToRemove.Count == 1 && result.StrokesToRemove.Contains(stroke),
+                "The circle candidate must preserve its WPF source-stroke mapping");
+        }
+
+        private static void GeometryRecognitionRecognizesRotatedSingleStrokeEllipse()
+        {
+            var stroke = CreateRoundStroke(118, 62, Math.PI / 5.0, 160);
+            var result = WaitWithDispatcher(GeometryRecognitionWpfBackend.Recognize2DAsync(
+                new StrokeCollection { stroke }, Dispatcher.CurrentDispatcher, stroke));
+
+            Require(result.IsSuccess && result.ShapeName == "Ellipse",
+                "GeometryRecognition must recognize a rotated single-stroke ellipse");
+            Require(result.HotPoints.Count == 4,
+                "Ellipse correction must receive four ordered major/minor axis endpoints");
+            Require(result.ShapeWidth > result.ShapeHeight,
+                "Ellipse correction dimensions must represent major and minor axes, not the rotated bounding box");
+            Require(result.StrokesToRemove.Count == 1 && result.StrokesToRemove.Contains(stroke),
+                "The ellipse candidate must preserve its WPF source-stroke mapping");
+        }
+
         private static void GeometryRecognitionRecognizesThreeDimensionalCuboid()
         {
             var strokes = CreateCuboid();
@@ -295,6 +347,60 @@ namespace InkCanvas.Calibration.Tests
                 result.Add(Line(front[i], back[i]));
             }
             return result;
+        }
+
+        private static Stroke CreateSingleStrokeTriangleWithGap()
+        {
+            var points = new StylusPointCollection();
+            Point a = new Point(40, 35);
+            Point b = new Point(205, 52);
+            Point c = new Point(112, 190);
+            Point nearA = new Point(a.X + 18, a.Y + 17);
+
+            AppendSegment(points, a, b, 18);
+            AppendSegment(points, b, c, 18);
+            AppendSegment(points, c, nearA, 18);
+            return new Stroke(points);
+        }
+
+        private static void AppendSegment(
+            StylusPointCollection points,
+            Point start,
+            Point end,
+            int subdivisions)
+        {
+            for (int i = points.Count == 0 ? 0 : 1; i <= subdivisions; i++)
+            {
+                double t = (double)i / subdivisions;
+                points.Add(new StylusPoint(
+                    start.X + (end.X - start.X) * t,
+                    start.Y + (end.Y - start.Y) * t,
+                    0.5f));
+            }
+        }
+
+        private static Stroke CreateRoundStroke(
+            double majorRadius,
+            double minorRadius,
+            double rotation,
+            int sampleCount)
+        {
+            var points = new StylusPointCollection();
+            double centerX = 250;
+            double centerY = 180;
+            double cos = Math.Cos(rotation);
+            double sin = Math.Sin(rotation);
+            for (int i = 0; i <= sampleCount; i++)
+            {
+                double angle = 2.0 * Math.PI * i / sampleCount;
+                double x = majorRadius * Math.Cos(angle);
+                double y = minorRadius * Math.Sin(angle);
+                points.Add(new StylusPoint(
+                    centerX + x * cos - y * sin,
+                    centerY + x * sin + y * cos,
+                    0.5f));
+            }
+            return new Stroke(points);
         }
 
         private static Stroke Line(Point start, Point end)
