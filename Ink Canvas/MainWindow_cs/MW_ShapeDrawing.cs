@@ -1258,7 +1258,7 @@ namespace Ink_Canvas
                             endP = iniP + new Vector(Math.Cos(angle), Math.Sin(angle)) * offset.Length;
                         }
                     }
-                    var descriptor = GeometryConstructionDescriptor.FromDrag(_activeGeometryConstructionKind, iniP, endP);
+                    var descriptor = GeometryConstructionDescriptor.FromDrag(_activeGeometryConstructionKind, iniP, endP, _activeGeometryConstructionVariant);
                     if (descriptor == null)
                     {
                         if (lastTempStrokeCollection != null)
