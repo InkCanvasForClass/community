@@ -232,12 +232,15 @@ namespace Ink_Canvas
 
         private void SetGeometryConstructionSelectionInputMode(bool geometrySelected)
         {
-            // Keep the general selection frame visible, but route edits through
-            // geometry handles so raw Stroke transforms cannot desynchronize the model.
+            // Keep the existing selection overlay interactive for compound geometry too.
+            // It owns the standard move/resize/rotate controls; the parameter handles are
+            // layered above it (ZIndex 1001) and continue to receive input on their hit areas.
+            // The selection cover must remain transparent to input so it cannot block either
+            // the InkCanvas selection adorner or the parameter handles.
             if (ImageSelectionOverlay != null)
-                ImageSelectionOverlay.IsHitTestVisible = !geometrySelected;
+                ImageSelectionOverlay.IsHitTestVisible = true;
             if (GridInkCanvasSelectionCover != null)
-                GridInkCanvasSelectionCover.IsHitTestVisible = !geometrySelected;
+                GridInkCanvasSelectionCover.IsHitTestVisible = false;
         }
 
         private void ClearGeometryConstructionHandleOverlay()
