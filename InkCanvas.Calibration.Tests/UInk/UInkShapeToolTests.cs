@@ -84,6 +84,19 @@ namespace InkCanvas.Calibration.Tests.UInk
                 }
             }
 
+            var coordinate2DVariant = GeometryConstructionDescriptor.FromDrag(
+                GeometryConstructionKind.Coordinate2D, new Point(300, 300), new Point(500, 100), 14);
+            c.That(coordinate2DVariant != null && coordinate2DVariant.CoordinateVariant == 14,
+                "coordinate system 4 stores its legacy positive-axis variant");
+            if (coordinate2DVariant != null)
+            {
+                var variantStrokes = GeometryConstructionStroke.Build(coordinate2DVariant, Pen());
+                c.That(GeometryConstructionStroke.TryRead(variantStrokes[0], out var savedVariant),
+                    "coordinate system variant is persisted in object metadata");
+                if (savedVariant != null)
+                    c.Equal(14, savedVariant.CoordinateVariant, "coordinate system 4 variant survives stroke serialization");
+            }
+
             var coordinate3D = GeometryConstructionDescriptor.FromDrag(
                 GeometryConstructionKind.Coordinate3D, new Point(300, 350), new Point(500, 150), 17);
             c.That(coordinate3D != null, "coordinate system 5 maps to the parametric 3D model");
