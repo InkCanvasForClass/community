@@ -233,7 +233,7 @@ namespace Ink_Canvas.Helpers
                 MinimumConfidence = recognize2D ? Minimum2DConfidence : Minimum3DConfidence,
                 VertexMergeDistance = recognize2D ? 36.0 : 28.0,
                 LinearResidualRatio = recognize2D ? 0.035 : 0.025,
-                CoordinateScale = 1.0
+                CoordinateScale = recognize2D ? 2.1 : 1.0
             };
         }
 
