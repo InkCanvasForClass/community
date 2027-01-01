@@ -27,6 +27,7 @@ namespace InkCanvas.Calibration.Tests
             GeometryRecognitionRecognizesOpenSingleStrokeCircleWithLargePenLiftGap();
             GeometryRecognitionRecognizesOpenSingleStrokeEllipseWithLargePenLiftGap();
             GeometryRecognitionRecognizesTwoStrokeCircleFromSeparatedArcs();
+            GeometryRecognitionDoesNotCombineSeveralDisconnectedGappedArcsIntoRoundShape();
             GeometryRecognitionRecognizesThreeDimensionalCuboid();
         }
 
@@ -278,6 +279,22 @@ namespace InkCanvas.Calibration.Tests
             Require(result.StrokesToRemove.Count == 2 &&
                     result.StrokesToRemove.Contains(first) && result.StrokesToRemove.Contains(second),
                 "A multi-stroke circle must preserve both original source strokes");
+        }
+
+        private static void GeometryRecognitionDoesNotCombineSeveralDisconnectedGappedArcsIntoRoundShape()
+        {
+            var strokes = new StrokeCollection
+            {
+                CreateRoundArcStroke(82, 82, 0, 0, 110 * Math.PI / 180.0, 70),
+                CreateRoundArcStroke(82, 82, 0, 115 * Math.PI / 180.0, 225 * Math.PI / 180.0, 70),
+                CreateRoundArcStroke(82, 82, 0, 230 * Math.PI / 180.0, 330 * Math.PI / 180.0, 65)
+            };
+            var active = strokes[strokes.Count - 1];
+            var result = WaitWithDispatcher(GeometryRecognitionWpfBackend.Recognize2DAsync(
+                strokes, Dispatcher.CurrentDispatcher, active));
+
+            Require(result.ShapeName != "Circle" && result.ShapeName != "Ellipse",
+                "Several separate gapped arcs must not be fused into a complete circle or ellipse");
         }
 
         private static void GeometryRecognitionRecognizesThreeDimensionalCuboid()
