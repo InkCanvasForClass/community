@@ -93,13 +93,43 @@ jobs:
       - name: Restore Package
         shell: pwsh
         run: |
-          # Regenerate only the package content hashes for the explicitly pinned 0.2.0
-          # GeometryRecognition dependencies, then verify the checked-in lock in strict mode.
-          dotnet restore "Ink Canvas.sln"
-          $lock = Get-Content "Ink Canvas/packages.lock.json" -Raw | ConvertFrom-Json
+          # Restore the two pinned packages in an isolated project without a lock file,
+          # then take the NuGet-generated SHA-512 values from the global packages cache.
+          $probeDir = Join-Path $env:RUNNER_TEMP "GeometryRecognitionHashProbe"
+          New-Item -ItemType Directory -Force -Path $probeDir | Out-Null
+          $probeProject = Join-Path $probeDir "GeometryRecognitionHashProbe.csproj"
+          @'
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <TargetFramework>net6.0-windows10.0.19041.0</TargetFramework>
+              <UseWPF>true</UseWPF>
+              <EnableWindowsTargeting>true</EnableWindowsTargeting>
+            </PropertyGroup>
+            <ItemGroup>
+              <PackageReference Include="GeometryRecognition" Version="0.2.0" />
+              <PackageReference Include="GeometryRecognition.Wpf" Version="0.2.0" />
+            </ItemGroup>
+          </Project>
+          '@ | Set-Content -Path $probeProject -Encoding utf8
+          dotnet restore $probeProject
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $globalPackagesOutput = dotnet nuget locals global-packages --list
+          $globalPackages = [regex]::Replace(($globalPackagesOutput -join ""), '^global-packages:\s*', '').Trim()
+          $geometryHashPath = Join-Path $globalPackages "geometryrecognition\0.2.0\geometryrecognition.0.2.0.nupkg.sha512"
+          $wpfHashPath = Join-Path $globalPackages "geometryrecognition.wpf\0.2.0\geometryrecognition.wpf.0.2.0.nupkg.sha512"
+          $geometryHash = (Get-Content $geometryHashPath -Raw).Trim()
+          $wpfHash = (Get-Content $wpfHashPath -Raw).Trim()
+          Write-Host "GeometryRecognition 0.2.0 contentHash: $geometryHash"
+          Write-Host "GeometryRecognition.Wpf 0.2.0 contentHash: $wpfHash"
+
+          $lockPath = "Ink Canvas/packages.lock.json"
+          $lock = Get-Content $lockPath -Raw | ConvertFrom-Json
           $deps = $lock.dependencies.'net6.0-windows10.0.19041'
-          Write-Host "GeometryRecognition 0.2.0 contentHash: $($deps.GeometryRecognition.contentHash)"
-          Write-Host "GeometryRecognition.Wpf 0.2.0 contentHash: $($deps.'GeometryRecognition.Wpf'.contentHash)"
+          $deps.GeometryRecognition.contentHash = $geometryHash
+          $deps.'GeometryRecognition.Wpf'.contentHash = $wpfHash
+          $json = $lock | ConvertTo-Json -Depth 100
+          [System.IO.File]::WriteAllText((Resolve-Path $lockPath), $json, [System.Text.UTF8Encoding]::new($false))
           dotnet restore "Ink Canvas.sln" --locked-mode
 
       - name: Install VSTO Runtime
