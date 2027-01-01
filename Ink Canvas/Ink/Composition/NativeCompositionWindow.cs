@@ -21,7 +21,6 @@ namespace Ink_Canvas.Ink.Composition
         private const int WsClipChildren = 0x02000000;
         private const int WsVisible = 0x10000000;
 
-        private const int WsExTopMost = 0x00000008;
         private const int WsExTransparent = 0x00000020;
         private const int WsExToolWindow = 0x00000080;
         private const int WsExLayered = 0x00080000;
@@ -43,8 +42,6 @@ namespace Ink_Canvas.Ink.Composition
         private const uint SwpNoActivate = 0x0010;
         private const uint SwpShowWindow = 0x0040;
         private const uint SwpFrameChanged = 0x0020;
-        private static readonly IntPtr HwndTopMost = new IntPtr(-1);
-
         private static readonly object ClassSync = new object();
         private static bool _classRegistered;
         private static WndProcDelegate _classWndProc;
@@ -174,23 +171,12 @@ namespace Ink_Canvas.Ink.Composition
             if (!ClientToScreen(ownerHwnd, ref origin))
                 return;
 
-            bool ownerTopmost = (GetWindowLongPtr(ownerHwnd, GwlExStyle).ToInt64()
-                                 & WsExTopMost) != 0;
             int width = client.Right - client.Left;
             int height = client.Bottom - client.Top;
-            if (ownerTopmost)
-            {
-                SetWindowPos(
-                    _hwnd,
-                    HwndTopMost,
-                    origin.X,
-                    origin.Y,
-                    width,
-                    height,
-                    SwpNoActivate | SwpShowWindow);
-            }
 
-            // Insert directly behind the WPF overlay in the same topmost/non-topmost band.
+            // hWndInsertAfter=owner 会同时继承主窗的 Topmost 带并把原生层直接插到
+            // 主窗下方。不要再先单独抬到 HWND_TOPMOST：那会在两次调用之间把原生
+            // 干墨窗短暂放到工具栏上方，合成器可能先呈现一帧白板/展台遮住工具栏。
             SetWindowPos(
                 _hwnd,
                 ownerHwnd,

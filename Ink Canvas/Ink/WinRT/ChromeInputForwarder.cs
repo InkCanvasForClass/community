@@ -1,13 +1,22 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
+using Ink_Canvas.Controls;
 
 namespace Ink_Canvas.Ink.WinRT
 {
     /// <summary>
-    /// Re-dispatches a pointer press that the input gate blocked, delivering it to the
-    /// window actually under the pointer as synthesized mouse input.
+    /// Re-dispatches a pointer press that the input gate blocked. Same-thread WPF targets
+    /// receive routed mouse events directly (WindowChrome rejects synthetic window messages);
+    /// other targets still receive synthesized mouse messages.
     ///
     /// Pointer input that already reached the ink HWND can bypass WM_NCHITTEST.
     /// Resolve its destination on the overlay's owning UI thread, then replay the
@@ -24,6 +33,16 @@ namespace Ink_Canvas.Ink.WinRT
         // not to whatever is under the pointer mid-drag (WPF mouse capture semantics).
         private IntPtr _activeTargetHwnd;
         private Dispatcher _targetDispatcher;
+
+        // UI-thread-only state for WPF routed-event forwarding. WindowChrome/全玻璃窗口
+        // 的 HwndMouseInputProvider 会丢弃前台之外注入的 WM_LBUTTONDOWN，因此必须在
+        // 已命中的 WPF 元素上直接补发同一套路由事件。
+        private IntPtr _wpfPressTargetHwnd;
+        private UIElement _wpfPressSource;
+        private FrameworkElement _wpfPressBounds;
+        private ButtonBase _wpfPressButton;
+        private bool _wpfPressCancelled;
+        private bool _wpfUseWin32Fallback;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct NativePoint
@@ -63,13 +82,20 @@ namespace Ink_Canvas.Ink.WinRT
             var dispatcher = overlayThreadId != 0 && GetWindowThreadProcessId(target, IntPtr.Zero) == overlayThreadId
                 ? overlay.UiDispatcher
                 : null;
-            if (dispatcher != null)
-                DispatchMouseMessage(target, dispatcher, WM_MOUSEMOVE, x, y, 0);
-            if (!DispatchMouseMessage(target, dispatcher, WM_LBUTTONDOWN, x, y, MK_LBUTTON))
-                return IntPtr.Zero;
-
             _activeTargetHwnd = target;
             _targetDispatcher = dispatcher;
+            if (dispatcher != null)
+            {
+                dispatcher.BeginInvoke(
+                    new Action(() => ForwardWpfDownOnUiThread(target, x, y)),
+                    DispatcherPriority.Input);
+                return target;
+            }
+
+            if (!DispatchMouseMessage(target, dispatcher, WM_MOUSEMOVE, x, y, 0)
+                || !DispatchMouseMessage(target, dispatcher, WM_LBUTTONDOWN, x, y, MK_LBUTTON))
+                return IntPtr.Zero;
+
             return target;
         }
 
@@ -79,6 +105,16 @@ namespace Ink_Canvas.Ink.WinRT
             var target = _activeTargetHwnd;
             if (target == IntPtr.Zero)
                 return;
+            if (_targetDispatcher != null)
+            {
+                var dispatcher = _targetDispatcher;
+                int x = (int)Math.Round(screenX);
+                int y = (int)Math.Round(screenY);
+                dispatcher.BeginInvoke(
+                    new Action(() => ForwardWpfMoveOnUiThread(target, x, y)),
+                    DispatcherPriority.Input);
+                return;
+            }
             DispatchMouseMessage(target, _targetDispatcher, WM_MOUSEMOVE, (int)Math.Round(screenX), (int)Math.Round(screenY), MK_LBUTTON);
         }
 
@@ -91,22 +127,284 @@ namespace Ink_Canvas.Ink.WinRT
             _targetDispatcher = null;
             if (target == IntPtr.Zero)
                 return;
+            if (dispatcher != null)
+            {
+                int x = (int)Math.Round(screenX);
+                int y = (int)Math.Round(screenY);
+                dispatcher.BeginInvoke(
+                    new Action(() => ForwardWpfUpOnUiThread(target, x, y)),
+                    DispatcherPriority.Input);
+                return;
+            }
             DispatchMouseMessage(target, dispatcher, WM_LBUTTONUP, (int)Math.Round(screenX), (int)Math.Round(screenY), 0);
+        }
+
+        private void ForwardWpfDownOnUiThread(IntPtr hwnd, int screenX, int screenY)
+        {
+            ResetWpfPressState();
+            _wpfPressTargetHwnd = hwnd;
+
+            if (!TryResolveWpfHit(hwnd, screenX, screenY,
+                    out UIElement source, out FrameworkElement bounds))
+            {
+                _wpfUseWin32Fallback = true;
+                ReplayMouseAtScreen(hwnd, WM_MOUSEMOVE, screenX, screenY, 0);
+                ReplayMouseAtScreen(hwnd, WM_LBUTTONDOWN, screenX, screenY, MK_LBUTTON);
+                return;
+            }
+
+            _wpfPressSource = source;
+            _wpfPressBounds = bounds;
+
+            int timestamp = Environment.TickCount;
+            var previewDown = CreateButtonArgs(Mouse.PreviewMouseDownEvent, source, timestamp);
+            source.RaiseEvent(previewDown);
+            if (previewDown.Handled)
+            {
+                _wpfPressCancelled = true;
+                return;
+            }
+
+            _wpfPressButton = FindAncestor<ButtonBase>(source);
+            if (_wpfPressButton != null)
+            {
+                _wpfPressBounds = _wpfPressButton;
+                return;
+            }
+
+            var down = CreateButtonArgs(Mouse.MouseDownEvent, source, timestamp);
+            source.RaiseEvent(down);
+        }
+
+        private void ForwardWpfMoveOnUiThread(IntPtr hwnd, int screenX, int screenY)
+        {
+            if (hwnd != _wpfPressTargetHwnd)
+                return;
+            if (_wpfUseWin32Fallback)
+            {
+                ReplayMouseAtScreen(hwnd, WM_MOUSEMOVE, screenX, screenY, MK_LBUTTON);
+                return;
+            }
+            if (_wpfPressCancelled || _wpfPressBounds == null)
+                return;
+            if (!IsScreenPointWithin(_wpfPressBounds, screenX, screenY))
+                CancelWpfPress();
+        }
+
+        private void ForwardWpfUpOnUiThread(IntPtr hwnd, int screenX, int screenY)
+        {
+            if (hwnd != _wpfPressTargetHwnd)
+            {
+                ResetWpfPressState();
+                return;
+            }
+            if (_wpfUseWin32Fallback)
+            {
+                ReplayMouseAtScreen(hwnd, WM_LBUTTONUP, screenX, screenY, 0);
+                ResetWpfPressState();
+                return;
+            }
+
+            bool inside = !_wpfPressCancelled
+                && _wpfPressBounds != null
+                && IsScreenPointWithin(_wpfPressBounds, screenX, screenY);
+            if (!inside)
+            {
+                CancelWpfPress();
+                ResetWpfPressState();
+                return;
+            }
+
+            int timestamp = Environment.TickCount;
+            if (_wpfPressButton != null)
+            {
+                InvokeButtonBase(_wpfPressButton);
+                ResetWpfPressState();
+                return;
+            }
+
+            if (_wpfPressSource != null)
+            {
+                var previewUp = CreateButtonArgs(
+                    Mouse.PreviewMouseUpEvent, _wpfPressSource, timestamp);
+                _wpfPressSource.RaiseEvent(previewUp);
+                if (!previewUp.Handled)
+                {
+                    var up = CreateButtonArgs(
+                        Mouse.MouseUpEvent, _wpfPressSource, timestamp);
+                    _wpfPressSource.RaiseEvent(up);
+                }
+            }
+
+            ResetWpfPressState();
+        }
+
+        private void CancelWpfPress()
+        {
+            if (_wpfPressSource != null)
+            {
+                var leave = new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount)
+                {
+                    RoutedEvent = Mouse.MouseLeaveEvent,
+                    Source = _wpfPressSource
+                };
+                _wpfPressSource.RaiseEvent(leave);
+            }
+            _wpfPressCancelled = true;
+            _wpfPressSource = null;
+            _wpfPressButton = null;
+            _wpfPressBounds = null;
+        }
+
+        private void ResetWpfPressState()
+        {
+            _wpfPressTargetHwnd = IntPtr.Zero;
+            _wpfPressSource = null;
+            _wpfPressBounds = null;
+            _wpfPressButton = null;
+            _wpfPressCancelled = false;
+            _wpfUseWin32Fallback = false;
+        }
+
+        private static bool TryResolveWpfHit(
+            IntPtr hwnd,
+            int screenX,
+            int screenY,
+            out UIElement source,
+            out FrameworkElement bounds)
+        {
+            source = null;
+            bounds = null;
+            if (HwndSource.FromHwnd(hwnd)?.RootVisual is not UIElement root)
+                return false;
+            try
+            {
+                Point local = root.PointFromScreen(new Point(screenX, screenY));
+                DependencyObject hit = root.InputHitTest(local) as DependencyObject;
+                source = hit as UIElement ?? FindAncestor<UIElement>(hit);
+                if (source == null)
+                    return false;
+                bounds = FindAncestor<BoardToolbarButton>(source)
+                         ?? FindAncestor<ButtonBase>(source)
+                         ?? source as FrameworkElement;
+                return bounds != null;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static MouseButtonEventArgs CreateButtonArgs(
+            RoutedEvent routedEvent,
+            UIElement source,
+            int timestamp)
+        {
+            return new MouseButtonEventArgs(Mouse.PrimaryDevice, timestamp, MouseButton.Left)
+            {
+                RoutedEvent = routedEvent,
+                Source = source
+            };
+        }
+
+        private static bool IsScreenPointWithin(FrameworkElement element, int screenX, int screenY)
+        {
+            if (element == null || !element.IsVisible)
+                return false;
+            try
+            {
+                Point local = element.PointFromScreen(new Point(screenX, screenY));
+                return local.X >= 0 && local.Y >= 0
+                    && local.X <= element.ActualWidth
+                    && local.Y <= element.ActualHeight;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static T FindAncestor<T>(DependencyObject current) where T : DependencyObject
+        {
+            while (current != null)
+            {
+                if (current is T match)
+                    return match;
+                if (current is Visual || current is System.Windows.Media.Media3D.Visual3D)
+                {
+                    DependencyObject visualParent = VisualTreeHelper.GetParent(current);
+                    if (visualParent != null)
+                    {
+                        current = visualParent;
+                        continue;
+                    }
+                }
+                current = (current as FrameworkElement)?.Parent as DependencyObject;
+            }
+            return null;
+        }
+
+        private static void InvokeButtonBase(ButtonBase button)
+        {
+            if (button == null || !button.IsEnabled)
+                return;
+            if (button is ToggleButton toggle)
+            {
+                var togglePeer = new ToggleButtonAutomationPeer(toggle);
+                if (togglePeer.GetPattern(PatternInterface.Toggle) is IToggleProvider provider)
+                    provider.Toggle();
+                else
+                    toggle.IsChecked = !toggle.IsChecked;
+                return;
+            }
+
+            AutomationPeer automationPeer = UIElementAutomationPeer.CreatePeerForElement(button);
+            if (automationPeer?.GetPattern(PatternInterface.Invoke) is IInvokeProvider invoke)
+                invoke.Invoke();
+            else if (button is Button standardButton)
+                ((IInvokeProvider)new ButtonAutomationPeer(standardButton)).Invoke();
+            else
+                button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, button));
+        }
+
+        private static void ReplayMouseAtScreen(
+            IntPtr hwnd,
+            uint message,
+            int screenX,
+            int screenY,
+            int wParam)
+        {
+            var point = new NativePoint(screenX, screenY);
+            if (!ScreenToClient(hwnd, ref point))
+                return;
+            IntPtr lParam = (IntPtr)((point.Y << 16) | (ushort)point.X);
+            ReplayMouseMessage(hwnd, message, wParam, lParam);
         }
 
         private static bool DispatchMouseMessage(IntPtr hwnd, Dispatcher dispatcher, uint message, int x, int y, int wParam)
         {
             // WM_MOUSE* coordinates are client-area-relative of the receiving window.
-            var point = new NativePoint(x, y);
-            if (!ScreenToClient(hwnd, ref point))
+            if (!TryScreenPointToClientLParam(hwnd, x, y, out IntPtr lParam))
                 return false;
-            var lParam = (IntPtr)((point.Y << 16) | (ushort)point.X);
             if (dispatcher == null)
                 return PostMessage(hwnd, message, (IntPtr)wParam, lParam);
 
             // The ink thread must not wait for a WPF control handler to run.
             return dispatcher.InvokeAsync(() => ReplayMouseMessage(hwnd, message, wParam, lParam), DispatcherPriority.Input)
                 .Status != DispatcherOperationStatus.Aborted;
+        }
+
+        private static bool TryScreenPointToClientLParam(
+            IntPtr hwnd, int x, int y, out IntPtr lParam)
+        {
+            var point = new NativePoint(x, y);
+            if (!ScreenToClient(hwnd, ref point))
+            {
+                lParam = IntPtr.Zero;
+                return false;
+            }
+            lParam = (IntPtr)((point.Y << 16) | (ushort)point.X);
+            return true;
         }
 
         private static void ReplayMouseMessage(IntPtr hwnd, uint message, int wParam, IntPtr lParam)

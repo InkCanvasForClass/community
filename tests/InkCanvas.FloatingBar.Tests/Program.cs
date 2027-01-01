@@ -68,6 +68,11 @@ namespace InkCanvas.FloatingBar.Tests
 
         private static async Task<int> RunAsync(Application app, string filter)
         {
+            const string nativeSmokeName =
+                "Wet ink backends keep native dry layers below the whiteboard toolbar and forward toolbar clicks";
+            bool nativeCompositionSmoke =
+                filter != null
+                && nativeSmokeName.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0;
             // WorkArea 策略下真实 MainWindow 本身就被 AvoidFullScreenHelper 放在 rcWork；
             // 测试夹具必须模拟同一坐标系，否则左右/上侧任务栏会误判为工具栏偏移。
             var viewport = MainWindow.Settings.Advanced.AvoidFullScreenPolicy == AvoidFullScreenPolicy.WorkArea
@@ -84,6 +89,12 @@ namespace InkCanvas.FloatingBar.Tests
             };
             app.MainWindow = w;
             w.Show();
+            if (nativeCompositionSmoke)
+            {
+                var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                typeof(MainWindow).GetField("_nativeCompositionRequested", flags)?.SetValue(w, true);
+                typeof(MainWindow).GetMethod("InitializeGpuInkHost", flags)?.Invoke(w, null);
+            }
             w.ShowScreenChromeWindow();
             w.FloatingToolbarWindowInstance.Opacity = 0;
             w.ShowFloatingToolbarWindow();

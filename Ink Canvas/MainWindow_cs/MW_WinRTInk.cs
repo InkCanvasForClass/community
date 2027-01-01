@@ -215,7 +215,9 @@ namespace Ink_Canvas
             _nativeCompositionWindow.SetCaptureWholeClient(true);
             SetNativeInkWholeWindowHitThrough();
             _winRtMainOverlayHitThroughForced = true;
-            EnsureChromeWindowZOrderStack();
+            // 整客户区捕获会切换原生窗扩展样式；顺手把原生窗重新插回主窗下方，
+            // 防止 DWM 在样式刷新期间把下层干墨/白板背景盖到工具栏上。
+            SyncNativeCompositionWindow();
         }
 
         internal void TryStartWinRTInkPipeline()
@@ -368,7 +370,7 @@ namespace Ink_Canvas
                     // WinRT 输入门控，画布落入 InkPresenter，工具栏由转发器回送主窗。
                     _nativeCompositionWindow.SetCanvasHitTest(null, false);
                     _nativeCompositionWindow.SetCaptureWholeClient(true);
-                    EnsureChromeWindowZOrderStack();
+                    SyncNativeCompositionWindow();
                 }
 
                 WireWinRTInkGeometryListeners();
@@ -1821,7 +1823,12 @@ namespace Ink_Canvas
                 || IsUnderNamed(hit, "BlackboardRightSide")
                 || IsUnderNamed(hit, "BorderInkReplayToolBox")
                 || IsUnderNamed(hit, "IdleMiniBar")
+                || IsUnderNamed(hit, "FloatingbarUIForInkReplay")
                 || IsUnderNamed(hit, "EdgeExpandHint")
+                || IsUnderNamed(hit, "QuickDrawFloatingButton")
+                || IsUnderNamed(hit, "PPTTimeCapsuleContainer")
+                || IsUnderNamed(hit, "DynamicNotification")
+                || IsUnderNamed(hit, "PPTEnhancedPreviewLoadingOverlay")
                 || IsUnderNamed(hit, "PPTControlsGrid")
                 || IsUnderNamed(hit, "GridPPTControlLeft")
                 || IsUnderNamed(hit, "GridPPTControlRight")

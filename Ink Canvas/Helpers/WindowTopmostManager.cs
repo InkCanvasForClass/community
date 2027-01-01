@@ -907,36 +907,28 @@ namespace Ink_Canvas.Helpers
                 if (!NativeWindowHelper.IsWindowReady(underlay))
                     continue;
 
-                bool underlayTopmost = IsTopmostApplied(underlay);
-                if (topmost && !underlayTopmost)
-                {
-                    PInvoke.SetWindowPos(
-                        new HWND(underlay),
-                        new HWND(NativeWindowHelper.HWND_TOPMOST),
-                        0, 0, 0, 0,
-                        SET_WINDOW_POS_FLAGS.SWP_NOMOVE
-                        | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
-                        | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
-                        | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
-                }
-                else if (!topmost && underlayTopmost)
-                {
-                    PInvoke.SetWindowPos(
-                        new HWND(underlay),
-                        new HWND(NativeWindowHelper.HWND_NOTOPMOST),
-                        0, 0, 0, 0,
-                        SET_WINDOW_POS_FLAGS.SWP_NOMOVE
-                        | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
-                        | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
-                        | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
-                }
-
                 if (mainHandle != IntPtr.Zero)
                 {
-                    // hWndInsertAfter=主窗：原生层插到主窗正下方，而不是被 Popup 提升流程拉到最上面。
+                    // hWndInsertAfter=主窗会同时继承主窗当前所在的 Topmost/Normal 带，
+                    // 并直接把原生层插到主窗正下方。不能再先单独设一次 Topmost 带，
+                    // 否则两次 SetWindowPos 之间原生窗会短暂压到主窗和工具栏上方。
                     PInvoke.SetWindowPos(
                         new HWND(underlay),
                         new HWND(mainHandle),
+                        0, 0, 0, 0,
+                        SET_WINDOW_POS_FLAGS.SWP_NOMOVE
+                        | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
+                        | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
+                        | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER);
+                }
+                else
+                {
+                    var band = new HWND(topmost
+                        ? NativeWindowHelper.HWND_TOPMOST
+                        : NativeWindowHelper.HWND_NOTOPMOST);
+                    PInvoke.SetWindowPos(
+                        new HWND(underlay),
+                        band,
                         0, 0, 0, 0,
                         SET_WINDOW_POS_FLAGS.SWP_NOMOVE
                         | SET_WINDOW_POS_FLAGS.SWP_NOSIZE

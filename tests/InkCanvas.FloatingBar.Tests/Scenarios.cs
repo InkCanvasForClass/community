@@ -38,6 +38,11 @@ namespace InkCanvas.FloatingBar.Tests
             await SelectionCases();
             await SelectionDisplayCases();
             await MenuCases();
+            if (_window.IsNativeCompositionActive)
+            {
+                await Case("Wet ink backends keep native dry layers below the whiteboard toolbar and forward toolbar clicks",
+                    WetInkBackendLayerSmoke);
+            }
             await Case("Handy settings maximize keeps content in the work area and restores backdrop",
                 HandySettingsMaximizeAndRestore);
             await Case("OOBE window maximize clamps to work area and strips native caption buttons",
