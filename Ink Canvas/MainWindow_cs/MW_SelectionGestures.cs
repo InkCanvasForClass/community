@@ -699,6 +699,8 @@ namespace Ink_Canvas
             if (isProgramChangeStrokeSelection) return;
 
             var selectedStrokes = inkCanvas.GetSelectedStrokes();
+            selectedStrokes = ResolveGeometryConstructionSelection(selectedStrokes, out var geometryDescriptor);
+            UpdateGeometryConstructionHandleOverlay(selectedStrokes, geometryDescriptor);
             var rawSelectedElements = inkCanvas.GetSelectedElements();
 
             var validElements = rawSelectedElements
