@@ -24,8 +24,8 @@ namespace InkCanvas.Calibration.Tests
             GeometryRecognitionRecognizesSingleStrokeTriangleWithPenLiftGap();
             GeometryRecognitionRecognizesSingleStrokeCircle();
             GeometryRecognitionRecognizesRotatedSingleStrokeEllipse();
-            GeometryRecognitionRecognizesOpenSingleStrokeCircleWithLargePenLiftGap();
-            GeometryRecognitionRecognizesOpenSingleStrokeEllipseWithLargePenLiftGap();
+            GeometryRecognitionPreservesOpenCircularArcAsArc();
+            GeometryRecognitionPreservesOpenEllipticalArcAsArc();
             GeometryRecognitionRecognizesTwoStrokeCircleFromSeparatedArcs();
             GeometryRecognitionDoesNotCombineSeveralDisconnectedGappedArcsIntoRoundShape();
             GeometryRecognitionRecognizesThreeDimensionalCuboid();
@@ -235,33 +235,29 @@ namespace InkCanvas.Calibration.Tests
                 "The ellipse candidate must preserve its WPF source-stroke mapping");
         }
 
-        private static void GeometryRecognitionRecognizesOpenSingleStrokeCircleWithLargePenLiftGap()
+        private static void GeometryRecognitionPreservesOpenCircularArcAsArc()
         {
             var stroke = CreateRoundArcStroke(82, 82, 0, 0, 300 * Math.PI / 180.0, 180);
             var result = WaitWithDispatcher(GeometryRecognitionWpfBackend.Recognize2DAsync(
                 new StrokeCollection { stroke }, Dispatcher.CurrentDispatcher, stroke));
 
-            Require(result.IsSuccess && result.ShapeName == "Circle",
-                "A circle with a visible but small missing arc must still be recognized and corrected");
+            Require(result.IsSuccess && result.ShapeName == "Arc",
+                "GeometryRecognition must preserve a 300-degree open circular trace as an Arc, not invent a closed Circle");
             Require(result.StrokesToRemove.Count == 1 && result.StrokesToRemove.Contains(stroke),
-                "An open circle fallback must preserve its exact WPF source stroke");
-            Require(Math.Abs(result.ShapeWidth - result.ShapeHeight) < 0.01,
-                "An open circle fallback must expose a circular correction size");
+                "An open circular arc must preserve its exact WPF source stroke");
         }
 
-        private static void GeometryRecognitionRecognizesOpenSingleStrokeEllipseWithLargePenLiftGap()
+        private static void GeometryRecognitionPreservesOpenEllipticalArcAsArc()
         {
             var stroke = CreateRoundArcStroke(118, 62, Math.PI / 5.0,
                 0, 310 * Math.PI / 180.0, 200);
             var result = WaitWithDispatcher(GeometryRecognitionWpfBackend.Recognize2DAsync(
                 new StrokeCollection { stroke }, Dispatcher.CurrentDispatcher, stroke));
 
-            Require(result.IsSuccess && result.ShapeName == "Ellipse",
-                "A rotated ellipse with a small missing arc must still be recognized and corrected");
-            Require(result.HotPoints.Count == 4 && result.ShapeWidth > result.ShapeHeight,
-                "An open ellipse fallback must expose ordered major/minor axis endpoints");
+            Require(result.IsSuccess && result.ShapeName == "Arc",
+                "GeometryRecognition must preserve a partial rotated ellipse as an Arc hypothesis");
             Require(result.StrokesToRemove.Count == 1 && result.StrokesToRemove.Contains(stroke),
-                "An open ellipse fallback must preserve its exact WPF source stroke");
+                "An open elliptical arc must preserve its exact WPF source stroke");
         }
 
         private static void GeometryRecognitionRecognizesTwoStrokeCircleFromSeparatedArcs()
