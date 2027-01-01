@@ -1124,17 +1124,20 @@ namespace Ink_Canvas
                                     var endP = new Point(result.Centroid.X + result.ShapeWidth / 2,
                                         result.Centroid.Y + result.ShapeHeight / 2);
 
-                                    // WinRT 返回的热点顺序/方向不稳定时，用点集反推 IACore 风格椭圆参数（中心/长短轴/方向/四个端点）
-                                    var hasEllipseParams = TryEstimateEllipseParamsFromStrokes(
-                                        result.StrokesToRemove,
-                                        out var ellipseCentroid,
-                                        out var ellipseA,
-                                        out var ellipseB,
-                                        out var ellipseThetaRad,
-                                        out var ellipseMajor0,
-                                        out var ellipseMajor1,
-                                        out var ellipseMinor0,
-                                        out var ellipseMinor1);
+                                    // GeometryRecognition already supplies the fitted conic axis controls.
+                                    // Legacy engines retain their previous ink-based ellipse estimate.
+                                    Point ellipseCentroid;
+                                    double ellipseA, ellipseB, ellipseThetaRad;
+                                    Point ellipseMajor0, ellipseMajor1, ellipseMinor0, ellipseMinor1;
+                                    var hasEllipseParams = shapeMode == ShapeRecognitionEngineMode.GeometryRecognition
+                                        ? TryGetEllipseParamsFromRecognizedHotPoints(
+                                            result.HotPoints,
+                                            out ellipseCentroid, out ellipseA, out ellipseB, out ellipseThetaRad,
+                                            out ellipseMajor0, out ellipseMajor1, out ellipseMinor0, out ellipseMinor1)
+                                        : TryEstimateEllipseParamsFromStrokes(
+                                            result.StrokesToRemove,
+                                            out ellipseCentroid, out ellipseA, out ellipseB, out ellipseThetaRad,
+                                            out ellipseMajor0, out ellipseMajor1, out ellipseMinor0, out ellipseMinor1);
 
                                     foreach (var circle in circles)
                                         //判断是否画同心椭圆
@@ -2758,6 +2761,39 @@ namespace Ink_Canvas
         /// 用点集拟合出 IACore 风格椭圆参数（中心/长短半轴/方向/四个端点）。
         /// 解决 WinRT 返回热点顺序不稳定导致椭圆纠正角度翻转的问题。
         /// </summary>
+        // GeometryRecognition 0.4.0 already returns validated conic axis controls.
+        // Reuse those points directly; never refit a circle/ellipse from WPF ink here.
+        private bool TryGetEllipseParamsFromRecognizedHotPoints(
+            PointCollection hotPoints,
+            out Point centroid,
+            out double a,
+            out double b,
+            out double thetaRad,
+            out Point major0,
+            out Point major1,
+            out Point minor0,
+            out Point minor1)
+        {
+            centroid = default;
+            a = b = thetaRad = 0;
+            major0 = major1 = minor0 = minor1 = default;
+            if (hotPoints == null || hotPoints.Count != 4)
+                return false;
+
+            major0 = hotPoints[0];
+            minor0 = hotPoints[1];
+            major1 = hotPoints[2];
+            minor1 = hotPoints[3];
+            centroid = new Point((major0.X + major1.X) / 2.0, (major0.Y + major1.Y) / 2.0);
+            a = GetDistance(major0, major1) / 2.0;
+            b = GetDistance(minor0, minor1) / 2.0;
+            if (!double.IsFinite(a) || !double.IsFinite(b) || a <= 1e-6 || b <= 1e-6)
+                return false;
+
+            thetaRad = Math.Atan2(major1.Y - major0.Y, major1.X - major0.X);
+            return double.IsFinite(thetaRad);
+        }
+
         private bool TryEstimateEllipseParamsFromStrokes(
             StrokeCollection strokes,
             out Point centroid,
@@ -2929,9 +2965,13 @@ namespace Ink_Canvas
 
                 var name = result.ShapeName ?? string.Empty;
 
-                // 椭圆/圆：用 PCA 主轴系算代数残差 + 闭合度
+                // GeometryRecognition owns conic fitting and validation.
+                // Its Circle/Ellipse candidates are already validated by the core.
                 if (name == "Circle" || name == "Ellipse")
                 {
+                    if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
+                        return true;
+
                     if (!TryEstimateEllipseParamsFromStrokes(
                             result.StrokesToRemove,
                             out var centroid, out var a, out var b, out var thetaRad,
@@ -2951,11 +2991,14 @@ namespace Ink_Canvas
                     return residual <= 0.25 && openness <= 0.25;
                 }
 
-                // 三角形/矩形族：多边形边距残差（闭合边残差过大时 isClosed=false，自然被拒）
+                // Polygon topology and fit validation are owned by GeometryRecognition.
+                // Keep the legacy residual gate only for the older WinRT/IACore engines.
                 if (name == "Triangle" || name.Contains("Rectangle") || name.Contains("Diamond") ||
                     name.Contains("Parallelogram") || name.Contains("Square") ||
                     name.Contains("Trapezoid") || name.Contains("Quadrilateral"))
                 {
+                    if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
+                        return true;
                     if (result.HotPoints == null || result.HotPoints.Count < 3)
                         return true;
                     var residual = MeasurePolygonFitResidual(result.StrokesToRemove, result.HotPoints, out _);
