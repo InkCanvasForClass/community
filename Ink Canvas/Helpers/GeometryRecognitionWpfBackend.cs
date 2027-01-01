@@ -14,7 +14,7 @@ using WpfPoint = System.Windows.Point;
 namespace Ink_Canvas.Helpers
 {
     /// <summary>
-    /// WPF InkCanvas integration for GeometryRecognition 0.3.0.
+    /// WPF InkCanvas integration for GeometryRecognition 0.4.0.
     /// WPF strokes are captured on the caller's context; only immutable values
     /// cross to the worker thread for geometric analysis.
     /// </summary>
@@ -220,7 +220,7 @@ namespace Ink_Canvas.Helpers
                 strokesToRemove,
                 segments,
                 minimumConfidence: Minimum3DConfidence,
-                backendName: "GeometryRecognition 0.3.0");
+                backendName: "GeometryRecognition 0.4.0");
         }
 
         private static RecognitionOptions CreateOptions(bool recognize2D, bool recognize3D)
