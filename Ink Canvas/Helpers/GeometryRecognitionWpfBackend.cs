@@ -55,7 +55,6 @@ namespace Ink_Canvas.Helpers
             var normalizedStrokes = NormalizeMultiStrokeEndpoints(snapshot.Strokes);
             var recognizer = new GeometryRecognizer(CreateOptions(recognize2D: true, recognize3D: false));
             var recognition = recognizer.Recognize(normalizedStrokes);
-            Log2DCoreResult(snapshot, normalizedStrokes, recognition, activeStrokeId);
             return Map2DResult(snapshot, recognition, activeStrokeId);
         }
 
@@ -90,7 +89,6 @@ namespace Ink_Canvas.Helpers
                 new GeometryRecognizer(CreateOptions(recognize2D: true, recognize3D: false))
                     .Recognize(normalizedStrokes)).ConfigureAwait(false);
 
-            Log2DCoreResult(snapshot, normalizedStrokes, recognition, activeStrokeId);
             return await ownerDispatcher.InvokeAsync(
                 () => Map2DResult(snapshot, recognition, activeStrokeId)).Task.ConfigureAwait(false);
         }
@@ -232,7 +230,6 @@ namespace Ink_Canvas.Helpers
                 Recognize2D = recognize2D,
                 Recognize3D = recognize3D,
                 RecognizeCurvedSolids = true,
-                EnableDiagnostics = true,
                 MinimumConfidence = recognize2D ? Minimum2DConfidence : Minimum3DConfidence,
                 VertexMergeDistance = recognize2D ? 36.0 : 28.0,
                 LinearResidualRatio = recognize2D ? 0.035 : 0.025,
@@ -998,7 +995,7 @@ namespace Ink_Canvas.Helpers
             return WpfInkStrokeAdapter.Capture(sourceStrokes, ownerDispatcher, captureOptions);
         }
 
-        private static void Log2DCoreResult(
+        private static bool TryBuildEllipseAxisHotPoints(
             WpfInkStrokeSnapshot snapshot,
             IReadOnlyList<GeometryRecognition.InkStroke> normalizedStrokes,
             RecognitionResult recognition,
