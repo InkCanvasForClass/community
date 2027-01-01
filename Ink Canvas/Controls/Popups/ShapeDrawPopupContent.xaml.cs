@@ -33,7 +33,7 @@ namespace Ink_Canvas.Controls
 
         public ToggleSwitch ShowCircleCenterToggle => ToggleSwitchShowCircleCenter;
         public System.Windows.Controls.Button OpenGeometryConstructionButton => OpenGeometryConstructionButtonControl;
-        public ContextMenu GeometryConstructionToolMenu => GeometryConstructionToolMenuControl;
+        public ContextMenu GeometryConstructionToolMenu => OpenGeometryConstructionButtonControl.ContextMenu;
 
         public Button CloseButtonControl => Shell?.CloseButtonControl;
 
