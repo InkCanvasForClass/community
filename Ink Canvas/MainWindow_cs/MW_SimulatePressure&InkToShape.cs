@@ -1312,7 +1312,10 @@ namespace Ink_Canvas
                             else if (result.ShapeName.Contains("Triangle") &&
                                      Settings.InkToShape.IsInkToShapeTriangle)
                             {
-                                var p = result.HotPoints;
+                                // GeometryRecognition returns frozen hot points for
+                                // safe cross-thread access. The correction algorithm
+                                // adjusts corner positions, so it must work on a copy.
+                                var p = new PointCollection(result.HotPoints);
                                 if ((Math.Max(Math.Max(p[0].X, p[1].X), p[2].X) -
                                      Math.Min(Math.Min(p[0].X, p[1].X), p[2].X) >= minimumPolygonExtent ||
                                      Math.Max(Math.Max(p[0].Y, p[1].Y), p[2].Y) -
@@ -1364,7 +1367,9 @@ namespace Ink_Canvas
                                       result.ShapeName.Contains("Quadrilateral")) &&
                                      Settings.InkToShape.IsInkToShapeRectangle)
                             {
-                                var p = result.HotPoints;
+                                // Do not mutate the frozen PointCollection returned
+                                // by the GeometryRecognition worker snapshot.
+                                var p = new PointCollection(result.HotPoints);
                                 if (result.HotPoints != null && result.HotPoints.Count == 4 &&
                                     (Math.Max(Math.Max(Math.Max(p[0].X, p[1].X), p[2].X), p[3].X) -
                                      Math.Min(Math.Min(Math.Min(p[0].X, p[1].X), p[2].X), p[3].X) >= minimumPolygonExtent ||
