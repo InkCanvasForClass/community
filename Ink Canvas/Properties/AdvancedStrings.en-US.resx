@@ -324,7 +324,76 @@
     <value>Show diagnostic HUD</value>
   </data>
   <data name="Debug_RenderFpsOverlay_Desc" xml:space="preserve">
-    <value>Shows frame rates for the canvas, toolbar, menus, and settings window, plus input path, canvas backend, recognition engine, and render environment in the top-right corner. Open HUD settings below to choose each section.</value>
+    <value>Shows FPS, frame time, and window type for every process window, plus input, wet ink, dry ink, recognition engine, and memory/VRAM usage in the top-right corner. Open HUD settings below to choose each section.</value>
+  </data>
+  <data name="Hud_Section_Windows" xml:space="preserve">
+    <value>Windows</value>
+  </data>
+  <data name="Hud_Windows_Header" xml:space="preserve">
+    <value>All windows</value>
+  </data>
+  <data name="Hud_Windows_Desc" xml:space="preserve">
+    <value>Lists every top-level window and Popup in the current process in actual Z order, with name, HWND, type (WindowChrome / WPF layered / native / DComp, etc.), FPS, average frame time, and peak frame time. Native D3D11 dry ink is counted from actual Present calls; static WPF windows with no attributable frame pulse show idle.</value>
+  </data>
+  <data name="Hud_Section_PathEngines" xml:space="preserve">
+    <value>Paths and engines</value>
+  </data>
+  <data name="Hud_Input_Header" xml:space="preserve">
+    <value>Input</value>
+  </data>
+  <data name="Hud_Input_Desc" xml:space="preserve">
+    <value>Shows the active input source: WPF input, in-process RawInput thread / helper, or WM_POINTER for WinRT, including the saved fallback input and initialization state.</value>
+  </data>
+  <data name="Hud_InputDetails_Header" xml:space="preserve">
+    <value>Detailed input</value>
+  </data>
+  <data name="Hud_InputDetails_Desc" xml:space="preserve">
+    <value>Adds device count, contacts, event counters, latency, and ink-thread queues.</value>
+  </data>
+  <data name="Hud_WetInk_Header" xml:space="preserve">
+    <value>Wet ink backend</value>
+  </data>
+  <data name="Hud_WetInk_Desc" xml:space="preserve">
+    <value>Shows requested and effective wet ink separately: WPF InkCanvas native DynamicRenderer, WPF custom StrokeVisual (smoothing / prediction / multithreading), or WinRT InkPresenter + DComp, including fallback reason and whether WinRT shares the native underlay with D3D11 dry ink.</value>
+  </data>
+  <data name="Hud_DryInk_Header" xml:space="preserve">
+    <value>Dry ink and GPU details</value>
+  </data>
+  <data name="Hud_DryInk_Desc" xml:space="preserve">
+    <value>Shows the effective dry ink path (native DComp / HWND SwapChain / WPF D3DImage / WriteableBitmap), device type, feature level, shaders, batching cache, surface size, and fallback reason.</value>
+  </data>
+  <data name="Hud_WpfSurface_Header" xml:space="preserve">
+    <value>WPF surface</value>
+  </data>
+  <data name="Hud_WpfSurface_Desc" xml:space="preserve">
+    <value>Shows whether the main window uses WindowChrome / DWM or a layered window, whether native underlay mode is active, and frozen background, frozen ink, and click-through states.</value>
+  </data>
+  <data name="Hud_Recognition_Header" xml:space="preserve">
+    <value>Recognition engine</value>
+  </data>
+  <data name="Hud_Recognition_Desc" xml:space="preserve">
+    <value>Shows shape recognition on/off, the effective engine (Auto / WinRT / IACore), IACore helper state, handwriting correction state, WinRT availability, and solid geometry recognition.</value>
+  </data>
+  <data name="Hud_Section_Runtime" xml:space="preserve">
+    <value>Runtime</value>
+  </data>
+  <data name="Hud_Environment_Header" xml:space="preserve">
+    <value>Refresh rate and render environment</value>
+  </data>
+  <data name="Hud_Environment_Desc" xml:space="preserve">
+    <value>Display refresh rate, hardware/software rendering, and current frame budget.</value>
+  </data>
+  <data name="Hud_InkRuntime_Header" xml:space="preserve">
+    <value>Ink thread and stroke width</value>
+  </data>
+  <data name="Hud_InkRuntime_Desc" xml:space="preserve">
+    <value>Shows InkLiveRender state, queues, latency stages, and mouse/pen width modes.</value>
+  </data>
+  <data name="Hud_Memory_Header" xml:space="preserve">
+    <value>Memory, VRAM, and caches</value>
+  </data>
+  <data name="Hud_Memory_Desc" xml:space="preserve">
+    <value>Shows working set, private memory, managed heap, GC, undo history, and settings page cache. VRAM queries the current DXGI adapter for this process's local/shared usage and budget; Windows 7 or old drivers show adapter total memory.</value>
   </data>
   <data name="Debug_UnlimitedFrameRate_Header" xml:space="preserve">
     <value>Use refresh rate as frame budget</value>

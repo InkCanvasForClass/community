@@ -734,6 +734,7 @@ float4 PSMain(VSOutput input) : SV_Target
                 _presentCount++;
                 _needsFullPresent = false;
                 _videoNeedsComposite = false;
+                HudDiagnosticsRuntime.NotifyNativeWindowFrame(_ownerHwnd);
                 return true;
             }
             catch (Exception ex)

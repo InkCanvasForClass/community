@@ -381,6 +381,7 @@ namespace Ink_Canvas.Ink.Gpu
         private string _lastDirectCompositionFailure = string.Empty;
         private IntPtr _dcompOwnerHwnd;
         private IntPtr _hwndOwnerHwnd;
+        private bool _nativeCompositionLayoutActive;
         private bool _preferDComp;
         private bool _usingDComp;
         private bool _preferHwndPresentation;
@@ -451,6 +452,12 @@ namespace Ink_Canvas.Ink.Gpu
             _usingHwndPresentation && _hwndPresenter != null;
         internal bool UsingNativeComposition =>
             UsingDirectComposition || UsingNativeHwndPresentation;
+        /// <summary>
+        /// 原生下垫布局是否仍有效。清空墨迹会释放当前 presenter，之后需要重建；
+        /// 该状态不能跟着 presenter 一起掉，否则下垫 HWND 会被误判为已回退并销毁。
+        /// </summary>
+        internal bool UsingNativeCompositionLayout =>
+            _nativeCompositionLayoutActive;
         internal bool PresentDirectCompositionVideoFrame(
             IntPtr sharedHandle,
             int sourceWidth,
@@ -756,6 +763,24 @@ namespace Ink_Canvas.Ink.Gpu
         internal string LastDirectCompositionFailure =>
             _lastDirectCompositionFailure;
 
+        internal string DescribeVideoMemory()
+        {
+            try
+            {
+                ID3D11Device device = _device;
+                if (device == null)
+                    return GpuMemoryDiagnostics.Describe();
+
+                using IDXGIDevice dxgiDevice = device.QueryInterface<IDXGIDevice>();
+                using IDXGIAdapter adapter = dxgiDevice.GetAdapter();
+                return GpuMemoryDiagnostics.Describe(adapter);
+            }
+            catch
+            {
+                return GpuMemoryDiagnostics.Describe();
+            }
+        }
+
         internal string DescribeHudStatus(int cachedStrokeCount, bool hasPreviewTransform)
         {
             if (!IsHealthy)
@@ -836,6 +861,51 @@ namespace Ink_Canvas.Ink.Gpu
         /// </summary>
         internal static bool PreferNativeHwndPresentation { get; set; } =
             ResolvePreferNativeHwndPresentation();
+
+        internal static void ApplyDryInkPresenterPreference(
+            DryInkPresentationBackend preference,
+            bool respectEnvironmentOverride = true)
+        {
+            if (respectEnvironmentOverride
+                && !string.IsNullOrWhiteSpace(
+                    Environment.GetEnvironmentVariable("INKCANVAS_GPU_INK_PRESENT")))
+            {
+                return;
+            }
+
+            Version os = Environment.OSVersion.Version;
+            bool windows7 = os != null && os.Major == 6 && os.Minor == 1;
+            bool windows8OrNewer = os == null || os >= new Version(6, 2);
+            bool windows7OrNewer = os == null || os >= new Version(6, 1);
+
+            switch (preference)
+            {
+                case DryInkPresentationBackend.WpfFallback:
+                    PreferWriteableBitmapPresent = windows7;
+                    PreferDirectCompositionPresent = false;
+                    PreferNativeHwndPresentation = false;
+                    break;
+                case DryInkPresentationBackend.HwndSwapChain:
+                case DryInkPresentationBackend.LayeredWindow:
+                    PreferWriteableBitmapPresent = windows7;
+                    PreferDirectCompositionPresent = false;
+                    PreferNativeHwndPresentation = windows7OrNewer;
+                    break;
+                case DryInkPresentationBackend.DirectComposition:
+                    PreferWriteableBitmapPresent = windows7;
+                    PreferDirectCompositionPresent = windows8OrNewer;
+                    PreferNativeHwndPresentation = windows7OrNewer;
+                    break;
+                default:
+                    PreferWriteableBitmapPresent =
+                        ResolvePreferWriteableBitmapPresentFor(os, null);
+                    PreferDirectCompositionPresent =
+                        ResolvePreferDirectCompositionPresentFor(os, null);
+                    PreferNativeHwndPresentation =
+                        ResolvePreferNativeHwndPresentationFor(os, null);
+                    break;
+            }
+        }
 
         private static bool ResolvePreferWriteableBitmapPresent()
         {
@@ -1210,10 +1280,13 @@ namespace Ink_Canvas.Ink.Gpu
             if (PreferDirectCompositionPresent
                 && TryEnableDirectComposition(ownerHwnd))
             {
+                _nativeCompositionLayoutActive = true;
                 return true;
             }
 
-            return TryEnableHwndPresentation(ownerHwnd);
+            bool enabled = TryEnableHwndPresentation(ownerHwnd);
+            _nativeCompositionLayoutActive = enabled;
+            return enabled;
         }
 
         private bool TryEnableHwndPresentation(IntPtr ownerHwnd)
@@ -2821,6 +2894,7 @@ namespace Ink_Canvas.Ink.Gpu
             }
             _usingDComp = false;
             _preferDComp = false;
+            _nativeCompositionLayoutActive = false;
             _pendingDcompTransformAfterPresent = null;
             _restoreDcompSelectionAfterNextPresent = false;
             ReleaseDirectCompositionSelectionResources();
@@ -2858,6 +2932,7 @@ namespace Ink_Canvas.Ink.Gpu
 
             _usingHwndPresentation = false;
             _preferHwndPresentation = false;
+            _nativeCompositionLayoutActive = false;
             _hwndPresenter?.Dispose();
             _hwndPresenter = null;
             _dcompBackBufferRtv?.Dispose();

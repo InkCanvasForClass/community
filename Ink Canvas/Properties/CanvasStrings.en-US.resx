@@ -498,6 +498,24 @@
   <data name="Canvas_WetInkBackend_WinRt" xml:space="preserve">
     <value>WinRT InkPresenter (WM_POINTER / DComp)</value>
   </data>
+  <data name="Canvas_DryInkPresenter" xml:space="preserve">
+    <value>Dry ink presentation</value>
+  </data>
+  <data name="Canvas_DryInkPresenterHint" xml:space="preserve">
+    <value>The native underlay window renders dry ink with D3D11. Auto prefers DirectComposition and uses an HWND SwapChain on Windows 7. Disable DComp to force the HWND SwapChain, or choose WPF only for compatibility troubleshooting. Takes effect after restart.</value>
+  </data>
+  <data name="Canvas_DryInkPresenter_Auto" xml:space="preserve">
+    <value>Auto (prefer DComp)</value>
+  </data>
+  <data name="Canvas_DryInkPresenter_DirectComposition" xml:space="preserve">
+    <value>DirectComposition (DComp)</value>
+  </data>
+  <data name="Canvas_DryInkPresenter_HwndSwapChain" xml:space="preserve">
+    <value>Native HWND SwapChain</value>
+  </data>
+  <data name="Canvas_DryInkPresenter_WpfFallback" xml:space="preserve">
+    <value>WPF rendering (compatibility fallback)</value>
+  </data>
   <data name="Canvas_WetInkRendererFailed" xml:space="preserve">
     <value>Ink rendering failed to initialize; reverted to default ink mode</value>
   </data>

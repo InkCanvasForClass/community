@@ -165,6 +165,22 @@
                         </ComboBox>
                     </handy:SettingsCard>
 
+                    <handy:SettingsCard x:Name="CardDryInkPresenter"
+                            Header="{x:Static props:CanvasStrings.Canvas_DryInkPresenter}"
+                            Description="{x:Static props:CanvasStrings.Canvas_DryInkPresenterHint}">
+                        <handy:SettingsCard.HeaderIcon>
+                            <handy:Icon Glyph="{x:Static handy:SettingsIcons.MapLayers}" />
+                        </handy:SettingsCard.HeaderIcon>
+                        <ComboBox x:Name="ComboBoxDryInkPresenter"
+                                  MinWidth="260"
+                                  SelectionChanged="ComboBoxDryInkPresenter_SelectionChanged">
+                            <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_DryInkPresenter_Auto}" />
+                            <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_DryInkPresenter_DirectComposition}" />
+                            <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_DryInkPresenter_HwndSwapChain}" />
+                            <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_DryInkPresenter_WpfFallback}" />
+                        </ComboBox>
+                    </handy:SettingsCard>
+
                     <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
                                Text="画布与橡皮擦" />
 

@@ -1,25 +1,25 @@
+using Ink_Canvas.Ink.Composition;
+using Ink_Canvas.Ink.WinRT;
+using Ink_Canvas.Windows;
+using Ink_Canvas.Windows.SettingsViews;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
 using System.Windows.Media;
-using Ink_Canvas.Windows;
-using Ink_Canvas.Windows.SettingsViews;
+using System.Windows.Shell;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace Ink_Canvas.Helpers
 {
-    internal enum HudFrameTarget
-    {
-        Process,
-        Canvas,
-        Toolbar,
-        Menu,
-        Settings
-    }
-
     internal readonly struct HudFrameSnapshot
     {
         public readonly double Fps;
@@ -62,7 +62,10 @@ namespace Ink_Canvas.Helpers
             string inkRuntime,
             IntPtr winRtInkOverlayHandle,
             string gpuInkState = null,
-            string memoryRuntime = null)
+            string memoryRuntime = null,
+            string wetInkBackend = null,
+            string dryInkBackend = null,
+            string gpuMemoryRuntime = null)
         {
             WinRtInkActive = winRtInkActive;
             InputPath = inputPath;
@@ -75,12 +78,21 @@ namespace Ink_Canvas.Helpers
             WinRtInkOverlayHandle = winRtInkOverlayHandle;
             GpuInkState = gpuInkState;
             MemoryRuntime = memoryRuntime;
+            WetInkBackend = string.IsNullOrWhiteSpace(wetInkBackend)
+                ? canvasInkBackend
+                : wetInkBackend;
+            DryInkBackend = string.IsNullOrWhiteSpace(dryInkBackend)
+                ? gpuInkState
+                : dryInkBackend;
+            GpuMemoryRuntime = gpuMemoryRuntime;
         }
 
         public bool WinRtInkActive { get; }
         public string InputPath { get; }
         public string InputDetails { get; }
         public string CanvasInkBackend { get; }
+        public string WetInkBackend { get; }
+        public string DryInkBackend { get; }
         public string WpfSurface { get; }
         public string RecognitionEngine { get; }
         public string Environment { get; }
@@ -88,66 +100,98 @@ namespace Ink_Canvas.Helpers
         public IntPtr WinRtInkOverlayHandle { get; }
         public string GpuInkState { get; }
         public string MemoryRuntime { get; }
+        public string GpuMemoryRuntime { get; }
     }
 
-    internal readonly struct HudWinRtCanvasSnapshot
+    internal readonly struct HudWindowSnapshot
     {
-        public HudWinRtCanvasSnapshot(
-            HudFrameSnapshot commit,
-            bool hasPresentedFps,
-            double presentedFps)
+        public HudWindowSnapshot(
+            IntPtr handle,
+            string name,
+            string typeText,
+            string className,
+            bool isWpf,
+            bool isVisible,
+            bool isCloaked,
+            bool isMinimized,
+            bool isTopmost,
+            bool isClickThrough,
+            HudFrameSnapshot frames)
         {
-            Commit = commit;
-            HasPresentedFps = hasPresentedFps;
-            PresentedFps = presentedFps;
+            Handle = handle;
+            Name = name;
+            TypeText = typeText;
+            ClassName = className;
+            IsWpf = isWpf;
+            IsVisible = isVisible;
+            IsCloaked = isCloaked;
+            IsMinimized = isMinimized;
+            IsTopmost = isTopmost;
+            IsClickThrough = isClickThrough;
+            Frames = frames;
         }
 
-        public HudFrameSnapshot Commit { get; }
-        public bool HasPresentedFps { get; }
-        public double PresentedFps { get; }
+        public IntPtr Handle { get; }
+        public string Name { get; }
+        public string TypeText { get; }
+        public string ClassName { get; }
+        public bool IsWpf { get; }
+        public bool IsNative => !IsWpf;
+        public bool IsVisible { get; }
+        public bool IsCloaked { get; }
+        public bool IsMinimized { get; }
+        public bool IsTopmost { get; }
+        public bool IsClickThrough { get; }
+        public HudFrameSnapshot Frames { get; }
     }
 
     /// <summary>
-    /// 右上角 HUD 的多目标帧率采样器。
+    /// HUD 的窗口与帧采样器。
     ///
-    /// WPF 的 <see cref="CompositionTarget.Rendering"/> 是 Dispatcher 级事件，不提供
-    /// "某个 HWND 自己出了几帧" 的公开接口。因此窗口行只在对应窗口最近有输入/动画时
-    /// 接收当前 WPF 帧脉冲：这样静态窗口显示空闲，不会把进程级帧率复制成四个假读数。
-    /// WinRT 湿墨走独立 DComp commit，由 InkCommitRequestHandler 直接计数。
+    /// WPF 的 CompositionTarget.Rendering 是 Dispatcher 级事件，没有公开的“单个
+    /// HWND 出了几帧”接口。因此 WPF 窗口只在最近有输入/布局活动时继承当前 WPF
+    /// 帧脉冲；原生下垫窗则由 D3D11 Present / DComp Present 精确记录，不用 WinRT
+    /// Commit（提交次数不等于上屏帧数）混入窗口帧率。
     /// </summary>
     internal sealed class HudDiagnosticsRuntime : IDisposable
     {
         private const double StatsWindowMs = 1000.0;
-        private const double IdleThresholdMs = 250.0;
         private const double ActivityHoldMs = 350.0;
-        private const double MenuCloseHoldMs = 700.0;
+        private const long NativeFrameMinIntervalTicks = 1;
+        private const long WsExTopmost = 0x00000008L;
+        private const long WsExTransparent = 0x00000020L;
+        private const long WsExLayered = 0x00080000L;
+        private const int DwmwaCloaked = 14;
+        private const int MaxClassChars = 256;
+        private const int MaxTitleChars = 512;
+
+        private static readonly string[] IgnoredSystemWindowClasses =
+        {
+            "IME",
+            "MSCTFIME UI",
+            "GDI+ Hook Window Class"
+        };
+
         private static HudDiagnosticsRuntime _active;
 
         private readonly object _gate = new object();
-        private readonly FrameTimeline _process = new FrameTimeline();
-        private readonly FrameTimeline _canvas = new FrameTimeline();
-        private readonly FrameTimeline _winRtCanvas = new FrameTimeline();
-        private readonly FrameTimeline _toolbar = new FrameTimeline();
-        private readonly FrameTimeline _menu = new FrameTimeline();
-        private readonly FrameTimeline _settings = new FrameTimeline();
-        private readonly HashSet<Popup> _openPopups =
-            new HashSet<Popup>(ReferenceEqualityComparer.Instance);
-        private readonly Dictionary<UIElement, HudFrameTarget> _activityTargets =
-            new Dictionary<UIElement, HudFrameTarget>();
-        private readonly List<ActivityBinding> _activityBindings = new List<ActivityBinding>();
-        private readonly DwmWindowPresentSampler _winRtPresentSampler =
-            new DwmWindowPresentSampler();
+        private readonly Dictionary<IntPtr, WindowTimelineState> _wpfTimelines =
+            new Dictionary<IntPtr, WindowTimelineState>();
+        private readonly Dictionary<IntPtr, FrameTimeline> _nativeTimelines =
+            new Dictionary<IntPtr, FrameTimeline>();
+        private readonly Dictionary<IntPtr, HudWindowDescriptor> _descriptors =
+            new Dictionary<IntPtr, HudWindowDescriptor>();
+        private readonly List<IntPtr> _windowOrder = new List<IntPtr>();
+        private readonly Dictionary<IntPtr, long> _lastNativeFrameTicks =
+            new Dictionary<IntPtr, long>();
 
+        private readonly Dictionary<UIElement, IntPtr> _activityTargets =
+            new Dictionary<UIElement, IntPtr>();
+        private readonly List<ActivityBinding> _activityBindings =
+            new List<ActivityBinding>();
+
+        private IntPtr _mainWindowHandle;
         private long _lastRenderingTimeTicks = long.MinValue;
-        private long _canvasActiveUntilTicks;
-        private long _toolbarActiveUntilTicks;
-        private long _menuActiveUntilTicks;
-        private long _menuLastClosedTicks;
-        private long _settingsActiveUntilTicks;
-        private long _lastTrackScanTicks;
-        private bool _mainCanvasAvailable;
-        private bool _toolbarAvailable;
-        private bool _settingsAvailable;
         private bool _started;
         private bool _disposed;
 
@@ -162,54 +206,262 @@ namespace Ink_Canvas.Helpers
             ScanWindows();
         }
 
-        /// <summary>UI 线程调用：把主画布、独立工具栏和设置窗口注册为活动源。</summary>
+        /// <summary>
+        /// UI 线程调用：枚举当前进程所有顶层 HWND，并为其中的 WPF 窗口/Popup 绑定活动源。
+        /// </summary>
         internal void ScanWindows()
         {
             if (_disposed) return;
 
-            long nowTicks = Stopwatch.GetTimestamp();
-            long trackScanIntervalTicks = Stopwatch.Frequency / 2;
-            lock (_gate)
-            {
-                if (nowTicks - _lastTrackScanTicks < trackScanIntervalTicks)
-                    return;
-                _lastTrackScanTicks = nowTicks;
-            }
-
             var application = Application.Current;
-            MainWindow mainWindow = application?.MainWindow as MainWindow;
-            Window toolbarWindow = null;
-            Window settingsWindow = null;
+            var windowMap = new Dictionary<IntPtr, Window>();
+            MainWindow mainWindow = null;
             if (application?.Windows != null)
             {
-                foreach (Window window in application.Windows)
+                foreach (Window window in application.Windows.Cast<Window>().ToArray())
                 {
-                    if (mainWindow == null && window is MainWindow candidateMain)
+                    if (window == null) continue;
+                    if (window is MainWindow candidateMain)
                         mainWindow = candidateMain;
-                    if (window is FloatingToolbarWindow && window.IsVisible)
-                        toolbarWindow = window;
-                    else if (window is HandySettingsWindow && window.IsVisible)
-                        settingsWindow = window;
+                    try
+                    {
+                        IntPtr handle = new WindowInteropHelper(window).Handle;
+                        if (handle != IntPtr.Zero)
+                            windowMap[handle] = window;
+                    }
+                    catch
+                    {
+                        // 窗口正在销毁时忽略。
+                    }
                 }
             }
 
-            _mainCanvasAvailable = mainWindow?.IsVisible == true && mainWindow.inkCanvas != null;
-            if (_mainCanvasAvailable)
-                AttachActivitySource(mainWindow.inkCanvas, HudFrameTarget.Canvas);
-            _toolbarAvailable = toolbarWindow != null;
-            _settingsAvailable = settingsWindow != null;
-            if (toolbarWindow != null)
-                AttachActivitySource(toolbarWindow, HudFrameTarget.Toolbar);
-            if (settingsWindow != null)
-                AttachActivitySource(settingsWindow, HudFrameTarget.Settings);
+            if (mainWindow == null)
+                mainWindow = application?.MainWindow as MainWindow;
+
+            var descriptors = new List<HudWindowDescriptor>();
+            var desiredActivityTargets = new Dictionary<IntPtr, UIElement>();
+            uint processId = (uint)Environment.ProcessId;
+
+            EnumWindows((hwnd, _) =>
+            {
+                try
+                {
+                    GetWindowThreadProcessId(hwnd, out uint windowProcessId);
+                    if (windowProcessId != processId)
+                        return true;
+
+                    string className = ReadClassName(hwnd);
+                    if (IsIgnoredSystemWindowClass(className))
+                        return true;
+
+                    windowMap.TryGetValue(hwnd, out Window wpfWindow);
+                    UIElement rootVisual = null;
+                    if (wpfWindow == null)
+                    {
+                        try
+                        {
+                            rootVisual = HwndSource.FromHwnd(hwnd)?.RootVisual as UIElement;
+                        }
+                        catch
+                        {
+                            rootVisual = null;
+                        }
+                    }
+
+                    string title = wpfWindow?.Title;
+                    if (string.IsNullOrWhiteSpace(title))
+                        title = ReadWindowTitle(hwnd);
+
+                    long exStyle = ReadExStyle(hwnd);
+                    bool visible = IsWindowVisible(hwnd);
+                    bool cloaked = IsWindowCloaked(hwnd);
+                    bool minimized = IsIconic(hwnd);
+                    bool isPopup = rootVisual != null
+                        && string.Equals(
+                            rootVisual.GetType().Name,
+                            "PopupRoot",
+                            StringComparison.Ordinal);
+                    bool isWpf = wpfWindow != null
+                        || isPopup
+                        || className.StartsWith(
+                            "HwndWrapper[",
+                            StringComparison.OrdinalIgnoreCase);
+
+                    HudWindowDescriptor descriptor = DescribeWindow(
+                        hwnd,
+                        className,
+                        title,
+                        exStyle,
+                        visible,
+                        cloaked,
+                        minimized,
+                        isWpf,
+                        isPopup,
+                        wpfWindow);
+                    descriptors.Add(descriptor);
+
+                    UIElement activityElement = (UIElement)wpfWindow
+                        ?? rootVisual;
+                    if (isWpf && activityElement != null)
+                        desiredActivityTargets[hwnd] = activityElement;
+                }
+                catch
+                {
+                    // 单个窗口消失或不可读不应中断整个列表。
+                }
+                return true;
+            }, IntPtr.Zero);
+
+            IntPtr mainHandle = IntPtr.Zero;
+            if (mainWindow != null)
+            {
+                try { mainHandle = new WindowInteropHelper(mainWindow).Handle; }
+                catch { mainHandle = IntPtr.Zero; }
+            }
+
+            var seen = new HashSet<IntPtr>();
+            lock (_gate)
+            {
+                _windowOrder.Clear();
+                _descriptors.Clear();
+                foreach (var descriptor in descriptors)
+                {
+                    seen.Add(descriptor.Handle);
+                    _descriptors[descriptor.Handle] = descriptor;
+                    _windowOrder.Add(descriptor.Handle);
+                }
+
+                foreach (IntPtr stale in _wpfTimelines.Keys
+                             .Where(handle => !seen.Contains(handle))
+                             .ToArray())
+                {
+                    _wpfTimelines.Remove(stale);
+                }
+                foreach (IntPtr stale in _nativeTimelines.Keys
+                             .Where(handle => !seen.Contains(handle))
+                             .ToArray())
+                {
+                    _nativeTimelines.Remove(stale);
+                }
+                foreach (IntPtr stale in _lastNativeFrameTicks.Keys
+                             .Where(handle => !seen.Contains(handle))
+                             .ToArray())
+                {
+                    _lastNativeFrameTicks.Remove(stale);
+                }
+
+                _mainWindowHandle = mainHandle;
+            }
+
+            SynchronizeActivityTargets(desiredActivityTargets);
         }
 
-        private void AttachActivitySource(UIElement element, HudFrameTarget target)
+        internal HudWindowSnapshot[] TakeWindowSnapshots()
         {
-            if (element == null || _activityTargets.ContainsKey(element))
+            long now = Stopwatch.GetTimestamp();
+            lock (_gate)
+            {
+                var snapshots = new HudWindowSnapshot[_windowOrder.Count];
+                for (int i = 0; i < _windowOrder.Count; i++)
+                {
+                    IntPtr handle = _windowOrder[i];
+                    if (!_descriptors.TryGetValue(handle, out var descriptor))
+                        continue;
+
+                    HudFrameSnapshot frames;
+                    if (descriptor.IsWpf)
+                    {
+                        if (!_wpfTimelines.TryGetValue(handle, out var state))
+                        {
+                            state = new WindowTimelineState();
+                            _wpfTimelines[handle] = state;
+                        }
+                        frames = TakeTimelineSnapshot(
+                            state.Timeline,
+                            now,
+                            available: true,
+                            active: now <= state.ActiveUntilTicks);
+                    }
+                    else
+                    {
+                        if (!_nativeTimelines.TryGetValue(handle, out var timeline))
+                        {
+                            timeline = new FrameTimeline();
+                            _nativeTimelines[handle] = timeline;
+                        }
+                        frames = TakeTimelineSnapshot(
+                            timeline,
+                            now,
+                            available: true,
+                            active: true);
+                    }
+
+                    snapshots[i] = new HudWindowSnapshot(
+                        descriptor.Handle,
+                        descriptor.Name,
+                        descriptor.TypeText,
+                        descriptor.ClassName,
+                        descriptor.IsWpf,
+                        descriptor.IsVisible,
+                        descriptor.IsCloaked,
+                        descriptor.IsMinimized,
+                        descriptor.IsTopmost,
+                        descriptor.IsClickThrough,
+                        frames);
+                }
+                return snapshots;
+            }
+        }
+
+        internal static string ClassifyWpfWindowType(Window window)
+        {
+            if (window == null)
+                return "WPF";
+            if (window is PerformanceTransparentWin performanceWindow)
+            {
+                return performanceWindow.IsUsingWindowChromeRendering
+                    ? "WindowChrome"
+                    : "WPF 分层";
+            }
+            if (window.AllowsTransparency)
+                return "WPF 分层";
+            if (WindowChrome.GetWindowChrome(window) != null)
+                return "WindowChrome";
+            return "WPF 原生";
+        }
+
+        private void SynchronizeActivityTargets(
+            Dictionary<IntPtr, UIElement> desiredActivityTargets)
+        {
+            var staleElements = new List<UIElement>();
+            foreach (var pair in _activityTargets)
+            {
+                if (!desiredActivityTargets.TryGetValue(pair.Value, out UIElement desired)
+                    || !ReferenceEquals(desired, pair.Key))
+                {
+                    staleElements.Add(pair.Key);
+                }
+            }
+
+            foreach (UIElement element in staleElements)
+                DetachActivitySource(element);
+
+            foreach (var pair in desiredActivityTargets)
+            {
+                if (_activityTargets.ContainsKey(pair.Value))
+                    continue;
+                AttachActivitySource(pair.Value, pair.Key);
+            }
+        }
+
+        private void AttachActivitySource(UIElement element, IntPtr handle)
+        {
+            if (element == null || handle == IntPtr.Zero
+                || _activityTargets.ContainsKey(element))
                 return;
 
-            _activityTargets[element] = target;
+            _activityTargets[element] = handle;
             RoutedEventHandler activityHandler = OnActivityEvent;
 
             element.AddHandler(UIElement.PreviewMouseMoveEvent, activityHandler, true);
@@ -219,6 +471,8 @@ namespace Ink_Canvas.Helpers
             element.AddHandler(UIElement.PreviewTouchDownEvent, activityHandler, true);
             element.AddHandler(UIElement.PreviewStylusMoveEvent, activityHandler, true);
             element.AddHandler(UIElement.PreviewStylusDownEvent, activityHandler, true);
+            element.AddHandler(UIElement.PreviewKeyDownEvent, activityHandler, true);
+
             EventHandler layoutUpdatedHandler = null;
             if (element is FrameworkElement frameworkElement)
             {
@@ -229,7 +483,7 @@ namespace Ink_Canvas.Helpers
             EventHandler closedHandler = null;
             if (element is Window window)
             {
-                closedHandler = (s, e) => DetachActivitySource(element);
+                closedHandler = (_, _) => DetachActivitySource(element);
                 window.Closed += closedHandler;
             }
 
@@ -256,49 +510,44 @@ namespace Ink_Canvas.Helpers
         private void OnActivityEvent(object sender, RoutedEventArgs e)
         {
             if (sender is UIElement element
-                && _activityTargets.TryGetValue(element, out var target))
+                && _activityTargets.TryGetValue(element, out IntPtr handle))
             {
-                MarkActivity(target);
+                MarkActivity(handle);
             }
         }
 
         private void OnActivityLayoutUpdated(object sender, EventArgs e)
         {
             if (sender is UIElement element
-                && _activityTargets.TryGetValue(element, out var target))
+                && _activityTargets.TryGetValue(element, out IntPtr handle))
             {
-                MarkActivity(target);
+                MarkActivity(handle);
             }
         }
 
-        private void MarkActivity(HudFrameTarget target, double holdMs = ActivityHoldMs)
+        private void MarkActivity(IntPtr handle, double holdMs = ActivityHoldMs)
         {
+            if (handle == IntPtr.Zero)
+                return;
+
             long until = Stopwatch.GetTimestamp()
                 + (long)(holdMs * Stopwatch.Frequency / 1000.0);
             lock (_gate)
             {
-                switch (target)
+                if (!_wpfTimelines.TryGetValue(handle, out var state))
                 {
-                    case HudFrameTarget.Canvas:
-                        if (until > _canvasActiveUntilTicks) _canvasActiveUntilTicks = until;
-                        break;
-                    case HudFrameTarget.Toolbar:
-                        if (until > _toolbarActiveUntilTicks) _toolbarActiveUntilTicks = until;
-                        break;
-                    case HudFrameTarget.Menu:
-                        if (until > _menuActiveUntilTicks) _menuActiveUntilTicks = until;
-                        break;
-                    case HudFrameTarget.Settings:
-                        if (until > _settingsActiveUntilTicks) _settingsActiveUntilTicks = until;
-                        break;
+                    state = new WindowTimelineState();
+                    _wpfTimelines[handle] = state;
                 }
+                if (until > state.ActiveUntilTicks)
+                    state.ActiveUntilTicks = until;
             }
         }
 
         private void OnCompositionRendering(object sender, EventArgs e)
         {
             long renderingTimeTicks =
-                (e as RenderingEventArgs)?.RenderingTime.Ticks ?? 0L;
+                (e as System.Windows.Media.RenderingEventArgs)?.RenderingTime.Ticks ?? 0L;
             if (renderingTimeTicks != 0L
                 && renderingTimeTicks == _lastRenderingTimeTicks)
             {
@@ -309,71 +558,38 @@ namespace Ink_Canvas.Helpers
             long now = Stopwatch.GetTimestamp();
             lock (_gate)
             {
-                _process.Record(now);
-                if (now <= _canvasActiveUntilTicks) _canvas.Record(now);
-                if (now <= _toolbarActiveUntilTicks) _toolbar.Record(now);
-                if (_openPopups.Count > 0 || now <= _menuActiveUntilTicks) _menu.Record(now);
-                if (now <= _settingsActiveUntilTicks) _settings.Record(now);
-            }
-        }
-
-        internal HudFrameSnapshot TakeSnapshot(HudFrameTarget target, bool winRtCanvas = false)
-        {
-            long now = Stopwatch.GetTimestamp();
-            lock (_gate)
-            {
-                switch (target)
+                foreach (var pair in _wpfTimelines)
                 {
-                    case HudFrameTarget.Process:
-                        return TakeTimelineSnapshot(_process, now, true, true);
-                    case HudFrameTarget.Canvas:
-                        if (winRtCanvas)
-                            return TakeTimelineSnapshot(_winRtCanvas, now, true, true);
-                        return TakeTimelineSnapshot(
-                            _canvas,
-                            now,
-                            _mainCanvasAvailable,
-                            now <= _canvasActiveUntilTicks);
-                    case HudFrameTarget.Toolbar:
-                        return TakeTimelineSnapshot(
-                            _toolbar,
-                            now,
-                            _toolbarAvailable,
-                            now <= _toolbarActiveUntilTicks);
-                    case HudFrameTarget.Menu:
-                        return TakeTimelineSnapshot(
-                            _menu,
-                            now,
-                            _openPopups.Count > 0
-                                || now - _menuLastClosedTicks
-                                    <= MenuCloseHoldMs * Stopwatch.Frequency / 1000.0,
-                            _openPopups.Count > 0 || now <= _menuActiveUntilTicks);
-                    case HudFrameTarget.Settings:
-                        return TakeTimelineSnapshot(
-                            _settings,
-                            now,
-                            _settingsAvailable,
-                            now <= _settingsActiveUntilTicks);
-                    default:
-                        return default;
+                    if (now <= pair.Value.ActiveUntilTicks)
+                        pair.Value.Timeline.Record(now);
                 }
             }
         }
 
-        internal HudWinRtCanvasSnapshot TakeWinRtCanvasSnapshot(IntPtr overlayHwnd)
+        private void RecordNativeFrame(IntPtr handle)
         {
+            if (handle == IntPtr.Zero)
+                return;
+
             long now = Stopwatch.GetTimestamp();
-            HudFrameSnapshot commit;
             lock (_gate)
             {
-                commit = TakeTimelineSnapshot(_winRtCanvas, now, true, true);
-            }
+                if (_lastNativeFrameTicks.TryGetValue(handle, out long last))
+                {
+                    long minimumInterval =
+                        NativeFrameMinIntervalTicks * Stopwatch.Frequency / 1000;
+                    if (now - last < minimumInterval)
+                        return;
+                }
+                _lastNativeFrameTicks[handle] = now;
 
-            var presented = _winRtPresentSampler.Sample(overlayHwnd, now);
-            return new HudWinRtCanvasSnapshot(
-                commit,
-                presented.HasValue,
-                presented.Fps);
+                if (!_nativeTimelines.TryGetValue(handle, out var timeline))
+                {
+                    timeline = new FrameTimeline();
+                    _nativeTimelines[handle] = timeline;
+                }
+                timeline.Record(now);
+            }
         }
 
         private static HudFrameSnapshot TakeTimelineSnapshot(
@@ -420,51 +636,224 @@ namespace Ink_Canvas.Helpers
             return stopwatchTicks * 1000.0 / Stopwatch.Frequency;
         }
 
-        private void RecordWinRtFrame()
+        internal static void NotifyCanvasActivity()
         {
-            long now = Stopwatch.GetTimestamp();
-            lock (_gate)
+            var runtime = Volatile.Read(ref _active);
+            if (runtime == null) return;
+            lock (runtime._gate)
             {
-                _winRtCanvas.Record(now);
+                runtime.MarkActivity(runtime._mainWindowHandle);
             }
         }
 
-        internal static void NotifyCanvasActivity()
+        internal static void NotifyNativeWindowFrame(IntPtr handle)
         {
-            Volatile.Read(ref _active)?.MarkActivity(HudFrameTarget.Canvas);
-        }
-
-        internal static void NotifyWinRtCommit()
-        {
-            Volatile.Read(ref _active)?.RecordWinRtFrame();
+            Volatile.Read(ref _active)?.RecordNativeFrame(handle);
         }
 
         internal static void NotifyPopupOpened(Popup popup)
         {
             var runtime = Volatile.Read(ref _active);
-            if (runtime == null || popup == null) return;
+            if (runtime == null || popup?.Child == null) return;
 
-            long now = Stopwatch.GetTimestamp();
-            lock (runtime._gate)
+            IntPtr handle = IntPtr.Zero;
+            try
             {
-                runtime._openPopups.Add(popup);
-                runtime._menuActiveUntilTicks = now
-                    + (long)(ActivityHoldMs * Stopwatch.Frequency / 1000.0);
+                if (PresentationSource.FromVisual(popup.Child) is HwndSource source)
+                    handle = source.Handle;
             }
+            catch
+            {
+                // Popup 尚未完成 HwndSource 初始化，下一次扫描会补齐。
+            }
+
+            if (handle == IntPtr.Zero) return;
+            runtime.AttachActivitySource(popup.Child, handle);
+            runtime.MarkActivity(handle, holdMs: 700);
         }
 
         internal static void NotifyPopupClosed(Popup popup)
         {
-            var runtime = Volatile.Read(ref _active);
-            if (runtime == null || popup == null) return;
+        }
 
-            long now = Stopwatch.GetTimestamp();
-            lock (runtime._gate)
+        private static HudWindowDescriptor DescribeWindow(
+            IntPtr handle,
+            string className,
+            string title,
+            long exStyle,
+            bool visible,
+            bool cloaked,
+            bool minimized,
+            bool isWpf,
+            bool isPopup,
+            Window wpfWindow)
+        {
+            bool isTopmost = (exStyle & WsExTopmost) != 0;
+            bool isClickThrough = (exStyle & WsExTransparent) != 0;
+            bool isLayered = (exStyle & WsExLayered) != 0;
+
+            string name;
+            string typeText;
+            if (isWpf)
             {
-                runtime._openPopups.Remove(popup);
-                runtime._menuLastClosedTicks = now;
-                runtime._menuActiveUntilTicks = now
-                    + (long)(ActivityHoldMs * Stopwatch.Frequency / 1000.0);
+                if (wpfWindow != null)
+                {
+                    name = FriendlyWpfWindowName(wpfWindow, title);
+                    typeText = ClassifyWpfWindowType(wpfWindow);
+                }
+                else
+                {
+                    name = isPopup
+                        ? "WPF Popup"
+                        : !string.IsNullOrWhiteSpace(title)
+                            ? title
+                            : "WPF 窗口";
+                    typeText = isPopup
+                        ? (isLayered ? "WPF 分层 Popup" : "WPF Popup")
+                        : (isLayered ? "WPF 分层" : "WPF 原生");
+                }
+            }
+            else if (string.Equals(
+                         className,
+                         NativeCompositionWindow.WindowClassName,
+                         StringComparison.Ordinal))
+            {
+                name = "原生下垫层";
+                typeText = NativeCompositionWindow.TryDescribePresentation(
+                    handle,
+                    out string presentation)
+                    ? presentation
+                    : "原生 D3D11";
+            }
+            else if (string.Equals(
+                         className,
+                         WetInkOverlayWindow.WindowClassName,
+                         StringComparison.Ordinal))
+            {
+                name = "WinRT 湿墨层";
+                typeText = "原生 DComp · WinRT";
+            }
+            else if (className.StartsWith(
+                         "InkCanvasForClass.D3D11MultiMouseCursorOverlay",
+                         StringComparison.OrdinalIgnoreCase))
+            {
+                name = "多鼠标 DComp 层";
+                typeText = "原生 DComp · 光标";
+            }
+            else if (className.StartsWith(
+                         "InkCanvasForClass.Win32LayeredCursorSprite",
+                         StringComparison.OrdinalIgnoreCase))
+            {
+                name = "多鼠标光标精灵";
+                typeText = "原生分层 · 光标";
+            }
+            else if (string.Equals(className, "Magnifier", StringComparison.OrdinalIgnoreCase))
+            {
+                name = string.IsNullOrWhiteSpace(title) ? "放大镜" : title;
+                typeText = "原生放大镜";
+            }
+            else if (className.StartsWith("tooltips_class32", StringComparison.OrdinalIgnoreCase))
+            {
+                name = string.IsNullOrWhiteSpace(title) ? "Tooltip" : title;
+                typeText = "原生 Tooltip";
+            }
+            else
+            {
+                name = !string.IsNullOrWhiteSpace(title)
+                    ? title
+                    : string.IsNullOrWhiteSpace(className)
+                        ? "未知窗口"
+                        : className;
+                typeText = isLayered ? "原生分层" : "原生 HWND";
+            }
+
+            return new HudWindowDescriptor(
+                handle,
+                string.IsNullOrWhiteSpace(name) ? "未命名窗口" : name,
+                typeText,
+                className ?? string.Empty,
+                isWpf,
+                visible,
+                cloaked,
+                minimized,
+                isTopmost,
+                isClickThrough,
+                exStyle);
+        }
+
+        private static string FriendlyWpfWindowName(Window window, string title)
+        {
+            return window switch
+            {
+                MainWindow => "主窗口",
+                FloatingToolbarWindow => "浮动工具栏",
+                SidePanelChromeWindow => "侧边栏",
+                ScreenChromeWindow => "屏幕 Chrome 层",
+                LiquidGlassBarWindow => "玻璃栏",
+                RenderFpsOverlay => "HUD",
+                ClickThroughCursorWindow => "穿透光标层",
+                ClickThroughShadowWindow => "穿透阴影层",
+                HandySettingsWindow => "设置窗口",
+                _ => !string.IsNullOrWhiteSpace(title)
+                    ? title
+                    : window.GetType().Name
+            };
+        }
+
+        private static bool IsIgnoredSystemWindowClass(string className)
+        {
+            if (string.IsNullOrWhiteSpace(className))
+                return false;
+            foreach (string ignored in IgnoredSystemWindowClasses)
+            {
+                if (string.Equals(className, ignored, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        private static string ReadClassName(IntPtr handle)
+        {
+            var builder = new StringBuilder(MaxClassChars);
+            int length = GetClassName(handle, builder, builder.Capacity);
+            return length > 0 ? builder.ToString(0, length) : string.Empty;
+        }
+
+        private static string ReadWindowTitle(IntPtr handle)
+        {
+            var builder = new StringBuilder(MaxTitleChars);
+            int length = GetWindowText(handle, builder, builder.Capacity);
+            return length > 0 ? builder.ToString(0, length) : string.Empty;
+        }
+
+        private static long ReadExStyle(IntPtr handle)
+        {
+            try
+            {
+                return PInvoke.GetWindowLong(
+                    new HWND(handle),
+                    WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+
+        private static bool IsWindowCloaked(IntPtr handle)
+        {
+            try
+            {
+                int hr = DwmGetWindowAttribute(
+                    handle,
+                    DwmwaCloaked,
+                    out int cloaked,
+                    sizeof(int));
+                return hr >= 0 && cloaked != 0;
+            }
+            catch
+            {
+                return false;
             }
         }
 
@@ -483,8 +872,59 @@ namespace Ink_Canvas.Helpers
             _activityTargets.Clear();
             lock (_gate)
             {
-                _openPopups.Clear();
+                _descriptors.Clear();
+                _windowOrder.Clear();
+                _wpfTimelines.Clear();
+                _nativeTimelines.Clear();
+                _lastNativeFrameTicks.Clear();
             }
+        }
+
+        private sealed class HudWindowDescriptor
+        {
+            internal HudWindowDescriptor(
+                IntPtr handle,
+                string name,
+                string typeText,
+                string className,
+                bool isWpf,
+                bool visible,
+                bool cloaked,
+                bool minimized,
+                bool topmost,
+                bool clickThrough,
+                long exStyle)
+            {
+                Handle = handle;
+                Name = name;
+                TypeText = typeText;
+                ClassName = className;
+                IsWpf = isWpf;
+                IsVisible = visible;
+                IsCloaked = cloaked;
+                IsMinimized = minimized;
+                IsTopmost = topmost;
+                IsClickThrough = clickThrough;
+                ExStyle = exStyle;
+            }
+
+            internal IntPtr Handle { get; }
+            internal string Name { get; }
+            internal string TypeText { get; }
+            internal string ClassName { get; }
+            internal bool IsWpf { get; }
+            internal bool IsVisible { get; }
+            internal bool IsCloaked { get; }
+            internal bool IsMinimized { get; }
+            internal bool IsTopmost { get; }
+            internal bool IsClickThrough { get; }
+            internal long ExStyle { get; }
+        }
+
+        private sealed class WindowTimelineState
+        {
+            internal FrameTimeline Timeline { get; } = new FrameTimeline();
+            internal long ActiveUntilTicks;
         }
 
         private sealed class FrameTimeline
@@ -510,157 +950,10 @@ namespace Ink_Canvas.Helpers
             }
         }
 
-        /// <summary>
-        /// DComp commit 不等于 DWM 实际显示的 unique frame。这里按 WinRT 覆盖层 HWND
-        /// 查询 DWM 的 cFramesDisplayed 增量，给 HUD 一个真实的上屏 FPS。
-        /// </summary>
-        private sealed class DwmWindowPresentSampler
-        {
-            private IntPtr _hwnd;
-            private ulong _lastFrameCount;
-            private long _lastSampleTick;
-            private bool _seenFrameAdvance;
-
-            internal PresentSample Sample(IntPtr hwnd, long now)
-            {
-                if (hwnd == IntPtr.Zero)
-                {
-                    Reset();
-                    return default;
-                }
-
-                if (hwnd != _hwnd)
-                {
-                    Reset();
-                    _hwnd = hwnd;
-                }
-
-                try
-                {
-                    var timing = new DwmTimingInfo
-                    {
-                        cbSize = (uint)Marshal.SizeOf<DwmTimingInfo>()
-                    };
-                    int hr = DwmGetCompositionTimingInfo(hwnd, out timing);
-                    if (hr < 0)
-                    {
-                        Reset();
-                        _hwnd = hwnd;
-                        return default;
-                    }
-
-                    ulong frameCount = timing.cFramesDisplayed;
-                    if (_lastSampleTick == 0)
-                    {
-                        _lastFrameCount = frameCount;
-                        _lastSampleTick = now;
-                        return default;
-                    }
-
-                    if (frameCount > _lastFrameCount)
-                        _seenFrameAdvance = true;
-
-                    double elapsedMs = ToMilliseconds(now - _lastSampleTick);
-                    ulong frameDelta = frameCount >= _lastFrameCount
-                        ? frameCount - _lastFrameCount
-                        : 0;
-                    _lastFrameCount = frameCount;
-                    _lastSampleTick = now;
-
-                    if (!_seenFrameAdvance || elapsedMs <= 0)
-                        return default;
-
-                    return new PresentSample(true, frameDelta * 1000.0 / elapsedMs);
-                }
-                catch
-                {
-                    Reset();
-                    _hwnd = hwnd;
-                    return default;
-                }
-            }
-
-            private void Reset()
-            {
-                _hwnd = IntPtr.Zero;
-                _lastFrameCount = 0;
-                _lastSampleTick = 0;
-                _seenFrameAdvance = false;
-            }
-
-            internal readonly struct PresentSample
-            {
-                internal PresentSample(bool hasValue, double fps)
-                {
-                    HasValue = hasValue;
-                    Fps = fps;
-                }
-
-                internal bool HasValue { get; }
-                internal double Fps { get; }
-            }
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct DwmTimingInfo
-        {
-            internal uint cbSize;
-            internal UnsignedRatio rateRefresh;
-            internal ulong qpcRefreshPeriod;
-            internal UnsignedRatio rateCompose;
-            internal ulong qpcVBlank;
-            internal ulong cRefresh;
-            internal uint cDXRefresh;
-            internal ulong qpcCompose;
-            internal ulong cFrame;
-            internal uint cDXPresent;
-            internal ulong cRefreshFrame;
-            internal ulong cFrameSubmitted;
-            internal uint cDXPresentSubmitted;
-            internal ulong cFrameConfirmed;
-            internal uint cDXPresentConfirmed;
-            internal ulong cRefreshConfirmed;
-            internal uint cDXRefreshConfirmed;
-            internal ulong cFramesLate;
-            internal uint cFramesOutstanding;
-            internal ulong cFrameDisplayed;
-            internal ulong qpcFrameDisplayed;
-            internal ulong cRefreshFrameDisplayed;
-            internal ulong cFrameComplete;
-            internal ulong qpcFrameComplete;
-            internal ulong cFramePending;
-            internal ulong qpcFramePending;
-            internal ulong cFramesDisplayed;
-            internal ulong cFramesComplete;
-            internal ulong cFramesPending;
-            internal ulong cFramesAvailable;
-            internal ulong cFramesDropped;
-            internal ulong cFramesMissed;
-            internal ulong cRefreshNextDisplayed;
-            internal ulong cRefreshNextPresented;
-            internal ulong cRefreshesDisplayed;
-            internal ulong cRefreshesPresented;
-            internal ulong cRefreshStarted;
-            internal ulong cPixelsReceived;
-            internal ulong cPixelsDrawn;
-            internal ulong cBuffersEmpty;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct UnsignedRatio
-        {
-            internal uint uiNumerator;
-            internal uint uiDenominator;
-        }
-
-        [DllImport("dwmapi.dll")]
-        private static extern int DwmGetCompositionTimingInfo(
-            IntPtr hwnd,
-            out DwmTimingInfo timingInfo);
-
         private sealed class ActivityBinding
         {
             private readonly RoutedEventHandler _activityHandler;
+            private readonly EventHandler _layoutUpdatedHandler;
             private readonly EventHandler _closedHandler;
 
             internal ActivityBinding(
@@ -676,7 +969,6 @@ namespace Ink_Canvas.Helpers
             }
 
             internal UIElement Element { get; }
-            private readonly EventHandler _layoutUpdatedHandler;
 
             internal void Detach()
             {
@@ -687,6 +979,7 @@ namespace Ink_Canvas.Helpers
                 Element.RemoveHandler(UIElement.PreviewTouchDownEvent, _activityHandler);
                 Element.RemoveHandler(UIElement.PreviewStylusMoveEvent, _activityHandler);
                 Element.RemoveHandler(UIElement.PreviewStylusDownEvent, _activityHandler);
+                Element.RemoveHandler(UIElement.PreviewKeyDownEvent, _activityHandler);
 
                 if (Element is FrameworkElement frameworkElement
                     && _layoutUpdatedHandler != null)
@@ -694,12 +987,49 @@ namespace Ink_Canvas.Helpers
                     frameworkElement.LayoutUpdated -= _layoutUpdatedHandler;
                 }
 
-                if (Element is Window window)
-                {
-                    if (_closedHandler != null)
-                        window.Closed -= _closedHandler;
-                }
+                if (Element is Window window && _closedHandler != null)
+                    window.Closed -= _closedHandler;
             }
         }
+
+        private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool EnumWindows(
+            EnumWindowsProc callback,
+            IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(
+            IntPtr hwnd,
+            out uint processId);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool IsWindowVisible(IntPtr hwnd);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool IsIconic(IntPtr hwnd);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(
+            IntPtr hwnd,
+            StringBuilder className,
+            int maxCount);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetWindowText(
+            IntPtr hwnd,
+            StringBuilder text,
+            int maxCount);
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmGetWindowAttribute(
+            IntPtr hwnd,
+            int attribute,
+            out int value,
+            int valueSize);
     }
 }

@@ -33,6 +33,55 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
             }
         }
 
+        /// <summary>
+        /// 干墨引擎在主窗口 LoadSettings 之前初始化，这里直接读取启动缓存/配置文件，
+        /// 让用户手动选择的 DComp / HWND SwapChain / WPF 呈现方式在本次启动就生效。
+        /// </summary>
+        internal static DryInkPresentationBackend ReadDryInkPresenterForStartup()
+        {
+            try
+            {
+                string text = App.CachedSettingsJson;
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    string path = Path.Combine(App.RootPath, SettingsFileName);
+                    if (File.Exists(path))
+                        text = File.ReadAllText(path);
+                }
+                if (string.IsNullOrWhiteSpace(text))
+                    return Settings?.Advanced?.DryInkPresenter
+                           ?? DryInkPresentationBackend.Auto;
+
+                JObject json = JObject.Parse(text);
+                JToken token = json.SelectToken("advanced.dryInkPresenter");
+                if (token == null || token.Type == JTokenType.Null)
+                    return DryInkPresentationBackend.Auto;
+
+                if (int.TryParse(
+                        token.ToString(),
+                        System.Globalization.NumberStyles.Integer,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out int value)
+                    && Enum.IsDefined(typeof(DryInkPresentationBackend), value))
+                {
+                    return (DryInkPresentationBackend)value;
+                }
+                if (Enum.TryParse(
+                        token.ToString(),
+                        ignoreCase: true,
+                        out DryInkPresentationBackend parsed))
+                {
+                    return parsed;
+                }
+                return DryInkPresentationBackend.Auto;
+            }
+            catch
+            {
+                return Settings?.Advanced?.DryInkPresenter
+                       ?? DryInkPresentationBackend.Auto;
+            }
+        }
+
         // 全局 SaveSettingsToFile 串行化：419 个调用点跨 UI 线程、公告轮询线程、插件线程，
         // 互相 File.WriteAllText 同路径写时部分抛 IOException 被 catch 吞掉只记日志，用户感知不到
         // 设置已丢失。先到先写、后到排队。

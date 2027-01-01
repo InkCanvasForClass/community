@@ -50,6 +50,10 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                                 WetInkBackendToIndex(ResolveEffectiveWetBackend(settings));
                         }
                     }
+                    ComboBoxDryInkPresenter.SelectedIndex =
+                        DryInkPresenterToIndex(
+                            settings.Advanced?.DryInkPresenter
+                            ?? DryInkPresentationBackend.Auto);
                     UpdateInkBackendDependentControls();
 
                     BrushAutoRestoreTimesTextBox.Text = settings.Canvas.BrushAutoRestoreTimes ?? string.Empty;
@@ -175,6 +179,16 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             mainWindow.EnsureRealtimeStylusPipelineBinding();
         }
 
+        private void ComboBoxDryInkPresenter_SelectionChanged(
+            object sender,
+            SelectionChangedEventArgs e)
+        {
+            if (!_isLoaded || ComboBoxDryInkPresenter.SelectedIndex < 0) return;
+            SettingsManager.Settings.Advanced.DryInkPresenter =
+                IndexToDryInkPresenter(ComboBoxDryInkPresenter.SelectedIndex);
+            SettingsManager.SaveSettingsToFile();
+        }
+
         private void UpdateInkBackendDependentControls()
         {
             var settings = SettingsManager.Settings;
@@ -222,6 +236,25 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             2 => WetInkBackend.WinRtInk,
             _ => WetInkBackend.WpfCustom
         };
+
+        private static int DryInkPresenterToIndex(DryInkPresentationBackend backend) =>
+            backend switch
+            {
+                DryInkPresentationBackend.DirectComposition => 1,
+                DryInkPresentationBackend.HwndSwapChain => 2,
+                DryInkPresentationBackend.LayeredWindow => 2,
+                DryInkPresentationBackend.WpfFallback => 3,
+                _ => 0
+            };
+
+        private static DryInkPresentationBackend IndexToDryInkPresenter(int index) =>
+            index switch
+            {
+                1 => DryInkPresentationBackend.DirectComposition,
+                2 => DryInkPresentationBackend.HwndSwapChain,
+                3 => DryInkPresentationBackend.WpfFallback,
+                _ => DryInkPresentationBackend.Auto
+            };
 
         private static WetInkBackend ResolveEffectiveWetBackend(Settings settings)
         {

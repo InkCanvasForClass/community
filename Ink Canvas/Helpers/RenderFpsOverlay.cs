@@ -1,6 +1,8 @@
 using Ink_Canvas.Windows.SettingsViews.Helpers;
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -13,7 +15,7 @@ using Windows.Win32.UI.WindowsAndMessaging;
 namespace Ink_Canvas.Helpers
 {
     /// <summary>
-    /// 右上角诊断 HUD：按画布、工具栏、菜单、设置窗口和运行后端分区显示。
+    /// 右上角诊断 HUD：按当前进程所有顶层窗口、输入/湿墨/干墨、识别与内存状态分区显示。
     /// </summary>
     internal sealed class RenderFpsOverlay : Window
     {
@@ -34,16 +36,16 @@ namespace Ink_Canvas.Helpers
         private readonly StackPanel _panel;
         private readonly Border _root;
 
-        private readonly TextBlock _frameSection;
-        private readonly HudRow _processRow;
-        private readonly HudRow _canvasRow;
-        private readonly HudRow _toolbarRow;
-        private readonly HudRow _menuRow;
-        private readonly HudRow _settingsRow;
+        private readonly TextBlock _windowSection;
+        private readonly StackPanel _windowPanel;
+        private readonly Dictionary<IntPtr, HudRow> _windowRows =
+            new Dictionary<IntPtr, HudRow>();
+        private readonly List<IntPtr> _windowRowOrder = new List<IntPtr>();
 
         private readonly TextBlock _contextSection;
         private readonly HudRow _inputRow;
-        private readonly HudRow _canvasBackendRow;
+        private readonly HudRow _wetInkRow;
+        private readonly HudRow _dryInkRow;
         private readonly HudRow _gpuInkRow;
         private readonly HudRow _wpfSurfaceRow;
         private readonly HudRow _recognitionRow;
@@ -52,6 +54,8 @@ namespace Ink_Canvas.Helpers
         private readonly HudRow _environmentRow;
         private readonly HudRow _inkRuntimeRow;
         private readonly HudRow _memoryRow;
+        private readonly HudRow _gpuMemoryRow;
+
         private readonly TextBlock _inputDetailHeader;
         private readonly TextBlock _inputDetailText;
         private readonly TextBlock _emptyText;
@@ -66,8 +70,8 @@ namespace Ink_Canvas.Helpers
             _runtimeProvider = runtimeProvider;
 
             Title = "ICC HUD";
-            Width = 430;
-            MinWidth = 360;
+            Width = 520;
+            MinWidth = 420;
             SizeToContent = SizeToContent.Height;
             MaxHeight = Math.Max(90, SystemParameters.WorkArea.Height - 32);
             ShowInTaskbar = false;
@@ -103,40 +107,36 @@ namespace Ink_Canvas.Helpers
             };
             _panel.Children.Add(title);
 
-            _frameSection = CreateSectionHeader("帧率");
-            _panel.Children.Add(_frameSection);
-            _processRow = CreateRow("进程 WPF");
-            _canvasRow = CreateRow("画布");
-            _toolbarRow = CreateRow("工具栏");
-            _menuRow = CreateRow("菜单");
-            _settingsRow = CreateRow("设置");
-            _panel.Children.Add(_processRow.Root);
-            _panel.Children.Add(_canvasRow.Root);
-            _panel.Children.Add(_toolbarRow.Root);
-            _panel.Children.Add(_menuRow.Root);
-            _panel.Children.Add(_settingsRow.Root);
+            _windowSection = CreateSectionHeader("窗口");
+            _panel.Children.Add(_windowSection);
+            _windowPanel = new StackPanel { Orientation = Orientation.Vertical };
+            _panel.Children.Add(_windowPanel);
 
             _contextSection = CreateSectionHeader("路径与引擎");
             _panel.Children.Add(_contextSection);
-            _inputRow = CreateRow("输入");
-            _canvasBackendRow = CreateRow("画布");
-            _gpuInkRow = CreateRow("GPU 干墨");
-            _wpfSurfaceRow = CreateRow("WPF");
-            _recognitionRow = CreateRow("识别");
+            _inputRow = CreateRow("输入", 74);
+            _wetInkRow = CreateRow("湿墨", 74);
+            _dryInkRow = CreateRow("干墨", 74);
+            _gpuInkRow = CreateRow("GPU 细节", 74);
+            _wpfSurfaceRow = CreateRow("WPF 表面", 74);
+            _recognitionRow = CreateRow("识别", 74);
             _panel.Children.Add(_inputRow.Root);
-            _panel.Children.Add(_canvasBackendRow.Root);
+            _panel.Children.Add(_wetInkRow.Root);
+            _panel.Children.Add(_dryInkRow.Root);
             _panel.Children.Add(_gpuInkRow.Root);
             _panel.Children.Add(_wpfSurfaceRow.Root);
             _panel.Children.Add(_recognitionRow.Root);
 
             _runtimeSection = CreateSectionHeader("运行状态");
             _panel.Children.Add(_runtimeSection);
-            _environmentRow = CreateRow("环境");
-            _inkRuntimeRow = CreateRow("墨迹");
-            _memoryRow = CreateRow("内存");
+            _environmentRow = CreateRow("环境", 74);
+            _inkRuntimeRow = CreateRow("墨迹线程", 74);
+            _memoryRow = CreateRow("内存", 74);
+            _gpuMemoryRow = CreateRow("显存", 74);
             _panel.Children.Add(_environmentRow.Root);
             _panel.Children.Add(_inkRuntimeRow.Root);
             _panel.Children.Add(_memoryRow.Root);
+            _panel.Children.Add(_gpuMemoryRow.Root);
 
             _inputDetailHeader = CreateSectionHeader("输入详情");
             _inputDetailHeader.Margin = new Thickness(0, 5, 0, 0);
@@ -174,7 +174,6 @@ namespace Ink_Canvas.Helpers
             };
             _refreshTimer.Tick += RefreshTimer_Tick;
 
-            RenderFrameRateMonitor.Start();
             _diagnostics.Start();
             RefreshDiagnostics();
             _refreshTimer.Start();
@@ -185,6 +184,7 @@ namespace Ink_Canvas.Helpers
                 PositionTopRight();
                 EnsureTopmost();
                 StartZOrderGuard();
+                RefreshDiagnostics();
             };
             SizeChanged += (_, _) => PositionTopRight();
 
@@ -199,7 +199,6 @@ namespace Ink_Canvas.Helpers
                 _zOrderWatcher = null;
                 if (Application.Current?.MainWindow != null)
                     Application.Current.MainWindow.Activated -= OnMainWindowActivated;
-                RenderFrameRateMonitor.Stop();
             };
         }
 
@@ -215,56 +214,24 @@ namespace Ink_Canvas.Helpers
                 ?? new HudDisplaySettings();
             UpdateSectionVisibility(settings);
 
-            _diagnostics.ScanWindows();
             var runtime = _runtimeProvider?.Invoke();
             double reference = RenderPacingController.DisplayRefreshRate;
 
-            var process = RenderFrameRateMonitor.TakeSnapshot();
-            UpdateFrameRow(
-                _processRow,
-                process.Fps,
-                process.WorstFrameMs,
-                process.FrameCount,
-                process.SinceLastFrameMs,
-                available: true,
-                active: !process.IsIdle,
-                reference);
-
-            bool winRtCanvas = runtime?.WinRtInkActive == true;
-            if (winRtCanvas)
-            {
-                var winRtCanvasSnapshot = _diagnostics.TakeWinRtCanvasSnapshot(
-                    runtime?.WinRtInkOverlayHandle ?? IntPtr.Zero);
-                UpdateWinRtCanvasFrameRow(_canvasRow, winRtCanvasSnapshot, reference);
-            }
-            else
-            {
-                var canvas = _diagnostics.TakeSnapshot(HudFrameTarget.Canvas);
-                UpdateFrameRow(
-                    _canvasRow,
-                    canvas.Fps,
-                    canvas.WorstFrameMs,
-                    canvas.FrameCount,
-                    canvas.SinceLastFrameMs,
-                    canvas.IsAvailable,
-                    canvas.IsActive,
-                    reference);
-            }
-
-            UpdateWindowFrameRow(_toolbarRow, HudFrameTarget.Toolbar, reference, "未显示");
-            UpdateWindowFrameRow(_menuRow, HudFrameTarget.Menu, reference, "未打开");
-            UpdateWindowFrameRow(_settingsRow, HudFrameTarget.Settings, reference, "未打开");
+            if (settings.ShowWindowFrames)
+                RefreshWindowRows(reference);
 
             if (runtime == null)
             {
                 SetContextValue(_inputRow, "--");
-                SetContextValue(_canvasBackendRow, "--");
+                SetContextValue(_wetInkRow, "--");
+                SetContextValue(_dryInkRow, "--");
                 SetContextValue(_gpuInkRow, "--");
                 SetContextValue(_wpfSurfaceRow, "--");
                 SetContextValue(_recognitionRow, "--");
                 SetContextValue(_environmentRow, "--");
                 SetContextValue(_inkRuntimeRow, "--");
                 SetContextValue(_memoryRow, "--");
+                SetContextValue(_gpuMemoryRow, "--");
                 _inputDetailHeader.Visibility = Visibility.Collapsed;
                 _inputDetailText.Text = string.Empty;
                 _inputDetailText.Visibility = Visibility.Collapsed;
@@ -272,13 +239,15 @@ namespace Ink_Canvas.Helpers
             }
 
             SetContextValue(_inputRow, runtime.InputPath);
-            SetBackendValue(_canvasBackendRow, runtime.CanvasInkBackend);
+            SetBackendValue(_wetInkRow, runtime.WetInkBackend);
+            SetBackendValue(_dryInkRow, runtime.DryInkBackend);
             SetBackendValue(_gpuInkRow, runtime.GpuInkState);
             SetContextValue(_wpfSurfaceRow, runtime.WpfSurface);
             SetBackendValue(_recognitionRow, runtime.RecognitionEngine);
             SetContextValue(_environmentRow, runtime.Environment);
             SetContextValue(_inkRuntimeRow, runtime.InkRuntime);
             SetContextValue(_memoryRow, runtime.MemoryRuntime);
+            SetContextValue(_gpuMemoryRow, runtime.GpuMemoryRuntime);
 
             bool showInputDetails = settings.ShowInputPath
                 && !string.IsNullOrWhiteSpace(runtime.InputDetails);
@@ -289,111 +258,103 @@ namespace Ink_Canvas.Helpers
                 showInputDetails ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        private void UpdateWindowFrameRow(
-            HudRow row,
-            HudFrameTarget target,
-            double reference,
-            string unavailableText)
+        private void RefreshWindowRows(double reference)
         {
-            var snapshot = _diagnostics.TakeSnapshot(target);
-            UpdateFrameRow(
-                row,
-                snapshot.Fps,
-                snapshot.WorstFrameMs,
-                snapshot.FrameCount,
-                snapshot.SinceLastFrameMs,
-                snapshot.IsAvailable,
-                snapshot.IsActive,
-                reference,
-                unavailableText);
+            _diagnostics.ScanWindows();
+            HudWindowSnapshot[] windows = _diagnostics.TakeWindowSnapshots();
+            _windowSection.Text = string.Format(
+                CultureInfo.InvariantCulture,
+                "窗口 · {0}",
+                windows.Length);
+
+            bool sameOrder = _windowRowOrder.Count == windows.Length;
+            if (sameOrder)
+            {
+                for (int i = 0; i < windows.Length; i++)
+                {
+                    if (_windowRowOrder[i] != windows[i].Handle)
+                    {
+                        sameOrder = false;
+                        break;
+                    }
+                }
+            }
+
+            if (!sameOrder)
+            {
+                _windowPanel.Children.Clear();
+                _windowRowOrder.Clear();
+                foreach (HudWindowSnapshot window in windows)
+                {
+                    if (!_windowRows.TryGetValue(window.Handle, out HudRow row))
+                    {
+                        row = CreateRow(window.Name, 116, 10.0, 10.6);
+                        _windowRows[window.Handle] = row;
+                    }
+                    _windowPanel.Children.Add(row.Root);
+                    _windowRowOrder.Add(window.Handle);
+                }
+
+                var activeHandles = new HashSet<IntPtr>(
+                    windows.Select(window => window.Handle));
+                foreach (IntPtr stale in _windowRows.Keys
+                             .Where(handle => !activeHandles.Contains(handle))
+                             .ToArray())
+                {
+                    _windowRows.Remove(stale);
+                }
+            }
+
+            foreach (HudWindowSnapshot window in windows)
+            {
+                if (!_windowRows.TryGetValue(window.Handle, out HudRow row))
+                    continue;
+
+                SetTextIfChanged(row.Label, window.Name);
+                (string text, Brush brush) = FormatWindowMetrics(window, reference);
+                SetValueIfChanged(row, text, brush);
+            }
         }
 
-        private static void UpdateWinRtCanvasFrameRow(
-            HudRow row,
-            HudWinRtCanvasSnapshot snapshot,
+        private static (string Text, Brush Brush) FormatWindowMetrics(
+            HudWindowSnapshot window,
             double reference)
         {
-            var commit = snapshot.Commit;
-            bool idle = commit.SinceLastFrameMs > IdleThresholdMs;
+            var prefixParts = new List<string> { window.TypeText };
+            if (!window.IsVisible)
+                prefixParts.Add("隐藏");
+            else if (window.IsCloaked)
+                prefixParts.Add("DWM隐藏");
+            if (window.IsMinimized)
+                prefixParts.Add("最小化");
+            if (window.IsTopmost)
+                prefixParts.Add("置顶");
+            if (window.IsClickThrough)
+                prefixParts.Add("穿透");
+            prefixParts.Add("0x" + window.Handle.ToInt64().ToString(
+                "X",
+                CultureInfo.InvariantCulture));
+
+            string prefix = string.Join(" · ", prefixParts);
+            HudFrameSnapshot frames = window.Frames;
+            bool idle = !frames.IsAvailable
+                || !frames.IsActive
+                || frames.SinceLastFrameMs > IdleThresholdMs;
             if (idle)
-            {
-                row.Value.Text = "空闲";
-                row.Value.Foreground = IdleBrush;
-                return;
-            }
+                return (prefix + " · 空闲", IdleBrush);
 
-            if (commit.FrameCount < 2 || commit.Fps <= 0)
-            {
-                row.Value.Text = "采样中";
-                row.Value.Foreground = IdleBrush;
-                return;
-            }
+            if (frames.FrameCount < 2 || frames.Fps <= 0)
+                return (prefix + " · 采样中", IdleBrush);
 
-            if (snapshot.HasPresentedFps)
-            {
-                row.Value.Text = string.Format(
-                    CultureInfo.InvariantCulture,
-                    "上屏 {0:F1} FPS · 提交 {1:F0}/s",
-                    snapshot.PresentedFps,
-                    commit.Fps);
-                row.Value.Foreground = GetRateBrush(snapshot.PresentedFps, reference);
-            }
-            else
-            {
-                row.Value.Text = string.Format(
-                    CultureInfo.InvariantCulture,
-                    "提交 {0:F0}/s · 上屏 --",
-                    commit.Fps);
-                row.Value.Foreground = ValueBrush;
-            }
-        }
-
-        private static void UpdateFrameRow(
-            HudRow row,
-            double fps,
-            double worstFrameMs,
-            int frameCount,
-            double sinceLastFrameMs,
-            bool available,
-            bool active,
-            double reference,
-            string unavailableText = "不可用")
-        {
-            if (!available)
-            {
-                row.Value.Text = unavailableText;
-                row.Value.Foreground = IdleBrush;
-                return;
-            }
-
-            bool idle = !active || sinceLastFrameMs > IdleThresholdMs;
-            if (idle)
-            {
-                row.Value.Text = "空闲";
-                row.Value.Foreground = IdleBrush;
-                return;
-            }
-
-            if (frameCount < 2 || fps <= 0)
-            {
-                row.Value.Text = "采样中";
-                row.Value.Foreground = IdleBrush;
-                return;
-            }
-
-            string text = string.Format(
+            string metrics = string.Format(
                 CultureInfo.InvariantCulture,
-                "FPS {0:F1}",
-                fps);
-            if (worstFrameMs > 0 && !double.IsInfinity(worstFrameMs))
-            {
-                text += string.Format(
-                    CultureInfo.InvariantCulture,
-                    " · 最差 {0:F1}ms",
-                    worstFrameMs);
-            }
-            row.Value.Text = text;
-            row.Value.Foreground = GetRateBrush(fps, reference);
+                "FPS {0:F1} · 帧 {1:F1}ms · 峰 {2:F1}ms",
+                frames.Fps,
+                frames.AverageFrameMs,
+                frames.WorstFrameMs);
+            return (
+                prefix + " · " + metrics,
+                GetRateBrush(frames.Fps, reference));
         }
 
         private static Brush GetRateBrush(double fps, double reference)
@@ -413,20 +374,14 @@ namespace Ink_Canvas.Helpers
 
         private void UpdateSectionVisibility(HudDisplaySettings settings)
         {
-            SetRowVisibility(_processRow, settings.ShowProcessFrameRate);
-            SetRowVisibility(_canvasRow, settings.ShowCanvasFrameRate);
-            SetRowVisibility(_toolbarRow, settings.ShowToolbarFrameRate);
-            SetRowVisibility(_menuRow, settings.ShowMenuFrameRate);
-            SetRowVisibility(_settingsRow, settings.ShowSettingsFrameRate);
-            bool anyFrame = settings.ShowProcessFrameRate
-                || settings.ShowCanvasFrameRate
-                || settings.ShowToolbarFrameRate
-                || settings.ShowMenuFrameRate
-                || settings.ShowSettingsFrameRate;
-            _frameSection.Visibility = anyFrame ? Visibility.Visible : Visibility.Collapsed;
+            _windowSection.Visibility =
+                settings.ShowWindowFrames ? Visibility.Visible : Visibility.Collapsed;
+            _windowPanel.Visibility =
+                settings.ShowWindowFrames ? Visibility.Visible : Visibility.Collapsed;
 
             SetRowVisibility(_inputRow, settings.ShowInputPath);
-            SetRowVisibility(_canvasBackendRow, settings.ShowCanvasBackend);
+            SetRowVisibility(_wetInkRow, settings.ShowCanvasBackend);
+            SetRowVisibility(_dryInkRow, settings.ShowGpuInk);
             SetRowVisibility(_gpuInkRow, settings.ShowGpuInk);
             SetRowVisibility(_wpfSurfaceRow, settings.ShowWpfSurface);
             SetRowVisibility(_recognitionRow, settings.ShowRecognitionEngine);
@@ -440,12 +395,14 @@ namespace Ink_Canvas.Helpers
             SetRowVisibility(_environmentRow, settings.ShowEnvironment);
             SetRowVisibility(_inkRuntimeRow, settings.ShowInkRuntime);
             SetRowVisibility(_memoryRow, settings.ShowMemory);
+            SetRowVisibility(_gpuMemoryRow, settings.ShowMemory);
             bool anyRuntime = settings.ShowEnvironment
                 || settings.ShowInkRuntime
                 || settings.ShowMemory;
             _runtimeSection.Visibility = anyRuntime ? Visibility.Visible : Visibility.Collapsed;
 
-            _emptyText.Visibility = anyFrame || anyContext || anyRuntime
+            bool anyWindow = settings.ShowWindowFrames;
+            _emptyText.Visibility = anyWindow || anyContext || anyRuntime
                 ? Visibility.Collapsed
                 : Visibility.Visible;
         }
@@ -457,39 +414,53 @@ namespace Ink_Canvas.Helpers
 
         private static void SetContextValue(HudRow row, string value)
         {
-            row.Value.Text = string.IsNullOrWhiteSpace(value) ? "--" : value;
-            row.Value.Foreground = ValueBrush;
+            SetValueIfChanged(
+                row,
+                string.IsNullOrWhiteSpace(value) ? "--" : value,
+                ValueBrush);
         }
 
         private static void SetBackendValue(HudRow row, string value)
         {
-            row.Value.Text = string.IsNullOrWhiteSpace(value) ? "--" : value;
+            string text = string.IsNullOrWhiteSpace(value) ? "--" : value;
+            Brush brush = ValueBrush;
             if (value == null)
             {
-                row.Value.Foreground = IdleBrush;
-                return;
+                brush = IdleBrush;
             }
-            if (value.Contains("失败") || value.Contains("缺失")
+            else if (value.Contains("失败") || value.Contains("缺失")
                 || value.Contains("占用") || value.Contains("故障"))
             {
-                row.Value.Foreground = ActiveRed;
+                brush = ActiveRed;
             }
             else if (value.Contains("回退") || value.Contains("降级")
                 || value.Contains("等待") || value.Contains("未启动")
                 || value.Contains("未启用") || value.Contains("未初始化")
-                || value.Contains("待命") || value.Contains("准备启动"))
+                || value.Contains("待命") || value.Contains("准备启动")
+                || value.Contains("不可用"))
             {
-                row.Value.Foreground = ActiveAmber;
+                brush = ActiveAmber;
             }
             else if (value.Contains("已连接") || value.Contains("已启动")
                 || value.Contains("已启用"))
             {
-                row.Value.Foreground = ActiveGreen;
+                brush = ActiveGreen;
             }
-            else
-            {
-                row.Value.Foreground = ValueBrush;
-            }
+            SetValueIfChanged(row, text, brush);
+        }
+
+        private static void SetTextIfChanged(TextBlock target, string text)
+        {
+            text ??= string.Empty;
+            if (!string.Equals(target.Text, text, StringComparison.Ordinal))
+                target.Text = text;
+        }
+
+        private static void SetValueIfChanged(HudRow row, string text, Brush brush)
+        {
+            SetTextIfChanged(row.Value, text);
+            if (!ReferenceEquals(row.Value.Foreground, brush))
+                row.Value.Foreground = brush;
         }
 
         private static TextBlock CreateSectionHeader(string text)
@@ -504,31 +475,36 @@ namespace Ink_Canvas.Helpers
             };
         }
 
-        private static HudRow CreateRow(string label)
+        private static HudRow CreateRow(
+            string label,
+            double labelWidth = 74,
+            double labelFontSize = 10.5,
+            double valueFontSize = 11.5)
         {
             var labelText = new TextBlock
             {
-                Text = label,
+                Text = label ?? string.Empty,
                 Foreground = LabelBrush,
-                FontSize = 10.5,
+                FontSize = labelFontSize,
+                TextWrapping = TextWrapping.Wrap,
                 VerticalAlignment = VerticalAlignment.Top
             };
             var valueText = new TextBlock
             {
                 Text = "--",
                 Foreground = ValueBrush,
-                FontSize = 11.5,
+                FontSize = valueFontSize,
                 FontFamily = new FontFamily("Consolas, Microsoft YaHei UI"),
                 TextWrapping = TextWrapping.Wrap,
                 VerticalAlignment = VerticalAlignment.Top
             };
             var grid = new Grid { Margin = new Thickness(0, 1, 0, 1) };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(66) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(labelWidth) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             Grid.SetColumn(valueText, 1);
             grid.Children.Add(labelText);
             grid.Children.Add(valueText);
-            return new HudRow(grid, valueText);
+            return new HudRow(grid, labelText, valueText);
         }
 
         private static Brush Frozen(byte r, byte g, byte b)
@@ -663,13 +639,15 @@ namespace Ink_Canvas.Helpers
 
         private sealed class HudRow
         {
-            internal HudRow(Grid root, TextBlock value)
+            internal HudRow(Grid root, TextBlock label, TextBlock value)
             {
                 Root = root;
+                Label = label;
                 Value = value;
             }
 
             internal Grid Root { get; }
+            internal TextBlock Label { get; }
             internal TextBlock Value { get; }
         }
     }

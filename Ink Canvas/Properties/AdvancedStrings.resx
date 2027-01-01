@@ -325,7 +325,76 @@
     <value>显示诊断 HUD</value>
   </data>
   <data name="Debug_RenderFpsOverlay_Desc" xml:space="preserve">
-    <value>在屏幕右上角显示画布、工具栏、菜单、设置窗口的帧率，以及输入路径、画布后端、识别引擎和运行环境。可在下方进入 HUD 设置逐项选择显示内容。</value>
+    <value>在屏幕右上角显示本进程全部窗口的 FPS / 帧时间 / 窗口类型，以及输入、湿墨、干墨、识别引擎、内存与显存占用。可在下方进入 HUD 设置逐项选择显示内容。</value>
+  </data>
+  <data name="Hud_Section_Windows" xml:space="preserve">
+    <value>窗口</value>
+  </data>
+  <data name="Hud_Windows_Header" xml:space="preserve">
+    <value>所有窗口</value>
+  </data>
+  <data name="Hud_Windows_Desc" xml:space="preserve">
+    <value>列出当前进程的全部顶层窗口及 Popup，按实际 Z 序显示名称、HWND、类型（WindowChrome / WPF 分层 / 原生 / DComp 等）、FPS、平均帧时间和峰值帧时间。D3D11 原生干墨按实际 Present 计数；没有可归属帧脉冲的静态 WPF 窗口显示空闲。</value>
+  </data>
+  <data name="Hud_Section_PathEngines" xml:space="preserve">
+    <value>路径与引擎</value>
+  </data>
+  <data name="Hud_Input_Header" xml:space="preserve">
+    <value>输入</value>
+  </data>
+  <data name="Hud_Input_Desc" xml:space="preserve">
+    <value>显示当前生效输入来源：WPF 输入、RawInput 进程内线程 / 独立 helper，或 WinRT 使用的 WM_POINTER，并标出备用输入和初始化状态。</value>
+  </data>
+  <data name="Hud_InputDetails_Header" xml:space="preserve">
+    <value>输入详细状态</value>
+  </data>
+  <data name="Hud_InputDetails_Desc" xml:space="preserve">
+    <value>追加设备数、触点数、事件计数、延迟和墨迹线程队列。</value>
+  </data>
+  <data name="Hud_WetInk_Header" xml:space="preserve">
+    <value>湿墨后端</value>
+  </data>
+  <data name="Hud_WetInk_Desc" xml:space="preserve">
+    <value>分别显示请求湿墨与实际湿墨：WPF InkCanvas 原生 DynamicRenderer、WPF 自绘 StrokeVisual（平滑 / 预测 / 多线程），或 WinRT InkPresenter + DComp；同时显示回退原因及 WinRT 是否与 D3D11 干墨共用原生下垫窗。</value>
+  </data>
+  <data name="Hud_DryInk_Header" xml:space="preserve">
+    <value>干墨与 GPU 细节</value>
+  </data>
+  <data name="Hud_DryInk_Desc" xml:space="preserve">
+    <value>显示干墨实际路径（原生 DComp / HWND SwapChain / WPF D3DImage / WriteableBitmap）、设备类型、Feature Level、着色器、批量缓存、表面尺寸及回退原因。</value>
+  </data>
+  <data name="Hud_WpfSurface_Header" xml:space="preserve">
+    <value>WPF 表面</value>
+  </data>
+  <data name="Hud_WpfSurface_Desc" xml:space="preserve">
+    <value>显示主窗口当前使用 WindowChrome / DWM 还是分层窗口、是否处于原生下垫模式，以及冻结背景、冻结墨迹和穿透状态。</value>
+  </data>
+  <data name="Hud_Recognition_Header" xml:space="preserve">
+    <value>识别引擎</value>
+  </data>
+  <data name="Hud_Recognition_Desc" xml:space="preserve">
+    <value>显示形状识别开关、实际引擎（Auto / WinRT / IACore）、IACore helper 状态、手写纠正开关与 WinRT 可用性，以及立体几何识别状态。</value>
+  </data>
+  <data name="Hud_Section_Runtime" xml:space="preserve">
+    <value>运行状态</value>
+  </data>
+  <data name="Hud_Environment_Header" xml:space="preserve">
+    <value>刷新率与渲染环境</value>
+  </data>
+  <data name="Hud_Environment_Desc" xml:space="preserve">
+    <value>显示器刷新率、硬件/软件渲染与当前帧预算。</value>
+  </data>
+  <data name="Hud_InkRuntime_Header" xml:space="preserve">
+    <value>墨迹线程与笔宽</value>
+  </data>
+  <data name="Hud_InkRuntime_Desc" xml:space="preserve">
+    <value>显示 InkLiveRender 状态、队列、延迟分段，以及鼠标笔 / 手写笔笔宽模式。</value>
+  </data>
+  <data name="Hud_Memory_Header" xml:space="preserve">
+    <value>内存、显存与缓存</value>
+  </data>
+  <data name="Hud_Memory_Desc" xml:space="preserve">
+    <value>显示进程工作集、专用内存、托管堆、GC、撤销历史、设置页缓存；显存通过当前 DXGI 适配器查询本进程本地/共享占用与预算，Windows 7 或旧驱动显示适配器总显存。</value>
   </data>
   <data name="Debug_UnlimitedFrameRate_Header" xml:space="preserve">
     <value>按刷新率给足帧预算</value>

@@ -138,10 +138,10 @@ namespace Ink_Canvas
         {
             if (!_nativeCompositionActive || _gpuInkHost == null)
                 return;
-            if (!_gpuInkHost.UsingNativeComposition)
+            if (!_gpuInkHost.UsingNativeCompositionLayout)
             {
-                // 原生呈现后端在运行期失败并回退到 WPF 时，恢复主窗自己的背景层，
-                // 避免冻结桌面/白板背景跟着原生窗一起消失。
+                // 空墨迹释放 presenter 不等于回退 WPF；只有原生布局本身失效时才销毁
+                // 下垫窗并恢复主窗背景，避免下一笔拿失效 HWND 重建 DComp 而跌到 D3DImage。
                 DisposeNativeCompositionWindow();
                 return;
             }

@@ -83,7 +83,8 @@ namespace InkCanvas.Calibration.Tests
                 AutoStartMigrationHandlesMissingStartup, BackgroundPatternSettingRoundTrips,
                 RandomDrawSettingsTests.RunAll,
                 ToolbarHideButtonModeSetting,
-                BoardRoamingTests.RunAll, InkWetInkRoutingTests.RunAll, CanvasGestureTests.RunAll, EdgeExpandHintTests.RunAll,
+                BoardRoamingTests.RunAll, InkWetInkRoutingTests.RunAll, HudDiagnosticsTests.RunAll,
+                CanvasGestureTests.RunAll, EdgeExpandHintTests.RunAll,
                 ToolbarLibraryDefaults, ToolPenEraserGroupModes, ShapeToolButtonFeedbackMovesAndClears,
                 ChickenSoupMigrationDoesNotAddMottosWhenCustomSchemeSelectedOrPresetsEmpty,
                 ChickenSoupMigrationPreservesExistingSelectedPresets,
@@ -134,6 +135,7 @@ namespace InkCanvas.Calibration.Tests
             if (Array.IndexOf(args, "--gesture-only") >= 0) tests = new Action[] { CanvasGestureTests.RunAll };
             if (Array.IndexOf(args, "--edge-expand-only") >= 0) tests = new Action[] { EdgeExpandHintTests.RunAll };
             if (Array.IndexOf(args, "--ink-routing-only") >= 0) tests = new Action[] { InkWetInkRoutingTests.RunAll };
+            if (Array.IndexOf(args, "--hud-only") >= 0) tests = new Action[] { HudDiagnosticsTests.RunAll };
             if (Array.IndexOf(args, "--cache-only") >= 0) tests = new Action[] { InkResourceCacheTests.RunAll };
             if (Array.IndexOf(args, "--hotkey-only") >= 0) tests = new Action[] { HotkeyRegistrationTests.RunAll };
             if (Array.IndexOf(args, "--rollcall-only") >= 0) tests = new Action[] { RandomDrawSettingsTests.RunAll };

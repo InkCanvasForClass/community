@@ -588,6 +588,9 @@ namespace Ink_Canvas
 
     public class HudDisplaySettings
     {
+        [JsonProperty("showWindowFrames")]
+        public bool ShowWindowFrames { get; set; } = true;
+
         [JsonProperty("showProcessFrameRate")]
         public bool ShowProcessFrameRate { get; set; } = true;
 

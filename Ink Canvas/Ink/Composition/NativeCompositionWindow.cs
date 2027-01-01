@@ -15,7 +15,7 @@ namespace Ink_Canvas.Ink.Composition
     /// </summary>
     internal sealed class NativeCompositionWindow : IDisposable
     {
-        private const string WindowClassName = "InkCanvasForClass.NativeCompositionWindow.v1";
+        internal const string WindowClassName = "InkCanvasForClass.NativeCompositionWindow.v1";
         private const int WsPopup = unchecked((int)0x80000000);
         private const int WsClipSiblings = 0x04000000;
         private const int WsClipChildren = 0x02000000;
@@ -53,6 +53,7 @@ namespace Ink_Canvas.Ink.Composition
 
         private readonly IntPtr _hwnd;
         private readonly int _baseExStyle;
+        private readonly bool _useDirectComposition;
         private Func<int, int, bool> _canvasHitTest;
         private bool _canvasHitTestEnabled;
         private bool _captureWholeClient;
@@ -66,10 +67,14 @@ namespace Ink_Canvas.Ink.Composition
             Environment.OSVersion.Version >= new Version(6, 1)
             && GpuInkD3D11Engine.PreferNativeHwndPresentation;
 
-        private NativeCompositionWindow(IntPtr hwnd, int baseExStyle)
+        private NativeCompositionWindow(
+            IntPtr hwnd,
+            int baseExStyle,
+            bool useDirectComposition)
         {
             _hwnd = hwnd;
             _baseExStyle = baseExStyle;
+            _useDirectComposition = useDirectComposition;
         }
 
         internal static NativeCompositionWindow TryCreate()
@@ -102,9 +107,25 @@ namespace Ink_Canvas.Ink.Composition
                 throw new Win32Exception(Marshal.GetLastWin32Error());
             }
 
-            var instance = new NativeCompositionWindow(hwnd, exStyle);
+            var instance = new NativeCompositionWindow(
+                hwnd,
+                exStyle,
+                useDirectComposition);
             Instances[hwnd] = instance;
             return instance;
+        }
+
+        internal static bool TryDescribePresentation(
+            IntPtr hwnd,
+            out string presentationType)
+        {
+            presentationType = null;
+            if (hwnd == IntPtr.Zero || !Instances.TryGetValue(hwnd, out var instance))
+                return false;
+            presentationType = instance._useDirectComposition
+                ? "原生 DComp"
+                : "原生 D3D11 HWND";
+            return true;
         }
 
         internal void SetCanvasHitTest(Func<int, int, bool> hitTest, bool enabled)

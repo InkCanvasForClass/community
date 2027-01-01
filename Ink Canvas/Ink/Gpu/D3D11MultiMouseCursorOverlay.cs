@@ -398,6 +398,7 @@ namespace Ink_Canvas.Ink.Gpu
                 }
                 _dcompDevice.Commit().CheckError();
                 _dirty = false;
+                HudDiagnosticsRuntime.NotifyNativeWindowFrame(_overlayHwnd);
             }
             catch (Exception ex)
             {
@@ -848,8 +849,11 @@ namespace Ink_Canvas.Ink.Gpu
                 entry.PendingMove = false;
                 _pendingMoves.Clear();
                 if (entry.Hwnd != IntPtr.Zero)
+                {
                     SetWindowPos(entry.Hwnd, HwndTopMost, entry.LastX, entry.LastY, 0, 0,
                         SwpNoSize | SwpNoZOrder | SwpNoActivate);
+                    HudDiagnosticsRuntime.NotifyNativeWindowFrame(entry.Hwnd);
+                }
                 return;
             }
 
@@ -860,8 +864,11 @@ namespace Ink_Canvas.Ink.Gpu
                 {
                     entry.PendingMove = false;
                     if (entry.Hwnd != IntPtr.Zero)
+                    {
                         SetWindowPos(entry.Hwnd, HwndTopMost, entry.LastX, entry.LastY, 0, 0,
                             SwpNoSize | SwpNoZOrder | SwpNoActivate);
+                        HudDiagnosticsRuntime.NotifyNativeWindowFrame(entry.Hwnd);
+                    }
                 }
                 _pendingMoves.Clear();
                 return;
@@ -875,7 +882,15 @@ namespace Ink_Canvas.Ink.Gpu
                     SwpNoSize | SwpNoZOrder | SwpNoActivate);
                 if (hdwp == IntPtr.Zero) break;
             }
-            if (hdwp != IntPtr.Zero) EndDeferWindowPos(hdwp);
+            if (hdwp != IntPtr.Zero)
+            {
+                EndDeferWindowPos(hdwp);
+                foreach (SpriteEntry entry in _pendingMoves)
+                {
+                    if (entry.Hwnd != IntPtr.Zero)
+                        HudDiagnosticsRuntime.NotifyNativeWindowFrame(entry.Hwnd);
+                }
+            }
             _pendingMoves.Clear();
         }
 

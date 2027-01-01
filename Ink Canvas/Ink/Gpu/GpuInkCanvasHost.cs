@@ -406,6 +406,12 @@ namespace Ink_Canvas.Ink.Gpu
             _engine?.UsingNativeHwndPresentation == true;
         internal bool UsingNativeComposition =>
             UsingDirectComposition || UsingNativeHwndPresentation;
+        internal bool UsingNativeCompositionLayout =>
+            _engine?.UsingNativeCompositionLayout == true;
+        internal string DescribeVideoMemory() =>
+            !_disposed && _engine != null
+                ? _engine.DescribeVideoMemory()
+                : GpuMemoryDiagnostics.Describe();
         internal IntPtr DirectCompositionTargetHandle =>
             _engine?.DirectCompositionTargetHandle ?? IntPtr.Zero;
         internal IntPtr NativeCompositionTargetHandle =>

@@ -311,4 +311,29 @@
   <data name="CalibrationApplyScreen" xml:space="preserve"><value>套用並繼續</value></data>
   <data name="CalibrationScreenInvalid" xml:space="preserve"><value>請輸入有效的對角線英吋和手掌寬高。</value></data>
   <data name="CalibrationScreenReady" xml:space="preserve"><value>已換算：{0:F1} × {1:F1} DIP</value></data>
+  <data name="Hud_Section_Windows" xml:space="preserve"><value>視窗</value></data>
+  <data name="Hud_Windows_Header" xml:space="preserve"><value>所有視窗</value></data>
+  <data name="Hud_Windows_Desc" xml:space="preserve"><value>列出目前處理程序的所有頂層視窗與 Popup，依實際 Z 序顯示名稱、HWND、類型（WindowChrome / WPF 分層 / 原生 / DComp 等）、FPS、平均影格時間與峰值影格時間。原生 D3D11 乾墨依實際 Present 計數；沒有可歸屬影格脈衝的靜態 WPF 視窗顯示閒置。</value></data>
+  <data name="Hud_Section_PathEngines" xml:space="preserve"><value>路徑與引擎</value></data>
+  <data name="Hud_Input_Header" xml:space="preserve"><value>輸入</value></data>
+  <data name="Hud_Input_Desc" xml:space="preserve"><value>顯示目前生效的輸入來源：WPF 輸入、RawInput 處理程序內執行緒 / 獨立 helper，或 WinRT 使用的 WM_POINTER，並標示備用輸入與初始化狀態。</value></data>
+  <data name="Hud_InputDetails_Header" xml:space="preserve"><value>輸入詳細狀態</value></data>
+  <data name="Hud_InputDetails_Desc" xml:space="preserve"><value>附加裝置數、觸點數、事件計數、延遲與墨水執行緒佇列。</value></data>
+  <data name="Hud_WetInk_Header" xml:space="preserve"><value>濕墨後端</value></data>
+  <data name="Hud_WetInk_Desc" xml:space="preserve"><value>分別顯示請求濕墨與實際濕墨：WPF InkCanvas 原生 DynamicRenderer、WPF 自繪 StrokeVisual（平滑 / 預測 / 多執行緒），或 WinRT InkPresenter + DComp；同時顯示回退原因及 WinRT 是否與 D3D11 乾墨共用原生下墊視窗。</value></data>
+  <data name="Hud_DryInk_Header" xml:space="preserve"><value>乾墨與 GPU 細節</value></data>
+  <data name="Hud_DryInk_Desc" xml:space="preserve"><value>顯示乾墨實際路徑（原生 DComp / HWND SwapChain / WPF D3DImage / WriteableBitmap）、裝置類型、Feature Level、著色器、批次快取、表面尺寸及回退原因。</value></data>
+  <data name="Hud_WpfSurface_Header" xml:space="preserve"><value>WPF 表面</value></data>
+  <data name="Hud_WpfSurface_Desc" xml:space="preserve"><value>顯示主視窗目前使用 WindowChrome / DWM 還是分層視窗、是否處於原生下墊模式，以及凍結背景、凍結墨跡與穿透狀態。</value></data>
+  <data name="Hud_Recognition_Header" xml:space="preserve"><value>辨識引擎</value></data>
+  <data name="Hud_Recognition_Desc" xml:space="preserve"><value>顯示形狀辨識開關、實際引擎（Auto / WinRT / IACore）、IACore helper 狀態、手寫修正開關與 WinRT 可用性，以及立體幾何辨識狀態。</value></data>
+  <data name="Hud_Section_Runtime" xml:space="preserve"><value>執行狀態</value></data>
+  <data name="Hud_Environment_Header" xml:space="preserve"><value>更新率與渲染環境</value></data>
+  <data name="Hud_Environment_Desc" xml:space="preserve"><value>顯示器更新率、硬體/軟體渲染與目前影格預算。</value></data>
+  <data name="Hud_InkRuntime_Header" xml:space="preserve"><value>墨水執行緒與筆寬</value></data>
+  <data name="Hud_InkRuntime_Desc" xml:space="preserve"><value>顯示 InkLiveRender 狀態、佇列、延遲分段，以及滑鼠筆 / 手寫筆筆寬模式。</value></data>
+  <data name="Hud_Memory_Header" xml:space="preserve"><value>記憶體、顯示記憶體與快取</value></data>
+  <data name="Hud_Memory_Desc" xml:space="preserve"><value>顯示處理程序工作集、專用記憶體、受控堆積、GC、復原歷史、設定頁快取；顯示記憶體透過目前 DXGI 介面卡查詢本處理程序的本機/共享用量與預算，Windows 7 或舊驅動顯示介面卡總記憶體。</value></data>
+  <data name="Debug_RenderFpsOverlay_Header" xml:space="preserve"><value>顯示診斷 HUD</value></data>
+  <data name="Debug_RenderFpsOverlay_Desc" xml:space="preserve"><value>在螢幕右上角顯示本處理程序全部視窗的 FPS / 影格時間 / 視窗類型，以及輸入、濕墨、乾墨、辨識引擎、記憶體與顯示記憶體用量。可在下方進入 HUD 設定逐項選擇顯示內容。</value></data>
 </root>

@@ -572,6 +572,11 @@ namespace Ink_Canvas
                 处于 PPT 放映内：BtnPPTSlideShowEnd.Visibility
             */
             InitializeComponent();
+            if (startApplicationServices)
+            {
+                Ink_Canvas.Ink.Gpu.GpuInkD3D11Engine.ApplyDryInkPresenterPreference(
+                    SettingsManager.ReadDryInkPresenterForStartup());
+            }
             _nativeCompositionRequested =
                 startApplicationServices && NativeCompositionWindow.IsSupported;
 

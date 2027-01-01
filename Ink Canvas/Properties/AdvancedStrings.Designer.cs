@@ -183,6 +183,52 @@ namespace Ink_Canvas.Properties
 
         public static string Debug_RenderFpsOverlay_Desc => ResourceManager.GetString(nameof(Debug_RenderFpsOverlay_Desc), _resourceCulture);
 
+        public static string Hud_Section_Windows => ResourceManager.GetString(nameof(Hud_Section_Windows), _resourceCulture);
+
+        public static string Hud_Windows_Header => ResourceManager.GetString(nameof(Hud_Windows_Header), _resourceCulture);
+
+        public static string Hud_Windows_Desc => ResourceManager.GetString(nameof(Hud_Windows_Desc), _resourceCulture);
+
+        public static string Hud_Section_PathEngines => ResourceManager.GetString(nameof(Hud_Section_PathEngines), _resourceCulture);
+
+        public static string Hud_Input_Header => ResourceManager.GetString(nameof(Hud_Input_Header), _resourceCulture);
+
+        public static string Hud_Input_Desc => ResourceManager.GetString(nameof(Hud_Input_Desc), _resourceCulture);
+
+        public static string Hud_InputDetails_Header => ResourceManager.GetString(nameof(Hud_InputDetails_Header), _resourceCulture);
+
+        public static string Hud_InputDetails_Desc => ResourceManager.GetString(nameof(Hud_InputDetails_Desc), _resourceCulture);
+
+        public static string Hud_WetInk_Header => ResourceManager.GetString(nameof(Hud_WetInk_Header), _resourceCulture);
+
+        public static string Hud_WetInk_Desc => ResourceManager.GetString(nameof(Hud_WetInk_Desc), _resourceCulture);
+
+        public static string Hud_DryInk_Header => ResourceManager.GetString(nameof(Hud_DryInk_Header), _resourceCulture);
+
+        public static string Hud_DryInk_Desc => ResourceManager.GetString(nameof(Hud_DryInk_Desc), _resourceCulture);
+
+        public static string Hud_WpfSurface_Header => ResourceManager.GetString(nameof(Hud_WpfSurface_Header), _resourceCulture);
+
+        public static string Hud_WpfSurface_Desc => ResourceManager.GetString(nameof(Hud_WpfSurface_Desc), _resourceCulture);
+
+        public static string Hud_Recognition_Header => ResourceManager.GetString(nameof(Hud_Recognition_Header), _resourceCulture);
+
+        public static string Hud_Recognition_Desc => ResourceManager.GetString(nameof(Hud_Recognition_Desc), _resourceCulture);
+
+        public static string Hud_Section_Runtime => ResourceManager.GetString(nameof(Hud_Section_Runtime), _resourceCulture);
+
+        public static string Hud_Environment_Header => ResourceManager.GetString(nameof(Hud_Environment_Header), _resourceCulture);
+
+        public static string Hud_Environment_Desc => ResourceManager.GetString(nameof(Hud_Environment_Desc), _resourceCulture);
+
+        public static string Hud_InkRuntime_Header => ResourceManager.GetString(nameof(Hud_InkRuntime_Header), _resourceCulture);
+
+        public static string Hud_InkRuntime_Desc => ResourceManager.GetString(nameof(Hud_InkRuntime_Desc), _resourceCulture);
+
+        public static string Hud_Memory_Header => ResourceManager.GetString(nameof(Hud_Memory_Header), _resourceCulture);
+
+        public static string Hud_Memory_Desc => ResourceManager.GetString(nameof(Hud_Memory_Desc), _resourceCulture);
+
         public static string Debug_UnlimitedFrameRate_Header => ResourceManager.GetString(nameof(Debug_UnlimitedFrameRate_Header), _resourceCulture);
 
         public static string Debug_UnlimitedFrameRate_Desc => ResourceManager.GetString(nameof(Debug_UnlimitedFrameRate_Desc), _resourceCulture);

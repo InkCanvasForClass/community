@@ -498,6 +498,24 @@
   <data name="Canvas_WetInkBackend_WinRt" xml:space="preserve">
     <value>WinRT InkPresenter（WM_POINTER / DComp）</value>
   </data>
+  <data name="Canvas_DryInkPresenter" xml:space="preserve">
+    <value>干墨呈现方式</value>
+  </data>
+  <data name="Canvas_DryInkPresenterHint" xml:space="preserve">
+    <value>原生下垫窗口使用 D3D11 GPU 干墨。自动优先 DirectComposition，Windows 7 自动使用 HWND SwapChain；手动关闭 DComp 可强制走 HWND SwapChain，选择 WPF 仅用于兼容排查。更改在重启程序后生效。</value>
+  </data>
+  <data name="Canvas_DryInkPresenter_Auto" xml:space="preserve">
+    <value>自动（优先 DComp）</value>
+  </data>
+  <data name="Canvas_DryInkPresenter_DirectComposition" xml:space="preserve">
+    <value>DirectComposition（DComp）</value>
+  </data>
+  <data name="Canvas_DryInkPresenter_HwndSwapChain" xml:space="preserve">
+    <value>原生 HWND SwapChain</value>
+  </data>
+  <data name="Canvas_DryInkPresenter_WpfFallback" xml:space="preserve">
+    <value>WPF 呈现（兼容回退）</value>
+  </data>
   <data name="Canvas_WetInkRendererFailed" xml:space="preserve">
     <value>墨迹渲染初始化失败，已回退到默认墨迹模式</value>
   </data>

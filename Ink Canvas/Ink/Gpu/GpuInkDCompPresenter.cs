@@ -779,6 +779,7 @@ namespace Ink_Canvas.Ink.Gpu
             else _dirtyPresentCount++;
             _needsFullPresent = false;
             _presentedAnyFrame = true;
+            HudDiagnosticsRuntime.NotifyNativeWindowFrame(_ownerHwnd);
 
             if (_visible && !_rootAttached)
             {

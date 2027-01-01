@@ -1,6 +1,5 @@
 using System;
 using System.Runtime.InteropServices;
-using Ink_Canvas.Helpers;
 using Vortice.DirectComposition;
 
 namespace Ink_Canvas.Ink.WinRT
@@ -144,7 +143,6 @@ namespace Ink_Canvas.Ink.WinRT
             try
             {
                 _compositionDevice.Commit().CheckError();
-                HudDiagnosticsRuntime.NotifyWinRtCommit();
                 return 0;
             }
             catch (Exception ex)

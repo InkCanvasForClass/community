@@ -5,6 +5,7 @@
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
       xmlns:handy="clr-namespace:Ink_Canvas.Windows.SettingsViews.Handy"
       xmlns:helpers="clr-namespace:Ink_Canvas.Windows.SettingsViews.Helpers"
+      xmlns:props="clr-namespace:Ink_Canvas.Properties"
       mc:Ignorable="d"
       Title="HUD 设置">
     <handy:SimpleStackPanel MaxWidth="1000"
@@ -12,93 +13,61 @@
                             Spacing="4">
 
         <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
-                   Text="帧率" />
+                   Text="{x:Static props:AdvancedStrings.Hud_Section_Windows}" />
 
-        <handy:SettingsCard Header="进程 WPF"
-                            Description="整个 UI 线程最近一秒的实际 WPF 出帧率与最差帧间隔。">
+        <handy:SettingsCard Header="{x:Static props:AdvancedStrings.Hud_Windows_Header}"
+                            Description="{x:Static props:AdvancedStrings.Hud_Windows_Desc}">
             <handy:SettingsCard.HeaderIcon>
-                <handy:Icon Glyph="{x:Static handy:SettingsIcons.SpeedHigh}" />
+                <handy:Icon Glyph="{x:Static handy:SettingsIcons.Window}" />
             </handy:SettingsCard.HeaderIcon>
-            <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowProcessFrameRate" />
-        </handy:SettingsCard>
-
-        <handy:SettingsCard Header="画布"
-                            Description="画布活动期间的 WPF 帧率；WinRT 湿墨开启时同时显示 DComp 提交频率，并在 DWM 提供数据时显示覆盖层真实上屏 FPS。">
-            <handy:SettingsCard.HeaderIcon>
-                <handy:Icon Glyph="{x:Static handy:SettingsIcons.InkingTool}" />
-            </handy:SettingsCard.HeaderIcon>
-            <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowCanvasFrameRate" />
-        </handy:SettingsCard>
-
-        <handy:SettingsCard Header="工具栏"
-                            Description="独立工具栏窗口在交互或动画期间的帧率；静止时显示空闲。">
-            <handy:SettingsCard.HeaderIcon>
-                <handy:Icon Glyph="{x:Static handy:SettingsIcons.Toolbar}" />
-            </handy:SettingsCard.HeaderIcon>
-            <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowToolbarFrameRate" />
-        </handy:SettingsCard>
-
-        <handy:SettingsCard Header="菜单"
-                            Description="Popup 菜单打开期间的帧率；全部收起后显示未打开。">
-            <handy:SettingsCard.HeaderIcon>
-                <handy:Icon Glyph="{x:Static handy:SettingsIcons.More}" />
-            </handy:SettingsCard.HeaderIcon>
-            <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowMenuFrameRate" />
-        </handy:SettingsCard>
-
-        <handy:SettingsCard Header="设置窗口"
-                            Description="设置窗口交互与页面动画期间的帧率；窗口关闭后显示未打开。">
-            <handy:SettingsCard.HeaderIcon>
-                <handy:Icon Glyph="{x:Static handy:SettingsIcons.Settings}" />
-            </handy:SettingsCard.HeaderIcon>
-            <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowSettingsFrameRate" />
+            <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowWindowFrames" />
         </handy:SettingsCard>
 
         <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
-                   Text="路径与引擎" />
+                   Text="{x:Static props:AdvancedStrings.Hud_Section_PathEngines}" />
 
-        <handy:SettingsCard Header="输入路径"
-                            Description="WPF 原生、RawInput 进程内线程或独立 helper，以及当前初始化状态。">
+        <handy:SettingsCard Header="{x:Static props:AdvancedStrings.Hud_Input_Header}"
+                            Description="{x:Static props:AdvancedStrings.Hud_Input_Desc}">
             <handy:SettingsCard.HeaderIcon>
                 <handy:Icon Glyph="{x:Static handy:SettingsIcons.PointerHand}" />
             </handy:SettingsCard.HeaderIcon>
             <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowInputPath" />
         </handy:SettingsCard>
 
-        <handy:SettingsCard Header="输入详细状态"
-                            Description="追加设备数、触点、事件计数、延迟和墨迹线程队列。">
+        <handy:SettingsCard Header="{x:Static props:AdvancedStrings.Hud_InputDetails_Header}"
+                            Description="{x:Static props:AdvancedStrings.Hud_InputDetails_Desc}">
             <handy:SettingsCard.HeaderIcon>
                 <handy:Icon Glyph="{x:Static handy:SettingsIcons.Bug}" />
             </handy:SettingsCard.HeaderIcon>
             <handy:Switch helpers:SettingsBinder.PropertyPath="Input.ShowInputDebug" />
         </handy:SettingsCard>
 
-        <handy:SettingsCard Header="画布墨迹后端"
-                            Description="显示当前湿墨与干墨实际路径（WPF InkCanvas、RawInput 湿墨、WinRT InkPresenter 与 D3D11 GPU 干墨），并标出 WinRT 阻塞原因。">
+        <handy:SettingsCard Header="{x:Static props:AdvancedStrings.Hud_WetInk_Header}"
+                            Description="{x:Static props:AdvancedStrings.Hud_WetInk_Desc}">
             <handy:SettingsCard.HeaderIcon>
                 <handy:Icon Glyph="{x:Static handy:SettingsIcons.Draw}" />
             </handy:SettingsCard.HeaderIcon>
             <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowCanvasBackend" />
         </handy:SettingsCard>
 
-        <handy:SettingsCard Header="GPU 干墨"
-                            Description="显示 D3D11 GPU 干墨引擎的设备特性级别、SM5.0/SM4.0 着色器、呈现路径（D3DImage / WriteableBitmap）、批量缓存、表面尺寸与回退原因。">
+        <handy:SettingsCard Header="{x:Static props:AdvancedStrings.Hud_DryInk_Header}"
+                            Description="{x:Static props:AdvancedStrings.Hud_DryInk_Desc}">
             <handy:SettingsCard.HeaderIcon>
                 <handy:Icon Glyph="{x:Static handy:SettingsIcons.MapLayers}" />
             </handy:SettingsCard.HeaderIcon>
             <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowGpuInk" />
         </handy:SettingsCard>
 
-        <handy:SettingsCard Header="WPF 呈现方式"
-                            Description="显示主窗口当前使用分层窗口还是 WindowChrome / DWM 合成，以及冻结背景、冻结墨迹和穿透状态。">
+        <handy:SettingsCard Header="{x:Static props:AdvancedStrings.Hud_WpfSurface_Header}"
+                            Description="{x:Static props:AdvancedStrings.Hud_WpfSurface_Desc}">
             <handy:SettingsCard.HeaderIcon>
                 <handy:Icon Glyph="{x:Static handy:SettingsIcons.Window}" />
             </handy:SettingsCard.HeaderIcon>
             <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowWpfSurface" />
         </handy:SettingsCard>
 
-        <handy:SettingsCard Header="识别引擎"
-                            Description="显示形状识别当前解析到 IACore、WinRT 或 Auto 的实际落点、IPC helper 状态，以及立体几何语义识别开关。">
+        <handy:SettingsCard Header="{x:Static props:AdvancedStrings.Hud_Recognition_Header}"
+                            Description="{x:Static props:AdvancedStrings.Hud_Recognition_Desc}">
             <handy:SettingsCard.HeaderIcon>
                 <handy:Icon Glyph="{x:Static handy:SettingsIcons.Library}" />
             </handy:SettingsCard.HeaderIcon>
@@ -106,26 +75,26 @@
         </handy:SettingsCard>
 
         <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
-                   Text="运行状态" />
+                   Text="{x:Static props:AdvancedStrings.Hud_Section_Runtime}" />
 
-        <handy:SettingsCard Header="刷新率与渲染环境"
-                            Description="显示器刷新率、硬件/软件渲染与当前帧预算。">
+        <handy:SettingsCard Header="{x:Static props:AdvancedStrings.Hud_Environment_Header}"
+                            Description="{x:Static props:AdvancedStrings.Hud_Environment_Desc}">
             <handy:SettingsCard.HeaderIcon>
                 <handy:Icon Glyph="{x:Static handy:SettingsIcons.Monitor}" />
             </handy:SettingsCard.HeaderIcon>
             <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowEnvironment" />
         </handy:SettingsCard>
 
-        <handy:SettingsCard Header="墨迹线程与延迟"
-                            Description="多线程湿墨是否就绪、待处理批次、活动槽、输入延迟分段与分设备笔宽模式。">
+        <handy:SettingsCard Header="{x:Static props:AdvancedStrings.Hud_InkRuntime_Header}"
+                            Description="{x:Static props:AdvancedStrings.Hud_InkRuntime_Desc}">
             <handy:SettingsCard.HeaderIcon>
                 <handy:Icon Glyph="{x:Static handy:SettingsIcons.Speed}" />
             </handy:SettingsCard.HeaderIcon>
             <handy:Switch helpers:SettingsBinder.PropertyPath="Advanced.Hud.ShowInkRuntime" />
         </handy:SettingsCard>
 
-        <handy:SettingsCard Header="内存与缓存"
-                            Description="显示进程工作集、专用提交内存、托管堆、GC 次数、撤销历史与设置页 LRU 缓存占用。">
+        <handy:SettingsCard Header="{x:Static props:AdvancedStrings.Hud_Memory_Header}"
+                            Description="{x:Static props:AdvancedStrings.Hud_Memory_Desc}">
             <handy:SettingsCard.HeaderIcon>
                 <handy:Icon Glyph="{x:Static handy:SettingsIcons.Health}" />
             </handy:SettingsCard.HeaderIcon>
