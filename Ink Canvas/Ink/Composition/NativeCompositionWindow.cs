@@ -24,6 +24,7 @@ namespace Ink_Canvas.Ink.Composition
         private const int WsExTopMost = 0x00000008;
         private const int WsExTransparent = 0x00000020;
         private const int WsExToolWindow = 0x00000080;
+        private const int WsExLayered = 0x00080000;
         private const int WsExNoRedirectionBitmap = 0x00200000;
         private const int WsExNoActivate = 0x08000000;
 
@@ -185,9 +186,8 @@ namespace Ink_Canvas.Ink.Composition
         {
             if (_disposed || !IsValid) return;
             long exStyle = GetWindowLongPtr(_hwnd, GwlExStyle).ToInt64();
-            long target = _baseExStyle;
-            if (!_captureWholeClient && !_canvasHitTestEnabled)
-                target |= WsExTransparent;
+            long target = ResolveExStyleForHitTesting(
+                _baseExStyle, _captureWholeClient, _canvasHitTestEnabled);
             if (exStyle == target)
                 return;
             SetWindowLongPtr(_hwnd, GwlExStyle, new IntPtr(target));
@@ -199,6 +199,20 @@ namespace Ink_Canvas.Ink.Composition
                 0,
                 0,
                 SwpNoMove | SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpFrameChanged);
+        }
+
+        internal static long ResolveExStyleForHitTesting(
+            long baseExStyle,
+            bool captureWholeClient,
+            bool canvasHitTestEnabled)
+        {
+            if (!captureWholeClient && !canvasHitTestEnabled)
+            {
+                // WS_EX_TRANSPARENT 单独存在时只影响绘制顺序，跨进程命中仍可能落到
+                // 这个全屏下层窗；必须同时带 WS_EX_LAYERED，WindowFromPoint 才会跳过它。
+                return baseExStyle | WsExTransparent | WsExLayered;
+            }
+            return baseExStyle & ~(WsExTransparent | WsExLayered);
         }
 
         public void Dispose()

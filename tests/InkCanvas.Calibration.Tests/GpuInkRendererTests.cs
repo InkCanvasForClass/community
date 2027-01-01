@@ -1727,6 +1727,16 @@ namespace InkCanvas.Calibration.Tests
                 "Windows 8+ should retain the native HWND fallback when DComp fails");
             Check(!GpuInkD3D11Engine.ResolvePreferDirectCompositionPresentFor(win8Plus, "hwnd"),
                 "Explicit hwnd mode must bypass DirectComposition");
+            long passThroughStyle =
+                Ink_Canvas.Ink.Composition.NativeCompositionWindow.ResolveExStyleForHitTesting(
+                    0x00200080, captureWholeClient: false, canvasHitTestEnabled: false);
+            Check((passThroughStyle & 0x00080020) == 0x00080020,
+                "Passive native composition window must carry both WS_EX_TRANSPARENT and WS_EX_LAYERED");
+            long inputCaptureStyle =
+                Ink_Canvas.Ink.Composition.NativeCompositionWindow.ResolveExStyleForHitTesting(
+                    0x082800A8, captureWholeClient: true, canvasHitTestEnabled: false);
+            Check((inputCaptureStyle & 0x00080020) == 0,
+                "WinRT input capture must remove both transparent and layered styles");
             Console.WriteLine("  [PASS] TestPresentationPolicy");
         }
 
