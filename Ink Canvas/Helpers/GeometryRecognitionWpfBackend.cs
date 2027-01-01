@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Ink;
 using System.Windows.Media;
+using System.Windows.Threading;
 using GeometryRecognition;
 using GeometryRecognition.Wpf;
 using GeoPoint2 = GeometryRecognition.Point2;
@@ -61,6 +62,10 @@ namespace Ink_Canvas.Helpers
             if (sourceStrokes == null || sourceStrokes.Count == 0)
                 return InkShapeRecognitionResult.Empty;
 
+            // Capture the owning Dispatcher before leaving the caller thread. A WPF
+            // Freezable result (PointCollection) must be created on that Dispatcher,
+            // even when this API is invoked by a test/host with no SynchronizationContext.
+            var dispatcher = Dispatcher.CurrentDispatcher;
             var snapshot = WpfInkStrokeAdapter.Capture(sourceStrokes);
             string activeStrokeId = null;
             if (activeStroke != null &&
@@ -69,9 +74,10 @@ namespace Ink_Canvas.Helpers
 
             var recognition = await Task.Run(() =>
                 new GeometryRecognizer(CreateOptions(recognize2D: true, recognize3D: false))
-                    .Recognize(snapshot.Strokes)).ConfigureAwait(true);
+                    .Recognize(snapshot.Strokes)).ConfigureAwait(false);
 
-            return Map2DResult(snapshot, recognition, activeStrokeId);
+            return await dispatcher.InvokeAsync(
+                () => Map2DResult(snapshot, recognition, activeStrokeId)).Task.ConfigureAwait(false);
         }
 
         public static async Task<InkGeometryRecognitionResult> Recognize3DAsync(
@@ -85,15 +91,16 @@ namespace Ink_Canvas.Helpers
             if (sourceStrokes == null || sourceStrokes.Count == 0 || activeStroke == null)
                 return InkGeometryRecognitionResult.Empty;
 
+            var dispatcher = Dispatcher.CurrentDispatcher;
             var snapshot = WpfInkStrokeAdapter.Capture(sourceStrokes);
             if (!snapshot.TryGetStrokeId(activeStroke, out string activeStrokeId))
                 return InkGeometryRecognitionResult.Empty;
 
             var recognition = await Task.Run(() =>
                 new GeometryRecognizer(CreateOptions(recognize2D: false, recognize3D: true))
-                    .Recognize(snapshot.Strokes)).ConfigureAwait(true);
+                    .Recognize(snapshot.Strokes)).ConfigureAwait(false);
 
-            return Map3DResult(
+            return await dispatcher.InvokeAsync(() => Map3DResult(
                 sourceStrokes.Count,
                 activeStroke,
                 activeStrokeId,
@@ -102,7 +109,7 @@ namespace Ink_Canvas.Helpers
                 enableCuboid,
                 enableSquarePyramid,
                 enableTriangularPrism,
-                enableTetrahedron);
+                enableTetrahedron)).Task.ConfigureAwait(false);
         }
 
         private static InkGeometryRecognitionResult Map3DResult(
