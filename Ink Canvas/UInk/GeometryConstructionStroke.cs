@@ -141,14 +141,18 @@ namespace Ink_Canvas.UInk
                     points = new[] { start, xEnd, yEnd };
                     break;
                 case GeometryConstructionKind.Coordinate3D:
-                    points = new[]
-                    {
-                        start,
-                        xEnd,
-                        new Point(start.X + safeX * 0.36, start.Y + safeY * 0.36),
-                        yEnd
-                    };
+                {
+                    // Coordinate-system 5 in the original palette has +X,
+                    // +Y (screen-up), and +Z (down-left) axes.
+                    double width = Math.Abs(safeX);
+                    double height = Math.Abs(safeY);
+                    double depth = (width + height) / 2;
+                    Point positiveX = new Point(start.X + width, start.Y);
+                    Point positiveY = new Point(start.X, start.Y - height);
+                    Point positiveZ = new Point(start.X - depth / 1.76, start.Y + depth / 1.76);
+                    points = new[] { start, positiveX, positiveY, positiveZ };
                     break;
+                }
                 case GeometryConstructionKind.Sine:
                 case GeometryConstructionKind.Cosine:
                 case GeometryConstructionKind.Tangent:
