@@ -663,7 +663,7 @@ namespace Ink_Canvas.Helpers
             // Permit one small pen-up gap in an otherwise connected multi-stroke
             // loop, but reject several separate arcs that only happen to cover most
             // of a circle's angular range.
-            double closingGapTolerance = Math.Min(48.0, Math.Max(32.0, tolerance * 1.33));
+            double closingGapTolerance = tolerance;
             return GeoPoint2.Distance(unmatchedEndpoints[0], unmatchedEndpoints[1]) <=
                    closingGapTolerance;
         }
