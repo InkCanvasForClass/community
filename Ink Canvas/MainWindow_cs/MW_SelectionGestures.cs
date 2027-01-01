@@ -1295,7 +1295,8 @@ namespace Ink_Canvas
                     }
                 }
 
-                // 3. 隐藏新旧选择框与浮动栏
+                // 3. 隐藏新旧选择框、参数化几何控制点与浮动栏
+                ClearGeometryConstructionHandleOverlay();
                 HideSelectionDisplay();
                 HideImageResizeHandles();
 
