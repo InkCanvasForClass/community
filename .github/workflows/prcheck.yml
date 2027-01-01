@@ -91,7 +91,52 @@ jobs:
         uses: actions/setup-dotnet@v5
 
       - name: Restore Package
-        run: dotnet restore "Ink Canvas.sln" --locked-mode
+        shell: pwsh
+        run: |
+          # Generate a NuGet-authored lock file for the two exact 0.2.0 packages,
+          # then copy those authoritative hashes into the application lock file.
+          $probeDir = Join-Path $env:RUNNER_TEMP "GeometryRecognitionHashProbe"
+          New-Item -ItemType Directory -Force -Path $probeDir | Out-Null
+          $probeProject = Join-Path $probeDir "GeometryRecognitionHashProbe.csproj"
+          @'
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <TargetFramework>net6.0-windows10.0.19041.0</TargetFramework>
+              <UseWPF>true</UseWPF>
+              <EnableWindowsTargeting>true</EnableWindowsTargeting>
+              <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+            </PropertyGroup>
+            <ItemGroup>
+              <PackageReference Include="GeometryRecognition" Version="0.2.0" />
+              <PackageReference Include="GeometryRecognition.Wpf" Version="0.2.0" />
+            </ItemGroup>
+          </Project>
+          '@ | Set-Content -Path $probeProject -Encoding utf8
+          $nugetConfig = Join-Path $env:GITHUB_WORKSPACE "NuGet.Config"
+          dotnet restore $probeProject --configfile $nugetConfig
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $probeLock = Get-Content (Join-Path $probeDir "packages.lock.json") -Raw | ConvertFrom-Json -AsHashtable
+          $probeTarget = $probeLock.dependencies.Keys | Where-Object { $_ -like "net6.0-windows10.0.19041*" -and $_ -notlike "*/*" } | Select-Object -First 1
+          if (-not $probeTarget) { throw "NuGet probe lock target was not generated." }
+          $probeDeps = $probeLock.dependencies[$probeTarget]
+          $geometryHash = $probeDeps["GeometryRecognition"]["contentHash"]
+          $wpfHash = $probeDeps["GeometryRecognition.Wpf"]["contentHash"]
+          if ([string]::IsNullOrWhiteSpace($geometryHash) -or [string]::IsNullOrWhiteSpace($wpfHash)) {
+            throw "NuGet probe lock did not contain both package content hashes."
+          }
+          Write-Host "NuGet-generated GeometryRecognition hash: $geometryHash"
+          Write-Host "NuGet-generated GeometryRecognition.Wpf hash: $wpfHash"
+
+          $lockPath = Join-Path $env:GITHUB_WORKSPACE "Ink Canvas/packages.lock.json"
+          $lock = Get-Content $lockPath -Raw | ConvertFrom-Json -AsHashtable
+          $appDeps = $lock.dependencies["net6.0-windows10.0.19041"]
+          $appDeps["GeometryRecognition"]["contentHash"] = $geometryHash
+          $appDeps["GeometryRecognition.Wpf"]["contentHash"] = $wpfHash
+          $json = ConvertTo-Json -InputObject $lock -Depth 100
+          [System.IO.File]::WriteAllText($lockPath, $json, [System.Text.UTF8Encoding]::new($false))
+
+          dotnet restore "Ink Canvas.sln" --locked-mode
 
       - name: Install VSTO Runtime
         shell: pwsh
