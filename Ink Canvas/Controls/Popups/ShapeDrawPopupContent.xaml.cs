@@ -30,11 +30,16 @@ namespace Ink_Canvas.Controls
         public GeometryButton DrawParabola1Btn => ImageDrawParabola1;
         public GeometryButton DrawParabolaWithFocalPointBtn => ImageDrawParabolaWithFocalPoint;
         public GeometryButton DrawParabola2Btn => ImageDrawParabola2;
+        public GeometryButton DrawSineBtn => ImageDrawSine;
+        public GeometryButton DrawCosineBtn => ImageDrawCosine;
+        public GeometryButton DrawTangentBtn => ImageDrawTangent;
 
-        public ToggleSwitch ShowCircleCenterToggle => ToggleSwitchShowCircleCenter;
-        public System.Windows.Controls.Button OpenGeometryConstructionButton => OpenGeometryConstructionButtonControl;
-        public ContextMenu GeometryConstructionToolMenu => OpenGeometryConstructionButtonControl.ContextMenu;
+        public GeometryButton DrawSphereBtn => BoardImageDrawSphere;
+        public GeometryButton DrawFrustumBtn => BoardImageDrawFrustum;
+        public GeometryButton DrawPrismBtn => BoardImageDrawPrism;
+        public GeometryButton DrawPyramidBtn => BoardImageDrawPyramid;
 
+        public ToggleSwitch ShowCircleCenterToggle => ToggleSwitchShowCircleCenter;
         public Button CloseButtonControl => Shell?.CloseButtonControl;
 
         public ShapeDrawPopupContent()
