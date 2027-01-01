@@ -70,17 +70,17 @@ namespace InkCanvas.Calibration.Tests.UInk
             var coordinateHandles = new[] { coordinateOrigin, new Point(500, 300), new Point(300, 100) };
             foreach (int variant in new[] { 11, 12, 13, 14 })
             {
-                var coordinatePaths = GeometryConstructionModel.Build(
+                var coordinateVariantPaths = GeometryConstructionModel.Build(
                     GeometryConstructionKind.Coordinate2D, coordinateHandles, 6, false, variant);
-                c.That(coordinatePaths.Count >= 6, "coordinate system " + variant + " creates its two axes");
-                if (coordinatePaths.Count >= 6)
+                c.That(coordinateVariantPaths.Count >= 6, "coordinate system " + variant + " creates its two axes");
+                if (coordinateVariantPaths.Count >= 6)
                 {
                     bool positiveXOnly = variant == 12 || variant == 14;
                     bool positiveYOnly = variant == 13 || variant == 14;
                     c.Equal(positiveXOnly ? coordinateOrigin : new Point(210, 300),
-                        coordinatePaths[0].Points[0], "coordinate system " + variant + " preserves X axis extent");
+                        coordinateVariantPaths[0].Points[0], "coordinate system " + variant + " preserves X axis extent");
                     c.Equal(positiveYOnly ? coordinateOrigin : new Point(300, 390),
-                        coordinatePaths[3].Points[0], "coordinate system " + variant + " preserves Y axis extent");
+                        coordinateVariantPaths[3].Points[0], "coordinate system " + variant + " preserves Y axis extent");
                 }
             }
 
