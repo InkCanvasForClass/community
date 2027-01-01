@@ -17,6 +17,7 @@ namespace InkCanvas.Calibration.Tests
             GeometryRecognitionShapeKindsAreAdvertised();
             GeometryRecognitionReplacesTwoDimensionalSquare();
             GeometryRecognitionNormalizesSplitEdgeSquare();
+            GeometryRecognitionClosesNearMissMultiStrokeSquare();
             GeometryRecognitionSelectsTheCandidateContainingTheActiveStroke();
             GeometryRecognitionRecognizesThreeDimensionalCuboid();
         }
@@ -94,6 +95,23 @@ namespace InkCanvas.Calibration.Tests
                 "The composite square must preserve all eight original source strokes");
             Require(result.StrokesToRemove.Contains(activeStroke),
                 "The split-edge candidate must include the active source stroke");
+        }
+
+        private static void GeometryRecognitionClosesNearMissMultiStrokeSquare()
+        {
+            var strokes = CreateGappedSquare();
+            var activeStroke = strokes[strokes.Count - 1];
+            var result = WaitWithDispatcher(GeometryRecognitionWpfBackend.Recognize2DAsync(
+                strokes, activeStroke));
+
+            Require(result.IsSuccess,
+                "GeometryRecognition must bridge small, unambiguous endpoint gaps in a composite square");
+            Require(result.HotPoints.Count == 4,
+                "A near-miss composite square must expose four semantic corners");
+            Require(result.StrokesToRemove.Count == 4,
+                "The corrected near-miss square must preserve all four original source strokes");
+            Require(result.StrokesToRemove.Contains(activeStroke),
+                "The near-miss contour must retain the active source stroke");
         }
 
         private static void GeometryRecognitionSelectsTheCandidateContainingTheActiveStroke()
@@ -180,6 +198,32 @@ namespace InkCanvas.Calibration.Tests
                 Point midpoint = new Point((start.X + end.X) / 2.0, (start.Y + end.Y) / 2.0);
                 result.Add(Line(start, midpoint));
                 result.Add(Line(midpoint, end));
+            }
+
+            return result;
+        }
+
+        private static StrokeCollection CreateGappedSquare()
+        {
+            var result = new StrokeCollection();
+            Point[] corners =
+            {
+                new Point(100, 100),
+                new Point(220, 100),
+                new Point(220, 220),
+                new Point(100, 220)
+            };
+
+            // Leave a small diagonal gap at each corner, as happens when users lift
+            // the pen slightly before the next side. The recognition adapter may join
+            // only reciprocal, unambiguous endpoints in its immutable input snapshot.
+            const double insetRatio = 0.12;
+            for (int i = 0; i < corners.Length; i++)
+            {
+                Vector edge = corners[(i + 1) % corners.Length] - corners[i];
+                Point start = corners[i] + edge * insetRatio;
+                Point end = corners[(i + 1) % corners.Length] - edge * insetRatio;
+                result.Add(Line(start, end));
             }
 
             return result;
