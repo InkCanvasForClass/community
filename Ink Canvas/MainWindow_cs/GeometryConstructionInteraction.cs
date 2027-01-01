@@ -259,6 +259,19 @@ namespace Ink_Canvas
 
             Point position = Mouse.GetPosition(inkCanvas);
             var descriptor = _geometryConstructionDragDescriptor.Clone();
+            if (handleIndex > 0 &&
+                (Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift)))
+            {
+                Point anchor = descriptor.GetHandlePoints()[0];
+                Vector offset = position - anchor;
+                if (offset.Length > 0.001)
+                {
+                    double angle = Math.Atan2(offset.Y, offset.X);
+                    double step = Math.PI / 12; // 15 degree snapping
+                    angle = Math.Round(angle / step) * step;
+                    position = anchor + new Vector(Math.Cos(angle), Math.Sin(angle)) * offset.Length;
+                }
+            }
             descriptor.SetHandle(handleIndex, position);
 
             var source = _geometryConstructionDragOriginalStrokes[0];
