@@ -563,12 +563,14 @@
       "GeometryRecognition": {
         "type": "Direct",
         "requested": "[0.2.0, )",
-        "resolved": "0.2.0"
+        "resolved": "0.2.0",
+        "contentHash": "Ym6vbSCkpizTrWQQrdje9IePhWoF2RrP5EEt+ZQEHz1nhSX0hUXV/iqzzmf8GU2l29XOvLLiY7jzPqlhAOx8Og=="
       },
       "GeometryRecognition.Wpf": {
         "type": "Direct",
         "requested": "[0.2.0, )",
         "resolved": "0.2.0",
+        "contentHash": "fheNTFW6bN7OU0sVQgPAw9+/gkZzfUdK0LYl+d/6qcdxqE/ndbDp3ikGxZx5AFDvsuL1RLmkOyvRoVzajZ54LA==",
         "dependencies": {
           "GeometryRecognition": "0.2.0"
         }
