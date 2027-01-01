@@ -54,6 +54,7 @@ namespace InkCanvas.Calibration.Tests
         private static void GeometryRecognitionReplacesTwoDimensionalSquare()
         {
             var strokes = CreateSquare();
+            var owningDispatcher = strokes[0].Dispatcher;
             var activeStroke = strokes[strokes.Count - 1];
             var result = WaitWithDispatcher(GeometryRecognitionWpfBackend.Recognize2DAsync(
                 strokes, activeStroke));
@@ -65,8 +66,15 @@ namespace InkCanvas.Calibration.Tests
                 "The composite square must retain provenance for all four source strokes");
             Require(result.StrokesToRemove.Contains(activeStroke),
                 "A composite 2D candidate must retain the just-completed source stroke");
+            Require(owningDispatcher.CheckAccess(),
+                "The async test must resume on the Dispatcher that owns its source strokes");
+            Require(result.HotPoints.IsFrozen,
+                "WPF hot points must be immutable so continuations can inspect them across threads");
             Require(result.HotPoints.Count == 4,
                 "A quadrilateral candidate must expose exactly four normalized corner points");
+            int workerThreadHotPointCount = Task.Run(() => result.HotPoints.Count).GetAwaiter().GetResult();
+            Require(workerThreadHotPointCount == 4,
+                "HotPoints.Count must remain safe when an async consumer resumes on a worker thread");
         }
 
         private static void GeometryRecognitionNormalizesSplitEdgeSquare()

@@ -72,7 +72,7 @@ namespace Ink_Canvas.Helpers
             IsSuccess = false;
             ShapeName = string.Empty;
             Centroid = new Point();
-            HotPoints = new PointCollection();
+            HotPoints = CreateImmutableHotPoints(null);
             StrokesToRemove = new StrokeCollection();
         }
 
@@ -86,7 +86,7 @@ namespace Ink_Canvas.Helpers
         {
             ShapeName = shapeName ?? string.Empty;
             Centroid = centroid;
-            HotPoints = hotPoints ?? new PointCollection();
+            HotPoints = CreateImmutableHotPoints(hotPoints);
             ShapeWidth = shapeWidth;
             ShapeHeight = shapeHeight;
             StrokesToRemove = strokesToRemove ?? new StrokeCollection();
@@ -102,5 +102,20 @@ namespace Ink_Canvas.Helpers
         public double ShapeWidth { get; }
         public double ShapeHeight { get; }
         public StrokeCollection StrokesToRemove { get; }
+
+        /// <summary>
+        /// Hot points are result data, not a mutable drawing surface. Freeze a private
+        /// copy so async recognition results can be safely inspected from continuations
+        /// that do not resume on the WPF Dispatcher.
+        /// </summary>
+        private static PointCollection CreateImmutableHotPoints(PointCollection source)
+        {
+            var points = source == null
+                ? new PointCollection()
+                : new PointCollection(source);
+            if (points.CanFreeze)
+                points.Freeze();
+            return points;
+        }
     }
 }
