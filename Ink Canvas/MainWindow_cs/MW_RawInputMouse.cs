@@ -382,7 +382,7 @@ namespace Ink_Canvas
                     strokeVisual.Stroke.DrawingAttributes.IgnorePressure = widthMode == InkStrokeWidthMode.Fixed;
                 RealtimeInkFrameScheduler.RequestRedraw(strokeVisual);
 
-                if (Settings?.Input?.RawInputRealtimeSmoothing == true)
+                if (InkWetInkRouteResolver.ResolveRealtimeSmoothing(Settings))
                 {
                     var rawModeler = new RealtimeStrokeModeler();
                     rawModeler.Reset(point.X, point.Y, ticks);

@@ -98,7 +98,8 @@ namespace Ink_Canvas.Helpers
             {
                 try
                 {
-                    return SettingsManager.Settings?.Advanced?.IsMultithreadedInkEnabled == true;
+                    return InkWetInkRouteResolver.ResolveMultithreadedRealtimeRendering(
+                        SettingsManager.Settings);
                 }
                 catch
                 {

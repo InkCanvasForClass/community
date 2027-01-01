@@ -41,6 +41,8 @@ namespace Ink_Canvas
 
         private bool _winRTInkStarted;
         private bool _winRTInkDisabled;
+        private bool _winRtMainOverlayWasHitThrough;
+        private bool _winRtMainOverlayHitThroughForced;
         private bool _winRTInkDeviceFailureNotified;
         private string _winRTInkLastFailure;
 
@@ -69,7 +71,7 @@ namespace Ink_Canvas
         /// </summary>
         internal string DescribeWinRTInkPipelineState()
         {
-            if (Settings?.Canvas?.UseWinRTInk != true)
+            if (!IsWinRtInkRequested)
                 return "未启用";
             if (_winRTInkDisabled)
             {
@@ -79,8 +81,8 @@ namespace Ink_Canvas
             }
             if (IsWinRTInkPipelineAvailable)
                 return "已启动 · InkPresenter/DComp";
-            if (Settings.Input?.UseRawInputStack == true)
-                return "被 RawInput 占用 · 无法启动";
+            if (!IsWinRtInkPlatformSupported)
+                return "当前系统不支持 DComp/WinRT · 已回退";
 
             switch (ResolveLogicalInkTool())
             {
@@ -131,52 +133,62 @@ namespace Ink_Canvas
         {
             if (inkCanvas == null)
                 return;
+            if (_inkWetInkPipelineSyncInProgress)
+                return;
 
-            if (Settings?.Canvas?.UseWinRTInk != true)
+            _inkWetInkPipelineSyncInProgress = true;
+            try
             {
-                bool restoreRawInput =
-                    Settings.Input?.RawInputSuspendedForWinRTInk == true;
-                if (restoreRawInput)
+                var route = ResolveCurrentInkWetInkRoute();
+                if (!route.UsesWinRtInk)
                 {
-                    Settings.Input.UseRawInputStack = true;
-                    Settings.Input.RawInputSuspendedForWinRTInk = false;
-                    SettingsManager.SaveSettingsToFile();
+                    ShutdownWinRTInkPipeline(disposeOverlay: IsWinRtInkRequested);
+
+                    bool restoreRawInput = _rawInputSuspendedByActiveWinRt;
+                    _rawInputSuspendedByActiveWinRt = false;
+                    if (restoreRawInput
+                        && route.EffectiveInputProvider == InkInputProvider.RawInput
+                        && !_rawInputInitialized)
+                    {
+                        InitializeRawInputStack();
+                    }
+                    else if (route.EffectiveInputProvider == InkInputProvider.Wpf)
+                    {
+                        if (inkCanvas != null)
+                            inkCanvas.IsManipulationEnabled = true;
+                    }
+                    return;
                 }
 
-                ResetWinRTInkFailure();
-                ShutdownWinRTInkPipeline(disposeOverlay: true);
-                if (restoreRawInput)
-                    ApplyRawInputModeChange();
-                return;
-            }
-
-            if (Settings.Input?.UseRawInputStack == true)
-            {
-                // 兼容旧配置和“先开 RawInput、后开 WinRT”的路径：
-                // WinRT 湿墨由覆盖层接收系统 Pointer；RawInput 栈必须先停掉，
-                // 否则两套输入会争用同一批触点，且这里的 Pointer 路径不经过 WPF 触摸。
-                Settings.Input.UseRawInputStack = false;
-                Settings.Input.RawInputSuspendedForWinRTInk = true;
-                SettingsManager.SaveSettingsToFile();
-                ApplyRawInputModeChange();
-                return;
-            }
-
-            if (ShouldRunWinRTInkForCurrentTool())
-            {
-                if (_winRTInkStarted && !_winRTInkDisabled)
+                // WinRT 的系统 Pointer 输入与 RawInput 栈互斥，但只影响运行时，
+                // 不再改写用户保存的 InputProvider。
+                if (_rawInputInitialized)
                 {
-                    // Already running: tool switches (color / pen type / width) must refresh
-                    // the presenter's drawing attributes, not just re-run the start guard.
-                    UpdateWinRTInkStyle();
+                    _rawInputSuspendedByActiveWinRt = true;
+                    ShutdownRawInputStack();
+                }
+
+                if (ShouldRunWinRTInkForCurrentTool())
+                {
+                    if (_winRTInkStarted && !_winRTInkDisabled)
+                    {
+                        ReassertHostedWinRTInkHitRouting();
+                        // Already running: tool switches (color / pen type / width) must refresh
+                        // the presenter's drawing attributes, not just re-run the start guard.
+                        UpdateWinRTInkStyle();
+                    }
+                    else
+                    {
+                        TryStartWinRTInkPipeline();
+                    }
                 }
                 else
-                {
-                    TryStartWinRTInkPipeline();
-                }
+                    ShutdownWinRTInkPipeline();
             }
-            else
-                ShutdownWinRTInkPipeline();
+            finally
+            {
+                _inkWetInkPipelineSyncInProgress = false;
+            }
         }
 
         internal bool ShouldRunWinRTInkForCurrentTool()
@@ -184,7 +196,25 @@ namespace Ink_Canvas
             // WinRT InkPresenter 仅支持单层圆笔（书写笔）与矩形荧光笔，不支持 3 层外发光霓虹激光笔。
             // 切换到激光笔时自动临时收起 WinRT 覆盖层，让激光笔走实时 3 层霓虹渲染管线；
             // 切回书写笔或荧光笔时立即恢复 WinRT 湿墨。
-            return ResolveLogicalInkTool() == LogicalInkTool.Pen && penType != 2;
+            return ResolveLogicalInkTool() == LogicalInkTool.Pen
+                   && penType != 2;
+        }
+
+        private void ReassertHostedWinRTInkHitRouting()
+        {
+            if (!_nativeCompositionActive
+                || _nativeCompositionWindow?.IsValid != true
+                || !_winRTInkStarted
+                || _winRTInkDisabled)
+            {
+                return;
+            }
+
+            // 工具切换时会先按普通 WPF 批注模式收回穿透样式，随后再同步到
+            // WinRT；这里把整窗穿透和原生整客户区捕获重新落回去。
+            _nativeCompositionWindow.SetCaptureWholeClient(true);
+            SetNativeInkWholeWindowHitThrough();
+            _winRtMainOverlayHitThroughForced = true;
         }
 
         internal void TryStartWinRTInkPipeline()
@@ -193,7 +223,7 @@ namespace Ink_Canvas
             // 同时开启会在同一笔上叠出两层墨迹。
             if (_rawInputInitialized && IsRawInputStackEnabled)
                 return;
-            if (Settings?.Canvas?.UseWinRTInk != true)
+            if (!IsWinRtInkEffective)
                 return;
             if (inkCanvas == null)
                 return;
@@ -280,7 +310,30 @@ namespace Ink_Canvas
                     });
 
                 if (_winRTInkOverlay == null)
-                    _winRTInkOverlay = new WetInkOverlayWindow(hwnd, IsCanvasPoint);
+                {
+                    IntPtr nativeHwnd = _nativeCompositionWindow?.Handle ?? IntPtr.Zero;
+                    if (_nativeCompositionActive
+                        && nativeHwnd != IntPtr.Zero
+                        && _gpuInkHost?.DirectCompositionDevice != null
+                        && _gpuInkHost.DirectCompositionDevice3 != null
+                        && _gpuInkHost.DirectCompositionWetInkHost != null)
+                    {
+                        _gpuInkHost.EnsureDirectCompositionRootAttached();
+                        _winRTInkOverlay = new WetInkOverlayWindow(
+                            hwnd,
+                            nativeHwnd,
+                            IsCanvasPoint,
+                            _gpuInkHost.DirectCompositionDevice,
+                            _gpuInkHost.DirectCompositionWetInkHost);
+                        _winRtMainOverlayWasHitThrough = IsTransparentHitThrough;
+                        SetNativeInkWholeWindowHitThrough();
+                        _winRtMainOverlayHitThroughForced = true;
+                    }
+                    else
+                    {
+                        _winRTInkOverlay = new WetInkOverlayWindow(hwnd, IsCanvasPoint);
+                    }
+                }
                 _winRTInkHost = new WinRTInkHost(_winRTInkOverlay, _winRTInkInputGate);
                 _winRTInkHost.OnDryAvailable = OnWinRTInkDryAvailable;
                 _winRTInkHost.OnDryFailed = ex => DisableWinRTInkAfterFailure(ex, notify: true);
@@ -298,9 +351,17 @@ namespace Ink_Canvas
                     initialBounds.Height);
                 _winRTInkOverlay.SetVisualOpacity(config.WetOverlayOpacity);
                 _winRTInkHost.Start(hwnd, config);
+                if (_nativeCompositionActive && _nativeCompositionWindow?.IsValid == true)
+                {
+                    // 系统湿墨由原生 DComp 窗口接收 WM_POINTER；整块客户端交给
+                    // WinRT 输入门控，画布落入 InkPresenter，工具栏由转发器回送主窗。
+                    _nativeCompositionWindow.SetCanvasHitTest(null, false);
+                    _nativeCompositionWindow.SetCaptureWholeClient(true);
+                }
 
                 WireWinRTInkGeometryListeners();
                 _winRTInkStarted = true;
+                ReassertHostedWinRTInkHitRouting();
 
                 // Color / width / highlighter changes mutate inkCanvas.DefaultDrawingAttributes
                 // in place; push each change to the presenter so wet ink stays in sync.
@@ -319,8 +380,9 @@ namespace Ink_Canvas
                 UpdateWinRTInkTarget();
 
                 LogHelper.WriteLogToFile(
-                    $"[WinRTInk] 新墨迹管线已挂载: 覆盖层 {config.WidthPx}x{config.HeightPx}px, 已通知失败={_winRTInkDisabled}",
-                    LogHelper.LogType.Info);
+                    $"[WinRTInk] 新墨迹管线已挂载: 覆盖层 {config.WidthPx}x{config.HeightPx}px, " +
+                    $"hosted={_nativeCompositionActive}, 已通知失败={_winRTInkDisabled}",
+                    LogHelper.LogType.Trace);
             }
             catch (Exception ex)
             {
@@ -348,6 +410,16 @@ namespace Ink_Canvas
 
         private void ShutdownWinRTInkPipeline(bool disposeOverlay = false)
         {
+            if (_winRtMainOverlayHitThroughForced)
+            {
+                _winRtMainOverlayHitThroughForced = false;
+                ClearNativeInkWholeWindowHitThrough();
+                if (!_winRtMainOverlayWasHitThrough
+                    && !string.Equals(_currentToolMode, "cursor", StringComparison.OrdinalIgnoreCase))
+                    SetTransparentNotHitThrough();
+            }
+            _nativeCompositionWindow?.SetCaptureWholeClient(false);
+            _nativeCompositionWindow?.SetCanvasHitTest(null, false);
             if (!_winRTInkStarted && _winRTInkHost == null)
             {
                 if (disposeOverlay) DisposeWinRTInkOverlay();
@@ -512,6 +584,7 @@ namespace Ink_Canvas
 
                 PushWinRTInkGateSnapshots();
                 RefreshWinRTInkOverlayVisibility();
+                ReassertHostedWinRTInkHitRouting();
             }
             catch (Exception ex)
             {
@@ -2167,6 +2240,20 @@ namespace Ink_Canvas
             LogHelper.WriteLogToFile(
                 $"[WinRTInk] Freehand disabled after pipeline failure: {ex}",
                 LogHelper.LogType.Error);
+
+            try
+            {
+                // 失败后有效路由会自动切回用户原本保存的 WPF/RawInput 方案。
+                Dispatcher.BeginInvoke(
+                    new Action(ApplyRawInputModeChange),
+                    System.Windows.Threading.DispatcherPriority.Background);
+            }
+            catch (Exception syncEx)
+            {
+                LogHelper.WriteLogToFile(
+                    $"[WinRTInk] 故障后恢复备用湿墨路由失败: {syncEx.Message}",
+                    LogHelper.LogType.Warning);
+            }
         }
     }
 }

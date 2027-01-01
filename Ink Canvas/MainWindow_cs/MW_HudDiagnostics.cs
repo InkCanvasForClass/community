@@ -15,7 +15,7 @@ namespace Ink_Canvas
 
             if (!IsRawInputStackEnabled)
             {
-                inputPath = Settings?.Canvas?.UseWinRTInk == true
+                inputPath = IsWinRtInkEffective
                     ? "系统 Pointer · WinRT 覆盖层"
                     : "WPF 原生";
             }
@@ -51,7 +51,7 @@ namespace Ink_Canvas
                     ? "WinRT 湿墨(DComp) · D3D11 GPU 干墨"
                     : "WinRT InkPresenter · DComp";
             }
-            else if (Settings?.Canvas?.UseWinRTInk == true)
+            else if (IsWinRtInkRequested)
             {
                 canvasInkBackend = "WinRT · " + DescribeWinRTInkPipelineState()
                     + (gpuActive ? " · GPU 干墨" : "");
@@ -127,7 +127,7 @@ namespace Ink_Canvas
                 pieces += " · 无限帧率";
 
             string inkRuntime;
-            if (Settings?.Canvas?.UseWinRTInk == true)
+            if (IsWinRtInkRequested)
             {
                 inkRuntime = winRtActive
                     ? "WinRT 系统墨迹线程 · OS InkPresenter（WPF 多线程墨迹开关不适用）"

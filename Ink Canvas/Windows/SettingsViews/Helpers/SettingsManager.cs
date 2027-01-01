@@ -294,6 +294,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
 
             Settings.Advanced ??= new Advanced();
             Settings.Input ??= new InputSettings();
+            Settings.RealtimeInk ??= new RealtimeInkSettings();
             Settings.Startup ??= new Startup();
 
             Settings.Advanced.IsMultithreadedInkEnabled = true;
@@ -372,6 +373,42 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
 
             canvas.EnablePressureTouchMode = false;
             Settings.BrushTipModesMigrated = true;
+            return true;
+        }
+
+        /// <summary>
+        /// 把旧版彼此互斥的 RawInput/WinRT 开关迁移为独立的输入来源与湿墨后端。
+        /// 迁移后运行时只读有效路由，不再通过修改另一项配置来完成模式切换。
+        /// </summary>
+        public static bool MigrateInkWetInkArchitectureSettings()
+        {
+            if (Settings == null || Settings.InkWetInkArchitectureMigrated)
+                return false;
+
+            Settings.Canvas ??= new Canvas();
+            Settings.Input ??= new InputSettings();
+
+            var inputProvider = InkWetInkRouteResolver.GetRequestedInputProvider(Settings);
+            if (Settings.Input.InputProvider == null)
+                Settings.Input.InputProvider = inputProvider;
+
+            if (Settings.Canvas.WetInkBackend == null)
+            {
+                var backend = InkWetInkRouteResolver.GetRequestedWetInkBackend(Settings);
+                Settings.Canvas.WetInkBackend = backend;
+            }
+
+            // 兼容旧版本读取字段；WinRT 不再需要“暂停 RawInput”标记。
+            Settings.Input.UseRawInputStack =
+                Settings.Input.InputProvider == InkInputProvider.RawInput;
+            Settings.Canvas.UseWinRTInk =
+                Settings.Canvas.WetInkBackend == WetInkBackend.WinRtInk;
+            Settings.Input.RawInputSuspendedForWinRTInk = false;
+            Settings.RealtimeInk.SmoothingEnabled = Settings.Input.RawInputRealtimeSmoothing;
+            Settings.RealtimeInk.PredictionEnabled = Settings.Input.RawInputRealtimePrediction;
+            Settings.RealtimeInk.MultithreadedRendering =
+                Settings.Advanced.IsMultithreadedInkEnabled;
+            Settings.InkWetInkArchitectureMigrated = true;
             return true;
         }
 

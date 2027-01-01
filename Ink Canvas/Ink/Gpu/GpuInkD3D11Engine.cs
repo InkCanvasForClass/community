@@ -25,6 +25,7 @@ using Ink_Canvas.Helpers;
 using SharpGen.Runtime;
 using Vortice;
 using Vortice.Direct2D1;
+using Vortice.DirectComposition;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
@@ -376,10 +377,23 @@ namespace Ink_Canvas.Ink.Gpu
         // or WriteableBitmap (fallback). DComp keeps the ink on one D3D11 device and
         // avoids the shared-texture D3D9/WPF/DWM bridge.
         private GpuInkDCompPresenter _dcompPresenter;
+        private GpuInkHwndSwapChainPresenter _hwndPresenter;
         private string _lastDirectCompositionFailure = string.Empty;
         private IntPtr _dcompOwnerHwnd;
+        private IntPtr _hwndOwnerHwnd;
         private bool _preferDComp;
         private bool _usingDComp;
+        private bool _preferHwndPresentation;
+        private bool _usingHwndPresentation;
+        private bool _hasNativeBackground;
+        private Color4 _nativeBackgroundColor = new Color4(0f, 0f, 0f, 0f);
+        private int _nativeBackgroundPattern;
+        private double _nativeBackgroundDpiX = 1.0;
+        private double _nativeBackgroundDpiY = 1.0;
+        private bool _nativeBackgroundUsesBitmap;
+        private byte[] _nativeBackgroundBitmapPixels;
+        private int _nativeBackgroundBitmapWidth;
+        private int _nativeBackgroundBitmapHeight;
         private int _dcompBoundsX;
         private int _dcompBoundsY;
         private int _dcompBoundsWidth = 1;
@@ -432,7 +446,11 @@ namespace Ink_Canvas.Ink.Gpu
         internal bool UsingTypedBuffers => _useTypedBuffers;
         public bool UsingD3DImage => _usingD3DImage && _d3dImage != null;
         internal bool UsingDirectComposition =>
-            _usingDComp && _dcompPresenter?.IsActive == true;
+            _usingDComp && _dcompPresenter != null;
+        internal bool UsingNativeHwndPresentation =>
+            _usingHwndPresentation && _hwndPresenter != null;
+        internal bool UsingNativeComposition =>
+            UsingDirectComposition || UsingNativeHwndPresentation;
         internal bool PresentDirectCompositionVideoFrame(
             IntPtr sharedHandle,
             int sourceWidth,
@@ -461,6 +479,99 @@ namespace Ink_Canvas.Ink.Gpu
         internal bool UsesDirectCompositionLayout => _preferDComp;
         internal IntPtr DirectCompositionTargetHandle =>
             UsingDirectComposition ? _dcompPresenter.TargetHwnd : IntPtr.Zero;
+        internal IntPtr NativeCompositionTargetHandle =>
+            UsingDirectComposition
+                ? _dcompPresenter.TargetHwnd
+                : UsingNativeHwndPresentation
+                    ? _hwndPresenter.TargetHwnd
+                    : IntPtr.Zero;
+        internal IDCompositionDevice DirectCompositionDevice =>
+            UsingDirectComposition ? _dcompPresenter?.CompositionDevice : null;
+        internal IDCompositionDevice3 DirectCompositionDevice3 =>
+            UsingDirectComposition ? _dcompPresenter?.CompositionDevice3 : null;
+        internal IDCompositionVisual DirectCompositionWetInkHost =>
+            UsingDirectComposition ? _dcompPresenter?.WetInkVisualHost : null;
+        internal bool SetDirectCompositionBackground(Color4 color)
+            => UsingDirectComposition && _dcompPresenter != null
+               && _dcompPresenter.SetBackgroundColor(color);
+        internal bool SetNativeCompositionBackground(
+            Color4 color,
+            int pattern = 0,
+            double dpiX = 1.0,
+            double dpiY = 1.0)
+        {
+            pattern = pattern == 1 ? 1 : pattern == 2 ? 2 : 0;
+            dpiX = double.IsFinite(dpiX) && dpiX > 0 ? dpiX : 1.0;
+            dpiY = double.IsFinite(dpiY) && dpiY > 0 ? dpiY : 1.0;
+            _hasNativeBackground = true;
+            _nativeBackgroundColor = color;
+            _nativeBackgroundPattern = pattern;
+            _nativeBackgroundDpiX = dpiX;
+            _nativeBackgroundDpiY = dpiY;
+            _nativeBackgroundUsesBitmap = false;
+            _nativeBackgroundBitmapPixels = null;
+
+            if (UsingDirectComposition)
+            {
+                return _dcompPresenter?.SetBackground(
+                    color, pattern, dpiX, dpiY) == true;
+            }
+            if (UsingNativeHwndPresentation)
+            {
+                bool applied = _hwndPresenter?.SetBackground(
+                    color, pattern, dpiX, dpiY) == true;
+                if (applied && _l2WorkTexture != null && _pixelWidth > 0 && _pixelHeight > 0)
+                {
+                    _presentNeedsFullBlit = true;
+                    PresentSourceTextureRegion(
+                        _l2WorkTexture,
+                        new RawRect(0, 0, _pixelWidth, _pixelHeight));
+                }
+                return applied;
+            }
+            return false;
+        }
+
+        internal bool SetNativeCompositionBackgroundBitmap(
+            byte[] pixels,
+            int pixelWidth,
+            int pixelHeight)
+        {
+            if (pixels == null || pixelWidth <= 0 || pixelHeight <= 0
+                || pixels.Length < checked(pixelWidth * pixelHeight * 4))
+            {
+                return false;
+            }
+
+            _hasNativeBackground = true;
+            _nativeBackgroundUsesBitmap = true;
+            _nativeBackgroundBitmapPixels = pixels;
+            _nativeBackgroundBitmapWidth = pixelWidth;
+            _nativeBackgroundBitmapHeight = pixelHeight;
+            if (UsingDirectComposition)
+            {
+                return _dcompPresenter?.SetBackgroundBitmap(
+                    pixels, pixelWidth, pixelHeight) == true;
+            }
+            if (UsingNativeHwndPresentation)
+            {
+                bool applied = _hwndPresenter?.SetBackgroundBitmap(
+                    pixels, pixelWidth, pixelHeight) == true;
+                if (applied && _l2WorkTexture != null
+                    && _pixelWidth > 0 && _pixelHeight > 0)
+                {
+                    _presentNeedsFullBlit = true;
+                    PresentSourceTextureRegion(
+                        _l2WorkTexture,
+                        new RawRect(0, 0, _pixelWidth, _pixelHeight));
+                }
+                return applied;
+            }
+            return false;
+        }
+        internal bool EnsureDirectCompositionRootAttached()
+            => UsingDirectComposition
+               && _dcompPresenter?.EnsureCompositionRootAttached() == true;
         internal long DirectCompositionPresentCount =>
             _dcompPresenter?.PresentCount ?? 0;
         internal long DirectCompositionHandoffCount =>
@@ -545,12 +656,18 @@ namespace Ink_Canvas.Ink.Gpu
                 ? "--"
                 : _device.FeatureLevel.ToString().Replace("Level_", string.Empty);
             string smText = (_useSm4Shaders ? "SM4.0" : "SM5.0") + (_useTypedBuffers ? "(Typed)" : string.Empty);
-            string presentText = UsingDirectComposition
+            string presentText = UsingDirectComposition && _pixelWidth > 0
                 ? "DirectComposition"
+                : UsingNativeHwndPresentation && _pixelWidth > 0
+                    ? "HWND D3D11 SwapChain"
                 : UsingD3DImage
                     ? "D3DImage"
                     : _pixelWidth <= 0 && _preferDComp && _isHardware
+                        && _dcompPresenter != null
                         ? "DirectComposition(待命)"
+                        : _pixelWidth <= 0 && _preferHwndPresentation
+                            && _hwndPresenter != null
+                            ? "HWND D3D11(待命)"
                         : _pixelWidth <= 0 && _isHardware && !PreferWriteableBitmapPresent && !_d3d9BridgeFailed && _d3dImage != null
                             ? "D3DImage(待命)"
                             : _d3d9BridgeFailed
@@ -599,6 +716,13 @@ namespace Ink_Canvas.Ink.Gpu
         internal static bool PreferDirectCompositionPresent { get; set; } =
             ResolvePreferDirectCompositionPresent();
 
+        /// <summary>
+        /// 原生 Win32 下层窗优先使用 D3D11 交换链。Windows 7 没有 DirectComposition，
+        /// 但仍可通过 HWND swap chain 呈现 D3D11 干墨；显式选择旧 WPF 呈现时可关闭。
+        /// </summary>
+        internal static bool PreferNativeHwndPresentation { get; set; } =
+            ResolvePreferNativeHwndPresentation();
+
         private static bool ResolvePreferWriteableBitmapPresent()
         {
             string mode = null;
@@ -618,6 +742,7 @@ namespace Ink_Canvas.Ink.Gpu
             // Windows 7 must not use the D3D9Ex -> WPF D3DImage bridge: its shared
             // surface is fragile across window/DPI changes and adds an extra DWM copy.
             // Keep the dirty-rect WriteableBitmap path as the only Win7 presentation.
+            if (string.Equals(mode, "hwnd", StringComparison.OrdinalIgnoreCase)) return true;
             if (os != null && os.Major == 6 && os.Minor == 1) return true;
             if (string.Equals(mode, "d3dimage", StringComparison.OrdinalIgnoreCase)) return false;
             if (string.Equals(mode, "bitmap", StringComparison.OrdinalIgnoreCase)) return true;
@@ -642,10 +767,38 @@ namespace Ink_Canvas.Ink.Gpu
         {
             if (os == null || os < new Version(6, 2))
                 return false;
+            if (string.Equals(mode, "hwnd", StringComparison.OrdinalIgnoreCase))
+                return false;
             if (string.Equals(mode, "dcomp", StringComparison.OrdinalIgnoreCase)) return true;
             if (string.Equals(mode, "d3dimage", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(mode, "bitmap", StringComparison.OrdinalIgnoreCase))
                 return false;
+            return true;
+        }
+
+        private static bool ResolvePreferNativeHwndPresentation()
+        {
+            string mode = null;
+            try
+            {
+                mode = Environment.GetEnvironmentVariable("INKCANVAS_GPU_INK_PRESENT");
+            }
+            catch
+            {
+                mode = null;
+            }
+            return ResolvePreferNativeHwndPresentationFor(Environment.OSVersion.Version, mode);
+        }
+
+        internal static bool ResolvePreferNativeHwndPresentationFor(Version os, string mode)
+        {
+            if (os == null || os < new Version(6, 1))
+                return false;
+            if (string.Equals(mode, "d3dimage", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(mode, "bitmap", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
             return true;
         }
 
@@ -912,7 +1065,7 @@ namespace Ink_Canvas.Ink.Gpu
 
             _dcompOwnerHwnd = ownerHwnd;
             _preferDComp = true;
-            if (_dcompPresenter != null && _dcompPresenter.IsActive)
+            if (_dcompPresenter != null)
                 return true;
             if (!TryCreateDCompPresenter())
             {
@@ -925,6 +1078,76 @@ namespace Ink_Canvas.Ink.Gpu
             _d3d9Bridge = null;
             LogHelper.WriteLogToFile(
                 "[GpuInk] 已启用 DirectComposition 呈现路径（D3D11 -> composition swap chain -> DWM，绕过 WPF D3DImage）",
+                LogHelper.LogType.Info);
+            return true;
+        }
+
+        /// <summary>
+        /// Attaches D3D11 dry ink to a native lower-layer HWND. Windows 8+ takes the
+        /// DirectComposition route when available; Windows 7 and DComp failures use
+        /// an HWND swap chain on the same window instead of returning to WPF bitmap.
+        /// </summary>
+        internal bool TryEnableNativePresentation(IntPtr ownerHwnd)
+        {
+            if (_disposed || !_isHardware || ownerHwnd == IntPtr.Zero)
+                return false;
+
+            _hwndOwnerHwnd = ownerHwnd;
+            if (PreferDirectCompositionPresent
+                && TryEnableDirectComposition(ownerHwnd))
+            {
+                return true;
+            }
+
+            return TryEnableHwndPresentation(ownerHwnd);
+        }
+
+        private bool TryEnableHwndPresentation(IntPtr ownerHwnd)
+        {
+            if (_disposed || !_isHardware || !PreferNativeHwndPresentation
+                || ownerHwnd == IntPtr.Zero)
+                return false;
+
+            _hwndOwnerHwnd = ownerHwnd;
+            _preferHwndPresentation = true;
+            if (_hwndPresenter == null)
+            {
+                _hwndPresenter = GpuInkHwndSwapChainPresenter.TryCreate(
+                    _hwndOwnerHwnd, _device, _context);
+            }
+            if (_hwndPresenter == null)
+            {
+                _usingHwndPresentation = false;
+                _preferHwndPresentation = false;
+                LogHelper.WriteLogToFile(
+                    "[GpuInk] HWND D3D11 呈现器创建失败，回退 D3DImage/WriteableBitmap",
+                    LogHelper.LogType.Warning);
+                return false;
+            }
+
+            _usingHwndPresentation = true;
+            if (_hasNativeBackground)
+            {
+                if (_nativeBackgroundUsesBitmap)
+                {
+                    _hwndPresenter.SetBackgroundBitmap(
+                        _nativeBackgroundBitmapPixels,
+                        _nativeBackgroundBitmapWidth,
+                        _nativeBackgroundBitmapHeight);
+                }
+                else
+                {
+                    _hwndPresenter.SetBackground(
+                        _nativeBackgroundColor,
+                        _nativeBackgroundPattern,
+                        _nativeBackgroundDpiX,
+                        _nativeBackgroundDpiY);
+                }
+            }
+            _d3d9Bridge?.Dispose();
+            _d3d9Bridge = null;
+            LogHelper.WriteLogToFile(
+                "[GpuInk] 已启用原生 HWND D3D11 呈现路径（D3D11 -> HWND swap chain -> DWM）",
                 LogHelper.LogType.Info);
             return true;
         }
@@ -1837,22 +2060,31 @@ namespace Ink_Canvas.Ink.Gpu
                 if (_liveCompositeTexture == null || _liveCompositeRtv == null)
                     return false;
 
-                var box = new Box(
-                    dirtyPx.Left,
-                    dirtyPx.Top,
-                    0,
-                    dirtyPx.Right,
-                    dirtyPx.Bottom,
-                    1);
-                _context.CopySubresourceRegion(
-                    _liveCompositeTexture,
-                    0,
-                    (uint)dirtyPx.Left,
-                    (uint)dirtyPx.Top,
-                    0,
-                    _l2WorkTexture,
-                    0,
-                    box);
+                if (UsingNativeHwndPresentation)
+                {
+                    // HWND 呈现器每帧合成整张背景/墨迹表面，不能只初始化脏区，
+                    // 否则未触碰区域会读到刚创建的未定义纹理。
+                    _context.CopyResource(_liveCompositeTexture, _l2WorkTexture);
+                }
+                else
+                {
+                    var box = new Box(
+                        dirtyPx.Left,
+                        dirtyPx.Top,
+                        0,
+                        dirtyPx.Right,
+                        dirtyPx.Bottom,
+                        1);
+                    _context.CopySubresourceRegion(
+                        _liveCompositeTexture,
+                        0,
+                        (uint)dirtyPx.Left,
+                        (uint)dirtyPx.Top,
+                        0,
+                        _l2WorkTexture,
+                        0,
+                        box);
+                }
 
                 BindBasePipelineState(_pixelWidth, _pixelHeight);
                 var viewTransform = new Vector4(
@@ -1936,7 +2168,11 @@ namespace Ink_Canvas.Ink.Gpu
         }
 
         private ID3D11Texture2D ActivePresentationBackBuffer =>
-            _dcompPresenter?.BackBuffer;
+            UsingDirectComposition
+                ? _dcompPresenter?.BackBuffer
+                : UsingNativeHwndPresentation
+                    ? _hwndPresenter?.BackBuffer
+                    : null;
 
         private bool PresentWindowFrame(
             ID3D11Texture2D source,
@@ -1950,21 +2186,34 @@ namespace Ink_Canvas.Ink.Gpu
             bool forceAtomicHandoff = false,
             bool allowPresentSkip = false)
         {
-            return _dcompPresenter?.Present(
-                source,
-                dirtyPx,
-                forceFullFrame,
-                transformAfterPresent,
-                restoreSelectionAfterPresent,
-                dpiX,
-                dpiY,
-                sourceAlreadyInBackBuffer,
-                forceAtomicHandoff,
-                allowPresentSkip) == true;
+            if (UsingDirectComposition)
+            {
+                return _dcompPresenter?.Present(
+                    source,
+                    dirtyPx,
+                    forceFullFrame,
+                    transformAfterPresent,
+                    restoreSelectionAfterPresent,
+                    dpiX,
+                    dpiY,
+                    sourceAlreadyInBackBuffer,
+                    forceAtomicHandoff,
+                    allowPresentSkip) == true;
+            }
+            if (UsingNativeHwndPresentation && !sourceAlreadyInBackBuffer)
+            {
+                return _hwndPresenter?.Present(
+                    source ?? _l2WorkTexture,
+                    dirtyPx,
+                    forceFullFrame) == true;
+            }
+            return false;
         }
 
         private string ActivePresentationFailure =>
-            _dcompPresenter?.LastFailure;
+            UsingDirectComposition
+                ? _dcompPresenter?.LastFailure
+                : _hwndPresenter?.LastFailure;
 
         private ID3D11RenderTargetView EnsureDirectCompositionBackBufferRtv()
         {
@@ -2158,8 +2407,12 @@ namespace Ink_Canvas.Ink.Gpu
             try
             {
                 bool reuseDcompPresenter = _preferDComp && _isHardware
-                    && _dcompPresenter != null && _dcompPresenter.IsActive;
-                ReleaseSizeDependentResources(keepDCompPresenter: reuseDcompPresenter);
+                    && _dcompPresenter != null;
+                bool reuseHwndPresenter = _preferHwndPresentation
+                    && _hwndPresenter != null;
+                ReleaseSizeDependentResources(
+                    keepDCompPresenter: reuseDcompPresenter,
+                    keepHwndPresenter: reuseHwndPresenter);
                 _batchedPathVerified = false;
                 _singleStrokePathVerified = false;
                 _pixelWidth = pixelWidth;
@@ -2197,6 +2450,7 @@ namespace Ink_Canvas.Ink.Gpu
 
                 _usingD3DImage = false;
                 _usingDComp = false;
+                _usingHwndPresentation = false;
                 if (_preferDComp && _isHardware)
                 {
                     bool presenterReady = (reuseDcompPresenter || TryCreateDCompPresenter())
@@ -2205,6 +2459,24 @@ namespace Ink_Canvas.Ink.Gpu
                     if (presenterReady)
                     {
                         _usingDComp = true;
+                        if (_hasNativeBackground)
+                        {
+                            if (_nativeBackgroundUsesBitmap)
+                            {
+                                _dcompPresenter.SetBackgroundBitmap(
+                                    _nativeBackgroundBitmapPixels,
+                                    _nativeBackgroundBitmapWidth,
+                                    _nativeBackgroundBitmapHeight);
+                            }
+                            else
+                            {
+                                _dcompPresenter.SetBackground(
+                                    _nativeBackgroundColor,
+                                    _nativeBackgroundPattern,
+                                    _nativeBackgroundDpiX,
+                                    _nativeBackgroundDpiY);
+                            }
+                        }
                         _pendingDcompTransformAfterPresent = null;
                         if (!reuseDcompPresenter)
                             PrewarmDirectCompositionTexturePreviewPipeline();
@@ -2221,9 +2493,35 @@ namespace Ink_Canvas.Ink.Gpu
                     }
                 }
 
-                if (!_usingDComp)
+                if (!_usingDComp && _preferHwndPresentation
+                    && _hwndOwnerHwnd != IntPtr.Zero)
+                {
+                    bool presenterReady =
+                        (reuseHwndPresenter
+                         || _hwndPresenter != null
+                         || TryEnableHwndPresentation(_hwndOwnerHwnd))
+                        && _hwndPresenter != null
+                        && _hwndPresenter.EnsureSize(pixelWidth, pixelHeight);
+                    if (presenterReady)
+                    {
+                        _usingHwndPresentation = true;
+                    }
+                    else
+                    {
+                        _preferHwndPresentation = false;
+                        _hwndPresenter?.Dispose();
+                        _hwndPresenter = null;
+                        _usingHwndPresentation = false;
+                        LogHelper.WriteLogToFile(
+                            "[GpuInk] HWND D3D11 交换链创建失败，当前设备改用 D3DImage/WriteableBitmap",
+                            LogHelper.LogType.Warning);
+                    }
+                }
+
+                if (!_usingDComp && !_usingHwndPresentation)
                     EnsureD3D9BridgeIfNeeded();
-                bool tryShared = !_usingDComp && _isHardware && !PreferWriteableBitmapPresent
+                bool tryShared = !_usingDComp && !_usingHwndPresentation
+                    && _isHardware && !PreferWriteableBitmapPresent
                     && !_d3d9BridgeFailed && _d3d9Bridge != null && _d3d9Bridge.IsAvailable
                     && _d3dImage != null;
                 if (tryShared)
@@ -2278,7 +2576,7 @@ namespace Ink_Canvas.Ink.Gpu
                     }
                 }
 
-                if (!_usingDComp && !_usingD3DImage)
+                if (!_usingDComp && !_usingHwndPresentation && !_usingD3DImage)
                 {
                     EnsureWriteableBitmapAndStaging(pixelWidth, pixelHeight);
                 }
@@ -2414,6 +2712,30 @@ namespace Ink_Canvas.Ink.Gpu
                 EnsureWriteableBitmapAndStaging(_pixelWidth, _pixelHeight);
         }
 
+        private void FallbackFromNativeHwndPresentation(string reason)
+        {
+            if (_usingHwndPresentation || _hwndPresenter != null)
+            {
+                LogHelper.WriteLogToFile(
+                    $"[GpuInk] HWND D3D11 呈现失败，改用 WriteableBitmap：{reason}",
+                    LogHelper.LogType.Warning);
+                GpuInkZoomDiagnostics.Warning("hwnd-fallback",
+                    $"outcome=writeable-bitmap reason={reason} size={_pixelWidth}x{_pixelHeight}");
+            }
+
+            _usingHwndPresentation = false;
+            _preferHwndPresentation = false;
+            _hwndPresenter?.Dispose();
+            _hwndPresenter = null;
+            _dcompBackBufferRtv?.Dispose();
+            _dcompBackBufferRtv = null;
+            _dcompBackBufferRtvGeneration = -1;
+            _presentNeedsFullBlit = true;
+            _usingD3DImage = false;
+            if (_pixelWidth > 0 && _pixelHeight > 0)
+                EnsureWriteableBitmapAndStaging(_pixelWidth, _pixelHeight);
+        }
+
         private void DetachD3DImageBackBuffer()
         {
             if (_d3dImage == null) return;
@@ -2528,7 +2850,7 @@ namespace Ink_Canvas.Ink.Gpu
                     $"sceneSourceSegments={_sceneSourceSegments} size={_pixelWidth}x{_pixelHeight} " +
                     $"ms={GpuInkZoomDiagnostics.Milliseconds(elapsed)} " +
                     $"targets={_l2WorkTexture?.Description.Width ?? 0}x{_l2WorkTexture?.Description.Height ?? 0} " +
-                    $"presenting={(UsingDirectComposition ? "dcomp" : _usingD3DImage ? "d3dimage" : "writeableBitmap")}";
+                    $"presenting={(UsingDirectComposition ? "dcomp" : UsingNativeHwndPresentation ? "hwnd-d3d11" : _usingD3DImage ? "d3dimage" : "writeableBitmap")}";
                 GpuInkZoomDiagnostics.Trace("engine-render", details);
                 if (elapsed >= 40)
                     GpuInkZoomDiagnostics.Warning("engine-render-slow", details);
@@ -2825,11 +3147,12 @@ namespace Ink_Canvas.Ink.Gpu
             detail = null;
             sampled = false;
             if (items == null || items.Count == 0) return true;
-            ID3D11Texture2D probeSource = UsingDirectComposition
+            bool nativePresentation = UsingDirectComposition || UsingNativeHwndPresentation;
+            ID3D11Texture2D probeSource = nativePresentation
                 ? _l2WorkTexture
                 : (_usingD3DImage ? _l2PresentTexture : null);
-            if ((UsingDirectComposition || _usingD3DImage) && probeSource == null) return true;
-            if (!UsingDirectComposition && !_usingD3DImage && _writeableBitmap == null) return true;
+            if ((nativePresentation || _usingD3DImage) && probeSource == null) return true;
+            if (!nativePresentation && !_usingD3DImage && _writeableBitmap == null) return true;
 
             int patch = Math.Min(ProbePatchSize, Math.Min(_pixelWidth, _pixelHeight));
             if (patch < 8) return true;
@@ -2885,7 +3208,7 @@ namespace Ink_Canvas.Ink.Gpu
             if (count == 0) return true;
             sampled = true;
 
-            if (!UsingDirectComposition && !_usingD3DImage)
+            if (!nativePresentation && !_usingD3DImage)
                 return VerifyWriteableBitmapInk(px, py, count, patch, items.Count, out detail);
 
             try
@@ -2920,7 +3243,11 @@ namespace Ink_Canvas.Ink.Gpu
                     }
 
                     if (maxAlpha >= ProbeAlphaThreshold) return true;
-                    string presentPath = UsingDirectComposition ? "DirectComposition" : "D3DImage";
+                    string presentPath = UsingDirectComposition
+                        ? "DirectComposition"
+                        : UsingNativeHwndPresentation
+                            ? "HWND D3D11"
+                            : "D3DImage";
                     detail = $"采样点全部透明 (maxAlpha={maxAlpha}, 采样数={count}, 笔画数={items.Count}, 呈现路径={presentPath}, 批量={!_batchingDisabled})";
                     return false;
                 }
@@ -6793,6 +7120,21 @@ namespace Ink_Canvas.Ink.Gpu
         private void PresentSourceTextureRegion(ID3D11Texture2D sourceTexture, RawRect dirtyPx)
         {
             if (sourceTexture == null) return;
+            if (UsingNativeHwndPresentation)
+            {
+                if (_hwndPresenter.Present(sourceTexture, dirtyPx, forceFullFrame: true))
+                {
+                    _presentNeedsFullBlit = false;
+                    return;
+                }
+
+                FallbackFromNativeHwndPresentation(
+                    ActivePresentationFailure ?? "HWND Present returned no frame");
+                if (_pixelWidth <= 0 || _pixelHeight <= 0)
+                    return;
+                dirtyPx = new RawRect(0, 0, _pixelWidth, _pixelHeight);
+            }
+
             if (_usingD3DImage)
             {
                 if (!IsD3DImagePathUsable(out bool permanentFailure))
@@ -7057,7 +7399,9 @@ namespace Ink_Canvas.Ink.Gpu
             return ms.ToArray();
         }
 
-        private void ReleaseSizeDependentResources(bool keepDCompPresenter = false)
+        private void ReleaseSizeDependentResources(
+            bool keepDCompPresenter = false,
+            bool keepHwndPresenter = false)
         {
             try
             {
@@ -7096,6 +7440,12 @@ namespace Ink_Canvas.Ink.Gpu
                 _usingDComp = false;
                 _dcompPresenter?.Dispose();
                 _dcompPresenter = null;
+            }
+            if (!keepHwndPresenter)
+            {
+                _usingHwndPresentation = false;
+                _hwndPresenter?.Dispose();
+                _hwndPresenter = null;
             }
             DetachD3DImageBackBuffer();
             _usingD3DImage = false;

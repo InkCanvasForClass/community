@@ -25,6 +25,7 @@ namespace Ink_Canvas
 
         internal bool IsDirectCompositionLiveOverlayCandidate =>
             !_isVideoPresenterSpecialMode
+            && !_nativeCompositionActive
             && _gpuInkHost?.CanAcceptDirectCompositionLiveStrokes == true
             && !HasActiveLiveGpuAreaErasers();
 
@@ -46,18 +47,25 @@ namespace Ink_Canvas
         {
             if (_gpuInkHost != null || inkCanvas == null) return;
             _gpuInkInitAttempted = true;
-            _gpuInkHost = GpuInkCanvasHost.TryAttach(inkCanvas);
+            if (_nativeCompositionRequested)
+                TryInitializeNativeCompositionWindow();
+            IntPtr nativeTarget = _nativeCompositionWindow?.Handle ?? IntPtr.Zero;
+            _gpuInkHost = GpuInkCanvasHost.TryAttach(inkCanvas, nativeTarget);
             if (_gpuInkHost != null)
             {
+                if (nativeTarget != IntPtr.Zero)
+                    ActivateNativeCompositionAfterGpuAttach();
                 _gpuInkInitFailureReason = null;
                 LogHelper.WriteLogToFile(
                     $"[GpuInk] 已启用 D3D11 GPU 墨迹渲染器 (hardware={_gpuInkHost.IsHardware}, " +
                     $"dcompPreferred={_gpuInkHost.UsesDirectCompositionLayout}, " +
-                    $"d3dImage={_gpuInkHost.UsingD3DImage})",
+                    $"d3dImage={_gpuInkHost.UsingD3DImage}, " +
+                    $"native={_nativeCompositionActive})",
                     LogHelper.LogType.Info);
             }
             else
             {
+                DisposeNativeCompositionWindow();
                 _gpuInkInitFailureReason = GpuInkCanvasHost.LastAttachFailureReason;
                 LogHelper.WriteLogToFile(
                     "[GpuInk] 未启用 GPU 墨迹渲染器，继续使用 WPF InkPresenter",
@@ -74,6 +82,7 @@ namespace Ink_Canvas
             var host = _gpuInkHost;
             _gpuInkHost = null;
             host?.Dispose();
+            DisposeNativeCompositionWindow();
         }
 
         private void BeginDirectCompositionLiveSyncBatch()
@@ -119,6 +128,16 @@ namespace Ink_Canvas
 
         private void SyncDirectCompositionLiveStrokes()
         {
+            // 原生下层窗模式下，WPF 自绘湿墨留在上层主窗口，由 WindowChrome 硬件合成。
+            // DComp 只承载已提交的干墨、背景和摄像头，不能接管实时笔迹。
+            if (_nativeCompositionActive)
+            {
+                CancelDirectCompositionLiveRetry();
+                _gpuInkHost?.ClearDirectCompositionLiveOverlay();
+                RestoreWpfLiveInkRendering();
+                return;
+            }
+
             // 视频展台湿墨迹固定走 WPF/WinRT；DComp 只负责展台已提交的干墨迹和摄像头画面。
             if (_isVideoPresenterSpecialMode)
             {

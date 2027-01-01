@@ -307,8 +307,18 @@ namespace Ink_Canvas
             // 快抽悬浮按钮、白板/展台工具栏和选择工具栏都已迁到独立分层窗口
             // （FloatingToolbarWindow / ScreenChromeWindow），由各自窗口逐像素命中。
             // 主窗口只剩与画布坐标强耦合的选择框和回放工具条。
-            return ContainsPoint(ImageSelectionOverlay, windowPoint)
-                   || ContainsPoint(BorderInkReplayToolBox, windowPoint);
+            if (ContainsPoint(ImageSelectionOverlay, windowPoint)
+                || ContainsPoint(BorderInkReplayToolBox, windowPoint))
+            {
+                return true;
+            }
+
+            if (_nativeCompositionActive)
+            {
+                DependencyObject hit = InputHitTest(windowPoint) as DependencyObject;
+                return IsUiChromeHit(hit);
+            }
+            return false;
         }
 
         /// <summary>
@@ -321,6 +331,21 @@ namespace Ink_Canvas
 
             if (InlineDialogRoot != null && InlineDialogRoot.Visibility == Visibility.Visible)
                 return true;
+
+            if (_nativeCompositionActive)
+            {
+                try
+                {
+                    Point windowPoint = PointFromScreen(screenPoint);
+                    return windowPoint.X >= 0 && windowPoint.Y >= 0
+                           && windowPoint.X <= ActualWidth && windowPoint.Y <= ActualHeight
+                           && ShouldHandleWindowChromeHitTest(windowPoint);
+                }
+                catch
+                {
+                    return false;
+                }
+            }
 
             RefreshChromeHitTestCacheIfNeeded();
             for (int i = 0; i < _chromeHitTestRectsScreenPx.Count; i++)
