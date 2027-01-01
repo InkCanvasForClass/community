@@ -13,20 +13,15 @@ namespace Ink_Canvas
 {
     /// <summary>
     /// Issue #286 — 书写位置贴近边缘时显示"扩展画布"提示按钮。
-    /// 检测 inkCanvas_StrokeCollected 中的笔画触点，若任意点距画布四边的距离
-    /// 小于阈值 <see cref="Settings.Canvas.EdgeExpandThreshold"/>，就浮现一个提示按钮：
-    ///   • 按钮贴边停靠：显示在待扩展方向的那条画布边缘上，沿边对齐书写位置；
-    ///     靠近边角时显示为斜向扩展（45°）。
-    ///   • 工具栏避让：若贴边位置与白板底部工具栏、浮动工具栏、IdleMiniBar、
-    ///     PPT 导航、通知条等可见 UI 重叠，先向画布内侧收缩、再沿边平移寻找空位。
-    /// 点击按钮后，按 <see cref="Settings.Canvas.EdgeExpandTranslateStep"/>
-    /// 平移画布上的全部墨迹和图片元素，腾出新的书写空间。
+    /// 按钮按最新输入点实时跟随，并从书写点向画布内侧偏移，避免固定贴边挡住文字。
+    /// 首次进入白板后的第一次触发会在圆形按钮旁显示简短说明；扩展后保留主按钮，
+    /// 并在其内侧提供逐次返回按钮。所有扩展和返回仍通过现有笔画/图片变换与历史管线提交。
     /// </summary>
     public partial class MainWindow
     {
         // 最近一次触发提示按钮的位置（画布坐标系）
         private Point? _edgeExpandHintAnchor;
-        // 最近一次触发提示按钮的"扩展方向"（按钮应位于画布的哪一侧）
+        // 最近一次触发提示按钮的"扩展方向"（按钮所靠近的画布一侧）
         private EdgeExpandDirection _edgeExpandHintDirection = EdgeExpandDirection.None;
         // 自动隐藏计时器
         private DispatcherTimer _edgeExpandHintAutoHideTimer;
@@ -34,9 +29,15 @@ namespace Ink_Canvas
         private bool _edgeExpandHintVisible;
         // 防重入：被外部模式切换、漫游、翻页等暂停
         private bool _edgeExpandHintSuspended;
+        // 每次进入白板只展示一次文字说明，后续仅保留圆球按钮。
+        private bool _edgeExpandHintIntroShownForBoardEntry;
+        private bool _edgeExpandHintKeepIntroForSession;
+        // 记录实际应用过的平移，返回时逐次精确逆转，兼容连续扩展和斜向扩展。
+        private Stack<(EdgeExpandDirection Direction, double Dx, double Dy)> _edgeExpandExpansionHistory =
+            new Stack<(EdgeExpandDirection Direction, double Dx, double Dy)>();
 
         /// <summary>提示按钮的扩展方向枚举（与按钮相对画布的位置一一对应）。</summary>
-        private enum EdgeExpandDirection
+        internal enum EdgeExpandDirection
         {
             None,
             Left,
@@ -49,78 +50,108 @@ namespace Ink_Canvas
             BottomRight
         }
 
+        /// <summary>一次提示布局中的主按钮、伴生控件（首次说明或返回按钮）和整体 Popup 范围。</summary>
+        internal readonly struct EdgeExpandHintLayout
+        {
+            public EdgeExpandHintLayout(Rect buttonBounds, Rect? companionBounds, Rect popupBounds)
+            {
+                ButtonBounds = buttonBounds;
+                CompanionBounds = companionBounds;
+                PopupBounds = popupBounds;
+            }
+
+            public Rect ButtonBounds { get; }
+            public Rect? CompanionBounds { get; }
+            public Rect PopupBounds { get; }
+
+            public EdgeExpandHintLayout Offset(double dx, double dy)
+            {
+                var button = ButtonBounds;
+                button.Offset(dx, dy);
+                Rect? companion = null;
+                if (CompanionBounds.HasValue)
+                {
+                    var value = CompanionBounds.Value;
+                    value.Offset(dx, dy);
+                    companion = value;
+                }
+                var popup = PopupBounds;
+                popup.Offset(dx, dy);
+                return new EdgeExpandHintLayout(button, companion, popup);
+            }
+        }
+
         /// <summary>
-        /// 在笔画收集完成后调用，判定当前书写位置是否贴近画布边缘。
-        /// 若触发条件成立，刷新 hint 按钮的位置、可见性，并重置自动隐藏计时器。
+        /// 收笔后的兜底入口。实时输入路径已经按最新点更新；这里使用最后一个触点，
+        /// 避免一笔从边缘写向内部后，按钮又跳回整笔最早触边的位置。
         /// </summary>
         internal void HandleEdgeExpandHintAfterStroke(IList<Point> strokePoints)
         {
+            if (strokePoints == null || strokePoints.Count == 0) return;
+            HandleEdgeExpandHintInputPoint(strokePoints[strokePoints.Count - 1]);
+        }
+
+        /// <summary>
+        /// 书写按下/移动时共用的实时入口。只依据当前输入点判定，不向整笔历史回退。
+        /// 小位移只续期不重排，减少高频 RawInput 下的布局开销和视觉抖动。
+        /// </summary>
+        internal void HandleEdgeExpandHintInputPoint(Point point)
+        {
             try
             {
-                if (strokePoints == null || strokePoints.Count == 0) return;
                 if (inkCanvas == null || !IsLoaded || inkCanvas.ActualWidth <= 0 || inkCanvas.ActualHeight <= 0) return;
-                if (EdgeExpandHintPopup == null || EdgeExpandHintButton == null) return;
-
-                if (!IsEdgeExpandHintEligible()) return;
+                if (!IsEdgeExpandHintEligible())
+                {
+                    if (_edgeExpandHintVisible) HideEdgeExpandHint();
+                    return;
+                }
 
                 var width = inkCanvas.ActualWidth;
                 var height = inkCanvas.ActualHeight;
                 var threshold = ClampThreshold(Settings.Canvas.EdgeExpandThreshold);
 
-                // 找到最贴近边缘的触点位置及触发的方向
-                Point anchor = strokePoints[0];
-                double minDist = double.PositiveInfinity;
-                EdgeExpandDirection direction = EdgeExpandDirection.None;
-
-                foreach (var p in strokePoints)
-                {
-                    // 容差 2px：触点偏出一点点不算
-                    if (p.X < -2 || p.X > width + 2 || p.Y < -2 || p.Y > height + 2) continue;
-
-                    var distLeft = p.X;
-                    var distRight = width - p.X;
-                    var distTop = p.Y;
-                    var distBottom = height - p.Y;
-
-                    // 关键：用"到任一边的最小距离"判定（不是对角线），
-                    // 否则笔在画布正中央偏右时即使距右边只有 4px，
-                    // 但距其他三条边都很远，distCorner 就会很大，触发不了。
-                    var minEdgeDist = Math.Min(
-                        Math.Min(distLeft, distRight),
-                        Math.Min(distTop, distBottom));
-
-                    if (minEdgeDist >= threshold) continue;
-
-                    if (minEdgeDist < minDist)
-                    {
-                        minDist = minEdgeDist;
-                        anchor = p;
-                        direction = ResolveEdgeDirection(distLeft, distRight, distTop, distBottom, threshold);
-                    }
-                }
-
-                if (direction == EdgeExpandDirection.None)
+                // 容差 2px：触点略出界时不触发；真正移回画布中央时立即收起。
+                if (point.X < -2 || point.X > width + 2 || point.Y < -2 || point.Y > height + 2)
                 {
                     HideEdgeExpandHint();
                     return;
                 }
 
-                // 如果 hint 已经显示且方向、锚点位置变化很小，则只重置自动隐藏（避免抖动）
+                var distLeft = point.X;
+                var distRight = width - point.X;
+                var distTop = point.Y;
+                var distBottom = height - point.Y;
+                var minEdgeDist = Math.Min(
+                    Math.Min(distLeft, distRight),
+                    Math.Min(distTop, distBottom));
+                if (minEdgeDist >= threshold)
+                {
+                    HideEdgeExpandHint();
+                    return;
+                }
+
+                var direction = ResolveEdgeDirection(distLeft, distRight, distTop, distBottom, threshold);
                 if (_edgeExpandHintVisible
                     && _edgeExpandHintAnchor.HasValue
                     && _edgeExpandHintDirection == direction
-                    && Distance(_edgeExpandHintAnchor.Value, anchor) < 24)
+                    && Distance(_edgeExpandHintAnchor.Value, point) < EdgeExpandHintRepositionThreshold)
                 {
                     ResetEdgeExpandHintAutoHideTimer();
                     return;
                 }
 
-                _edgeExpandHintAnchor = anchor;
+                bool shouldLog = !_edgeExpandHintVisible || _edgeExpandHintDirection != direction;
+                _edgeExpandHintAnchor = point;
                 _edgeExpandHintDirection = direction;
-                ShowEdgeExpandHint(anchor, direction);
+                ShowEdgeExpandHint(point, direction);
                 ResetEdgeExpandHintAutoHideTimer();
 
-                LogHelper.WriteLogToFile($"EdgeExpandHint 触发: dir={direction}, anchor=({anchor.X:F0},{anchor.Y:F0}), threshold={threshold:F0}, canvas={width:F0}x{height:F0}", LogHelper.LogType.Info);
+                if (shouldLog)
+                {
+                    LogHelper.WriteLogToFile(
+                        $"EdgeExpandHint 触发: dir={direction}, anchor=({point.X:F0},{point.Y:F0}), threshold={threshold:F0}, canvas={width:F0}x{height:F0}",
+                        LogHelper.LogType.Info);
+                }
             }
             catch (Exception ex)
             {
@@ -132,25 +163,20 @@ namespace Ink_Canvas
         /// <summary>
         /// 当前是否允许触发边缘扩展提示。
         /// 仅排除真正会冲突的场景：设置关闭 / 仅白板模式启用但当前非白板 / 浮动栏已收起 / 工具选择不是笔 / 非墨水模式 / 图形绘制模式 / 漫游中 / 页面冻结 / 被显式暂停。
-        /// 默认不限制 currentMode 与 PPT 控件可见性——任何能书写的模式都应触发（包括桌面批注、白板、黑板）；
-        /// 用户可在设置中开启「仅在白板模式启用」，让桌面批注、PPT 演示等非白板场景不提示。
         /// </summary>
         private bool IsEdgeExpandHintEligible()
         {
             if (!Settings.Canvas.IsEnableEdgeExpandHint) return false;
             if (Settings.Canvas.IsEnableEdgeExpandHintWhiteboardOnly && !IsWhiteboardMode) return false;
-            if (isFloatingBarFolded && !IsWhiteboardMode) return false; // 浮动栏收起后批注界面整体隐藏，提示无意义
+            if (isFloatingBarFolded && !IsWhiteboardMode) return false;
             if (inkCanvas == null) return false;
-            if (EdgeExpandHintPopup == null || EdgeExpandHintButton == null) return false;
+            if (EdgeExpandHintPopup == null || EdgeExpandHintButton == null
+                || EdgeExpandHintSurface == null || EdgeExpandHintLabel == null
+                || EdgeExpandReturnButton == null) return false;
             if (IsBoardRoamingMode) return false;
             if (IsCurrentPageFrozen) return false;
             if (drawingShapeMode != 0) return false;
-            // 工具选择不是笔（橡皮/框选/图形/漫游/鼠标）时不提示。
-            // 注意：原生湿墨水下笔工具的物理 EditingMode 为 None，因此以逻辑工具状态判定。
-            // 特例：进入白板的部分入口（启动时恢复白板状态等）直接调用 SwitchBackground，
-            // 绕过了 ImageBlackboard_MouseUp 的切笔逻辑，_currentToolMode 会停留在 "cursor"，
-            // 导致进入白板后的首次书写被误判为非笔工具。白板模式没有"鼠标"工具且进入时
-            // 必然切回笔，因此白板下的 cursor 按笔对待。
+            // 原生湿墨水下笔工具的物理 EditingMode 为 None，因此以逻辑工具状态判定。
             bool isPenToolSelected = _currentToolMode == "pen" || _currentToolMode == "color";
             if (!isPenToolSelected && !(IsWhiteboardMode && _currentToolMode == "cursor")) return false;
             if (inkCanvas.EditingMode != InkCanvasEditingMode.Ink
@@ -185,191 +211,226 @@ namespace Ink_Canvas
             return EdgeExpandDirection.Bottom;
         }
 
-        /// <summary>提示按钮与画布边缘的最小安全间隙（像素）。</summary>
         private const double EdgeExpandHintEdgeMargin = 6;
-        /// <summary>提示按钮避让工具栏时的单次平移步长间隙（像素）。</summary>
         private const double EdgeExpandHintUiGap = 8;
+        private const double EdgeExpandHintButtonSize = 40;
+        private const double EdgeExpandHintAnchorOffset = 56;
+        private const double EdgeExpandHintRepositionThreshold = 8;
 
         /// <summary>
-        /// 计算按钮相对画布边缘的"贴边停靠"位置，完成工具栏避让后把按钮放到画布坐标系内。
-        /// 按钮优先停靠在待扩展方向的那条边（与边缘保持安全间隙），沿边对齐书写位置；
-        /// 若与白板底部工具栏、浮动工具栏、PPT 导航等可见 UI 重叠，
-        /// 先向画布内侧收缩（保持与书写位置对齐）、再沿边平移寻找空位。
+        /// 将圆球放到最新书写点的画布内侧，并把首次说明/返回按钮紧邻放在主按钮更内侧。
+        /// 整组统一夹取到可视画布内，保持两者的间距，不分别夹取导致按钮重叠。
         /// </summary>
-        private void ShowEdgeExpandHint(Point anchor, EdgeExpandDirection direction)
+        internal static EdgeExpandHintLayout ComputeEdgeExpandHintLayout(
+            Point anchor, EdgeExpandDirection direction, double canvasW, double canvasH,
+            Size companionSize, bool hasCompanion)
         {
-            var canvasW = inkCanvas.ActualWidth;
-            var canvasH = inkCanvas.ActualHeight;
+            var inward = GetEdgeExpandInwardVector(direction);
+            var buttonCenter = anchor + inward * EdgeExpandHintAnchorOffset;
+            var button = new Rect(
+                buttonCenter.X - EdgeExpandHintButtonSize / 2,
+                buttonCenter.Y - EdgeExpandHintButtonSize / 2,
+                EdgeExpandHintButtonSize, EdgeExpandHintButtonSize);
 
-            // 内容/箭头随方向变化（单行胶囊样式）
-            EdgeExpandHintButton.Content = BuildEdgeExpandHintGlyph(direction);
+            Rect? companion = null;
+            if (hasCompanion)
+            {
+                // 斜向时同时满足两个轴的净间距，不能只按投影宽度计算，否则两个矩形会相交。
+                double centerDistance = 0;
+                if (Math.Abs(inward.X) > 0.001)
+                {
+                    centerDistance = Math.Max(centerDistance,
+                        (EdgeExpandHintButtonSize / 2 + companionSize.Width / 2 + EdgeExpandHintUiGap)
+                        / Math.Abs(inward.X));
+                }
+                if (Math.Abs(inward.Y) > 0.001)
+                {
+                    centerDistance = Math.Max(centerDistance,
+                        (EdgeExpandHintButtonSize / 2 + companionSize.Height / 2 + EdgeExpandHintUiGap)
+                        / Math.Abs(inward.Y));
+                }
+                var companionCenter = buttonCenter + inward * centerDistance;
+                companion = new Rect(
+                    companionCenter.X - companionSize.Width / 2,
+                    companionCenter.Y - companionSize.Height / 2,
+                    companionSize.Width, companionSize.Height);
+            }
 
-            const double btnH = 40; // 与 XAML 中按钮 Height 保持一致
-            var btnW = MeasureEdgeExpandHintWidth();
-
-            var preferred = ComputeEdgeDockedPosition(anchor, direction, canvasW, canvasH, btnW, btnH);
-            var resolved = ResolveEdgeExpandHintOverlap(preferred, direction, canvasW, canvasH, btnW, btnH);
-
-            // Popup 用 HorizontalOffset/VerticalOffset 设置相对 PlacementTarget(inkCanvas) 左上角的位置
-            EdgeExpandHintPopup.HorizontalOffset = resolved.X;
-            EdgeExpandHintPopup.VerticalOffset = resolved.Y;
-
-            EdgeExpandHintButton.Visibility = Visibility.Visible;
-            EdgeExpandHintPopup.IsOpen = true;
-            _edgeExpandHintVisible = true;
+            var popup = button;
+            if (companion.HasValue) popup.Union(companion.Value);
+            double oldX = popup.X;
+            double oldY = popup.Y;
+            popup.X = ClampHintX(popup.X, canvasW, popup.Width);
+            popup.Y = ClampHintY(popup.Y, canvasH, popup.Height);
+            double shiftX = popup.X - oldX;
+            double shiftY = popup.Y - oldY;
+            button.Offset(shiftX, shiftY);
+            if (companion.HasValue)
+            {
+                var value = companion.Value;
+                value.Offset(shiftX, shiftY);
+                companion = value;
+            }
+            return new EdgeExpandHintLayout(button, companion, popup);
         }
 
-        /// <summary>
-        /// 测量提示按钮的实际渲染宽度。按钮位于 Popup 中且常处于关闭状态，
-        /// 通过一次显式 Measure 获取 DesiredSize；测量失败时回退到固定值。
-        /// </summary>
-        private double MeasureEdgeExpandHintWidth()
+        private static Vector GetEdgeExpandInwardVector(EdgeExpandDirection direction)
         {
-            try
-            {
-                EdgeExpandHintButton.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-                if (EdgeExpandHintButton.DesiredSize.Width > 16)
-                    return EdgeExpandHintButton.DesiredSize.Width + 4;
-            }
-            catch
-            {
-                // ignored
-            }
-            return 80; // 回退：约等于 "↖ 扩展" 四字符胶囊按钮宽度
-        }
-
-        /// <summary>计算贴边停靠的理想位置：按钮贴在待扩展的那条边，沿边对齐书写位置。</summary>
-        private static Rect ComputeEdgeDockedPosition(
-            Point anchor, EdgeExpandDirection direction, double canvasW, double canvasH, double btnW, double btnH)
-        {
+            double diagonal = 1 / Math.Sqrt(2);
             switch (direction)
             {
-                case EdgeExpandDirection.Left:
-                    return new Rect(EdgeExpandHintEdgeMargin,
-                        ClampHintY(anchor.Y - btnH / 2, canvasH, btnH), btnW, btnH);
-                case EdgeExpandDirection.Right:
-                    return new Rect(canvasW - btnW - EdgeExpandHintEdgeMargin,
-                        ClampHintY(anchor.Y - btnH / 2, canvasH, btnH), btnW, btnH);
-                case EdgeExpandDirection.Top:
-                    return new Rect(ClampHintX(anchor.X - btnW / 2, canvasW, btnW),
-                        EdgeExpandHintEdgeMargin, btnW, btnH);
-                case EdgeExpandDirection.Bottom:
-                    return new Rect(ClampHintX(anchor.X - btnW / 2, canvasW, btnW),
-                        canvasH - btnH - EdgeExpandHintEdgeMargin, btnW, btnH);
-                case EdgeExpandDirection.TopLeft:
-                    return new Rect(EdgeExpandHintEdgeMargin, EdgeExpandHintEdgeMargin, btnW, btnH);
-                case EdgeExpandDirection.TopRight:
-                    return new Rect(canvasW - btnW - EdgeExpandHintEdgeMargin, EdgeExpandHintEdgeMargin, btnW, btnH);
-                case EdgeExpandDirection.BottomLeft:
-                    return new Rect(EdgeExpandHintEdgeMargin, canvasH - btnH - EdgeExpandHintEdgeMargin, btnW, btnH);
-                default:
-                    return new Rect(canvasW - btnW - EdgeExpandHintEdgeMargin,
-                        canvasH - btnH - EdgeExpandHintEdgeMargin, btnW, btnH);
+                case EdgeExpandDirection.Left: return new Vector(1, 0);
+                case EdgeExpandDirection.Right: return new Vector(-1, 0);
+                case EdgeExpandDirection.Top: return new Vector(0, 1);
+                case EdgeExpandDirection.Bottom: return new Vector(0, -1);
+                case EdgeExpandDirection.TopLeft: return new Vector(diagonal, diagonal);
+                case EdgeExpandDirection.TopRight: return new Vector(-diagonal, diagonal);
+                case EdgeExpandDirection.BottomLeft: return new Vector(diagonal, -diagonal);
+                case EdgeExpandDirection.BottomRight: return new Vector(-diagonal, -diagonal);
+                default: return new Vector(0, 0);
             }
         }
 
-        /// <summary>
-        /// 若理想位置与可见工具栏重叠，按"向内收缩 → 沿边平移"的顺序寻找空位。
-        /// 所有候选都失败时退回理想位置（提示短暂出现，总比挡住书写区域强）。
-        /// </summary>
+        /// <summary>计算并显示跟随输入点的圆球按钮组，同时避让现有工具栏和通知区域。</summary>
+        private Stack<(EdgeExpandDirection Direction, double Dx, double Dy)> ExpansionHistory
+            => _edgeExpandExpansionHistory ??= new Stack<(EdgeExpandDirection Direction, double Dx, double Dy)>();
+
+        private void ShowEdgeExpandHint(Point anchor, EdgeExpandDirection direction)
+        {
+            _edgeExpandHintAnchor = anchor;
+            _edgeExpandHintDirection = direction;
+            var canvasW = inkCanvas.ActualWidth;
+            var canvasH = inkCanvas.ActualHeight;
+            bool hasExpansionHistory = ExpansionHistory.Count > 0;
+            bool showIntro = IsWhiteboardMode && !hasExpansionHistory
+                && (!_edgeExpandHintIntroShownForBoardEntry || _edgeExpandHintKeepIntroForSession);
+            if (showIntro) _edgeExpandHintKeepIntroForSession = true;
+
+            UpdateEdgeExpandHintChevron(EdgeExpandHintButton, direction);
+            EdgeExpandHintButton.Visibility = Visibility.Visible;
+            EdgeExpandHintLabel.Visibility = showIntro ? Visibility.Visible : Visibility.Collapsed;
+            EdgeExpandReturnButton.Visibility = hasExpansionHistory ? Visibility.Visible : Visibility.Collapsed;
+
+            var companionSize = new Size(EdgeExpandHintButtonSize, EdgeExpandHintButtonSize);
+            if (hasExpansionHistory)
+            {
+                var last = ExpansionHistory.Peek();
+                UpdateEdgeExpandHintChevron(
+                    EdgeExpandReturnButton, GetOppositeEdgeExpandDirection(last.Direction));
+            }
+            else if (showIntro)
+            {
+                EdgeExpandHintLabel.Measure(new Size(220, double.PositiveInfinity));
+                if (EdgeExpandHintLabel.DesiredSize.Width > 0 && EdgeExpandHintLabel.DesiredSize.Height > 0)
+                    companionSize = EdgeExpandHintLabel.DesiredSize;
+            }
+
+            var layout = ComputeEdgeExpandHintLayout(
+                anchor, direction, canvasW, canvasH, companionSize, showIntro || hasExpansionHistory);
+            var resolvedBounds = ResolveEdgeExpandHintOverlap(
+                layout.PopupBounds, direction, canvasW, canvasH);
+            layout = layout.Offset(
+                resolvedBounds.X - layout.PopupBounds.X,
+                resolvedBounds.Y - layout.PopupBounds.Y);
+
+            EdgeExpandHintPopup.HorizontalOffset = layout.PopupBounds.X;
+            EdgeExpandHintPopup.VerticalOffset = layout.PopupBounds.Y;
+            EdgeExpandHintSurface.Width = layout.PopupBounds.Width;
+            EdgeExpandHintSurface.Height = layout.PopupBounds.Height;
+            System.Windows.Controls.Canvas.SetLeft(EdgeExpandHintButton, layout.ButtonBounds.X - layout.PopupBounds.X);
+            System.Windows.Controls.Canvas.SetTop(EdgeExpandHintButton, layout.ButtonBounds.Y - layout.PopupBounds.Y);
+            if (layout.CompanionBounds.HasValue)
+            {
+                var companion = layout.CompanionBounds.Value;
+                var companionElement = hasExpansionHistory
+                    ? (FrameworkElement)EdgeExpandReturnButton
+                    : EdgeExpandHintLabel;
+                System.Windows.Controls.Canvas.SetLeft(companionElement, companion.X - layout.PopupBounds.X);
+                System.Windows.Controls.Canvas.SetTop(companionElement, companion.Y - layout.PopupBounds.Y);
+            }
+
+            EdgeExpandHintPopup.IsOpen = true;
+            _edgeExpandHintVisible = true;
+            if (showIntro) _edgeExpandHintIntroShownForBoardEntry = true;
+        }
+
+        /// <summary>优先沿边切向避让，再尝试进一步向内侧移动，避免遮挡工具栏。</summary>
         private Rect ResolveEdgeExpandHintOverlap(
-            Rect preferred, EdgeExpandDirection direction, double canvasW, double canvasH, double btnW, double btnH)
+            Rect preferred, EdgeExpandDirection direction, double canvasW, double canvasH)
         {
             var regions = GetEdgeExpandHintBlockedRegions();
-            if (regions.Count == 0 || !IntersectsAny(preferred, regions))
-                return preferred;
+            if (regions.Count == 0 || !IntersectsAny(preferred, regions)) return preferred;
 
-            foreach (var candidate in BuildEdgeExpandHintEscapeCandidates(preferred, direction, canvasW, canvasH, btnW, btnH))
+            foreach (var candidate in BuildEdgeExpandHintEscapeCandidates(preferred, direction, canvasW, canvasH))
             {
-                if (!IntersectsAny(candidate, regions))
-                    return candidate;
+                if (!IntersectsAny(candidate, regions)) return candidate;
             }
             return preferred;
         }
 
-        /// <summary>
-        /// 生成避让候选位置：
-        ///   1) 向内收缩——沿垂直于该边的方向往画布中心挪一个按钮身位，
-        ///      保持与书写位置的对齐（按钮悬在工具栏上方/内侧）；
-        ///   2) 沿边平移——交替向两侧挪 1~3 个身位，在工具栏之间的空隙停靠。
-        /// </summary>
         private static List<Rect> BuildEdgeExpandHintEscapeCandidates(
-            Rect preferred, EdgeExpandDirection direction, double canvasW, double canvasH, double btnW, double btnH)
+            Rect preferred, EdgeExpandDirection direction, double canvasW, double canvasH)
         {
             var list = new List<Rect>();
-
             bool verticalEdge = direction == EdgeExpandDirection.Left || direction == EdgeExpandDirection.Right;
             bool horizontalEdge = direction == EdgeExpandDirection.Top || direction == EdgeExpandDirection.Bottom;
+            var inward = GetEdgeExpandInwardVector(direction);
 
             if (verticalEdge || horizontalEdge)
             {
-                // 1) 向内收缩
-                double inward = (verticalEdge ? btnW : btnH) + EdgeExpandHintUiGap;
-                if (verticalEdge)
-                {
-                    var inwardX = direction == EdgeExpandDirection.Left
-                        ? EdgeExpandHintEdgeMargin + inward
-                        : canvasW - btnW - EdgeExpandHintEdgeMargin - inward;
-                    list.Add(new Rect(inwardX, preferred.Y, btnW, btnH));
-                }
-                else
-                {
-                    var inwardY = direction == EdgeExpandDirection.Top
-                        ? EdgeExpandHintEdgeMargin + inward
-                        : canvasH - btnH - EdgeExpandHintEdgeMargin - inward;
-                    list.Add(new Rect(preferred.X, inwardY, btnW, btnH));
-                }
-
-                // 2) 沿边平移：交替向两侧挪 1~3 个身位
-                double slide = (verticalEdge ? btnH : btnW) + EdgeExpandHintUiGap;
+                double slide = (verticalEdge ? preferred.Height : preferred.Width) + EdgeExpandHintUiGap;
                 for (int i = 1; i <= 3; i++)
                 {
                     foreach (double delta in new[] { -slide * i, slide * i })
                     {
-                        var r = verticalEdge
-                            ? new Rect(preferred.X, ClampHintY(preferred.Y + delta, canvasH, btnH), btnW, btnH)
-                            : new Rect(ClampHintX(preferred.X + delta, canvasW, btnW), preferred.Y, btnW, btnH);
-                        list.Add(r);
+                        list.Add(verticalEdge
+                            ? OffsetAndClampHintRect(preferred, 0, delta, canvasW, canvasH)
+                            : OffsetAndClampHintRect(preferred, delta, 0, canvasW, canvasH));
                     }
                 }
+
+                double inwardStep = Math.Min(
+                    verticalEdge ? preferred.Width : preferred.Height,
+                    EdgeExpandHintAnchorOffset);
+                list.Add(OffsetAndClampHintRect(
+                    preferred, inward.X * inwardStep, inward.Y * inwardStep, canvasW, canvasH));
             }
             else
             {
-                // 角部：沿两条相邻边各挪一个身位，再沿对角线向内挪一个身位
-                double dx = (direction == EdgeExpandDirection.TopLeft || direction == EdgeExpandDirection.BottomLeft) ? 1 : -1;
-                double dy = (direction == EdgeExpandDirection.TopLeft || direction == EdgeExpandDirection.TopRight) ? 1 : -1;
-                double stepX = btnW + EdgeExpandHintUiGap;
-                double stepY = btnH + EdgeExpandHintUiGap;
-
-                list.Add(new Rect(ClampHintX(preferred.X + dx * stepX, canvasW, btnW), preferred.Y, btnW, btnH));
-                list.Add(new Rect(preferred.X, ClampHintY(preferred.Y + dy * stepY, canvasH, btnH), btnW, btnH));
-                list.Add(new Rect(
-                    ClampHintX(preferred.X + dx * stepX, canvasW, btnW),
-                    ClampHintY(preferred.Y + dy * stepY, canvasH, btnH), btnW, btnH));
+                double stepX = Math.Min(preferred.Width, EdgeExpandHintAnchorOffset);
+                double stepY = Math.Min(preferred.Height, EdgeExpandHintAnchorOffset);
+                list.Add(OffsetAndClampHintRect(preferred, inward.X * stepX, 0, canvasW, canvasH));
+                list.Add(OffsetAndClampHintRect(preferred, 0, inward.Y * stepY, canvasW, canvasH));
+                list.Add(OffsetAndClampHintRect(preferred, inward.X * stepX, inward.Y * stepY, canvasW, canvasH));
             }
             return list;
         }
 
-        /// <summary>
-        /// 收集当前可见的、可能与提示按钮重叠的 UI 区域（画布坐标系）：
-        /// 白板底部三区工具栏、浮动工具栏、IdleMiniBar、PPT 侧边/底部导航、通知条。
-        /// 各元素不可见或未布局时自动跳过。
-        /// </summary>
+        private static Rect OffsetAndClampHintRect(
+            Rect preferred, double dx, double dy, double canvasW, double canvasH)
+        {
+            return new Rect(
+                ClampHintX(preferred.X + dx, canvasW, preferred.Width),
+                ClampHintY(preferred.Y + dy, canvasH, preferred.Height),
+                preferred.Width, preferred.Height);
+        }
+
+        /// <summary>收集当前可见的、可能与提示按钮重叠的 UI 区域（画布坐标系）。</summary>
         private List<Rect> GetEdgeExpandHintBlockedRegions()
         {
             var regions = new List<Rect>();
             if (inkCanvas == null) return regions;
 
-            AddBlockedRegion(ViewboxFloatingBar, regions);                       // 桌面批注浮动工具栏
-            AddBlockedRegion(IdleMiniBar, regions);                              // 闲置状态紧凑批注栏
-            AddBlockedRegion(BlackboardLeftSide, regions);                       // 白板左下角导航区
-            AddBlockedRegion(BlackboardCenterSide, regions);                     // 白板底部中间工具栏
-            AddBlockedRegion(BlackboardRightSide, regions);                      // 白板右下角导航区
-            AddBlockedRegion(LeftSidePanelForPPTNavigation, regions);            // PPT 左侧导航
-            AddBlockedRegion(RightSidePanelForPPTNavigation, regions);           // PPT 右侧导航
-            AddBlockedRegion(LeftBottomPanelForPPTNavigation, regions);          // PPT 左下导航
-            AddBlockedRegion(RightBottomPanelForPPTNavigation, regions);         // PPT 右下导航
-            AddBlockedRegion(GridNotifications, regions);                        // 底部通知条
+            AddBlockedRegion(ViewboxFloatingBar, regions);
+            AddBlockedRegion(IdleMiniBar, regions);
+            AddBlockedRegion(BlackboardLeftSide, regions);
+            AddBlockedRegion(BlackboardCenterSide, regions);
+            AddBlockedRegion(BlackboardRightSide, regions);
+            AddBlockedRegion(LeftSidePanelForPPTNavigation, regions);
+            AddBlockedRegion(RightSidePanelForPPTNavigation, regions);
+            AddBlockedRegion(LeftBottomPanelForPPTNavigation, regions);
+            AddBlockedRegion(RightBottomPanelForPPTNavigation, regions);
+            AddBlockedRegion(GridNotifications, regions);
             return regions;
         }
 
@@ -403,35 +464,95 @@ namespace Ink_Canvas
             return false;
         }
 
-        /// <summary>横向夹取提示按钮位置；画布过小时退化为边缘间隙本身，保证矩形合法。</summary>
-        private static double ClampHintX(double value, double canvasW, double btnW)
+        private static double ClampHintX(double value, double canvasW, double width)
             => Clamp(value, EdgeExpandHintEdgeMargin,
-                Math.Max(EdgeExpandHintEdgeMargin, canvasW - btnW - EdgeExpandHintEdgeMargin));
+                Math.Max(EdgeExpandHintEdgeMargin, canvasW - width - EdgeExpandHintEdgeMargin));
 
-        /// <summary>纵向夹取提示按钮位置；画布过小时退化为边缘间隙本身，保证矩形合法。</summary>
-        private static double ClampHintY(double value, double canvasH, double btnH)
+        private static double ClampHintY(double value, double canvasH, double height)
             => Clamp(value, EdgeExpandHintEdgeMargin,
-                Math.Max(EdgeExpandHintEdgeMargin, canvasH - btnH - EdgeExpandHintEdgeMargin));
+                Math.Max(EdgeExpandHintEdgeMargin, canvasH - height - EdgeExpandHintEdgeMargin));
 
-        /// <summary>根据方向生成对应的箭头文本（Unicode 几何字符，无需图片资源；单行胶囊样式）。</summary>
-        private static string BuildEdgeExpandHintGlyph(EdgeExpandDirection direction)
+        /// <summary>纯折角图标（类似 &gt;），不含箭杆；返回按钮使用相反角度指向回退方向。</summary>
+        internal static System.Windows.Shapes.Path BuildEdgeExpandHintChevron(EdgeExpandDirection direction)
         {
-            switch (direction)
+            var chevronGeometry = new PathGeometry(new[]
             {
-                case EdgeExpandDirection.Left: return "← 扩展";
-                case EdgeExpandDirection.Right: return "扩展 →";
-                case EdgeExpandDirection.Top: return "↑ 扩展";
-                case EdgeExpandDirection.Bottom: return "扩展 ↓";
-                case EdgeExpandDirection.TopLeft: return "↖ 扩展";
-                case EdgeExpandDirection.TopRight: return "↗ 扩展";
-                case EdgeExpandDirection.BottomLeft: return "↙ 扩展";
-                case EdgeExpandDirection.BottomRight: return "↘ 扩展";
-                default: return "扩展";
+                new PathFigure(new Point(-4, -6), new PathSegment[]
+                {
+                    new LineSegment(new Point(3, 0), true),
+                    new LineSegment(new Point(-4, 6), true)
+                }, false)
+            });
+            chevronGeometry.Freeze();
+            var chevron = new System.Windows.Shapes.Path
+            {
+                Width = 18,
+                Height = 18,
+                Stretch = Stretch.Uniform,
+                Data = chevronGeometry,
+                StrokeThickness = 2.2,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round,
+                Fill = Brushes.Transparent,
+                IsHitTestVisible = false,
+                Stroke = Brushes.White,
+                RenderTransformOrigin = new Point(0.5, 0.5),
+                RenderTransform = new RotateTransform(GetEdgeExpandChevronAngle(direction))
+            };
+            return chevron;
+        }
+
+        private static void UpdateEdgeExpandHintChevron(Button button, EdgeExpandDirection direction)
+        {
+            if (button.Content is not System.Windows.Shapes.Path icon)
+            {
+                icon = BuildEdgeExpandHintChevron(direction);
+                button.Content = icon;
+                // 直接绑定宿主按钮的 Foreground，避免独立 Popup 视觉根下的 DynamicResource 查找丢失。
+                icon.SetBinding(System.Windows.Shapes.Shape.StrokeProperty,
+                    new System.Windows.Data.Binding(nameof(Button.Foreground)) { Source = button });
+            }
+            else
+            {
+                ((RotateTransform)icon.RenderTransform).Angle = GetEdgeExpandChevronAngle(direction);
             }
         }
 
-        /// <summary>手动隐藏提示按钮（清空状态、停掉计时器）。</summary>
-        internal void HideEdgeExpandHint()
+        internal static double GetEdgeExpandChevronAngle(EdgeExpandDirection direction)
+        {
+            switch (direction)
+            {
+                case EdgeExpandDirection.Left: return 180;
+                case EdgeExpandDirection.Right: return 0;
+                case EdgeExpandDirection.Top: return -90;
+                case EdgeExpandDirection.Bottom: return 90;
+                case EdgeExpandDirection.TopLeft: return -135;
+                case EdgeExpandDirection.TopRight: return -45;
+                case EdgeExpandDirection.BottomLeft: return 135;
+                case EdgeExpandDirection.BottomRight: return 45;
+                default: return 0;
+            }
+        }
+
+        internal static EdgeExpandDirection GetOppositeEdgeExpandDirection(EdgeExpandDirection direction)
+        {
+            switch (direction)
+            {
+                case EdgeExpandDirection.Left: return EdgeExpandDirection.Right;
+                case EdgeExpandDirection.Right: return EdgeExpandDirection.Left;
+                case EdgeExpandDirection.Top: return EdgeExpandDirection.Bottom;
+                case EdgeExpandDirection.Bottom: return EdgeExpandDirection.Top;
+                case EdgeExpandDirection.TopLeft: return EdgeExpandDirection.BottomRight;
+                case EdgeExpandDirection.TopRight: return EdgeExpandDirection.BottomLeft;
+                case EdgeExpandDirection.BottomLeft: return EdgeExpandDirection.TopRight;
+                case EdgeExpandDirection.BottomRight: return EdgeExpandDirection.TopLeft;
+                default: return EdgeExpandDirection.None;
+            }
+        }
+
+        /// <summary>隐藏提示但默认保留扩展记录，自动隐藏后再次触发仍可返回。</summary>
+        internal void HideEdgeExpandHint(bool clearExpansionHistory = false)
         {
             try
             {
@@ -444,12 +565,18 @@ namespace Ink_Canvas
             _edgeExpandHintVisible = false;
             _edgeExpandHintAnchor = null;
             _edgeExpandHintDirection = EdgeExpandDirection.None;
+            _edgeExpandHintKeepIntroForSession = false;
+            if (clearExpansionHistory) ExpansionHistory?.Clear();
             StopEdgeExpandHintAutoHideTimer();
         }
 
-        /// <summary>
-        /// 重置自动隐藏计时器（用户停止书写一段时间后自动消失）。
-        /// </summary>
+        /// <summary>每次进入白板调用：重置首次文字说明，并清除不适用于新会话的返回记录。</summary>
+        internal void ResetEdgeExpandHintForBoardEntry()
+        {
+            _edgeExpandHintIntroShownForBoardEntry = false;
+            HideEdgeExpandHint(clearExpansionHistory: true);
+        }
+
         private void ResetEdgeExpandHintAutoHideTimer()
         {
             StopEdgeExpandHintAutoHideTimer();
@@ -478,22 +605,17 @@ namespace Ink_Canvas
             _edgeExpandHintAutoHideTimer?.Stop();
         }
 
-        /// <summary>悬停提示按钮时暂停自动隐藏，避免按钮在光标下突然消失。</summary>
         private void EdgeExpandHintButton_MouseEnter(object sender, MouseEventArgs e)
         {
             StopEdgeExpandHintAutoHideTimer();
         }
 
-        /// <summary>光标离开提示按钮后按设定时长重新开始自动隐藏倒计时。</summary>
         private void EdgeExpandHintButton_MouseLeave(object sender, MouseEventArgs e)
         {
             ResetEdgeExpandHintAutoHideTimer();
         }
 
-        /// <summary>
-        /// 点击事件：按方向一次性平移所有墨迹和图片元素，腾出新的书写空间。
-        /// 平移距离受 <see cref="Settings.Canvas.EdgeExpandTranslateStep"/> 控制。
-        /// </summary>
+        /// <summary>扩展后主按钮不关闭；记录实际平移并紧邻显示返回按钮，支持继续扩展。</summary>
         private void EdgeExpandHintButton_Click(object sender, RoutedEventArgs e)
         {
             try
@@ -506,7 +628,7 @@ namespace Ink_Canvas
                 }
 
                 var direction = _edgeExpandHintDirection;
-                if (direction == EdgeExpandDirection.None)
+                if (direction == EdgeExpandDirection.None || !_edgeExpandHintAnchor.HasValue)
                 {
                     HideEdgeExpandHint();
                     return;
@@ -514,10 +636,11 @@ namespace Ink_Canvas
 
                 var step = ClampTranslateStep(Settings.Canvas.EdgeExpandTranslateStep);
                 var (dx, dy) = DirectionToDelta(direction, step);
-
                 ApplyEdgeExpandTranslation(dx, dy);
+                ExpansionHistory.Push((direction, dx, dy));
                 MarkCurrentPageInkChanged();
-                HideEdgeExpandHint();
+                ShowEdgeExpandHint(_edgeExpandHintAnchor.Value, direction);
+                ResetEdgeExpandHintAutoHideTimer();
             }
             catch (Exception ex)
             {
@@ -526,11 +649,43 @@ namespace Ink_Canvas
             }
         }
 
-        /// <summary>把方向 + 步长映射成平移向量 dx/dy（坐标轴：右正、下正）。</summary>
-        private static (double dx, double dy) DirectionToDelta(EdgeExpandDirection direction, double step)
+        /// <summary>逐次逆转最近一次扩展；主扩展按钮始终保留，全部返回后仅隐藏返回按钮。</summary>
+        private void EdgeExpandReturnButton_Click(object sender, RoutedEventArgs e)
         {
-            // 按钮指向画布外侧 → 用户希望把当前书写位置往内挪，
-            // 把另一侧留作新的书写空间。例如 ← 按钮 → 内容向右平移（dx > 0）。
+            try
+            {
+                if (IsCurrentPageFrozen)
+                {
+                    TryBlockFrozenPageMutation("扩展画布");
+                    HideEdgeExpandHint();
+                    return;
+                }
+                if (ExpansionHistory.Count == 0
+                    || !_edgeExpandHintAnchor.HasValue
+                    || _edgeExpandHintDirection == EdgeExpandDirection.None)
+                {
+                    HideEdgeExpandHint();
+                    return;
+                }
+
+                var last = ExpansionHistory.Peek();
+                ApplyEdgeExpandTranslation(-last.Dx, -last.Dy);
+                ExpansionHistory.Pop();
+                MarkCurrentPageInkChanged();
+                ShowEdgeExpandHint(_edgeExpandHintAnchor.Value, _edgeExpandHintDirection);
+                ResetEdgeExpandHintAutoHideTimer();
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"边缘扩展返回操作失败: {ex.Message}", LogHelper.LogType.Error);
+                HideEdgeExpandHint();
+            }
+        }
+
+        /// <summary>把方向 + 步长映射成平移向量 dx/dy（坐标轴：右正、下正）。</summary>
+        internal static (double dx, double dy) DirectionToDelta(EdgeExpandDirection direction, double step)
+        {
+            // 按钮指向画布外侧 → 内容向另一侧平移，为当前书写位置腾出空间。
             switch (direction)
             {
                 case EdgeExpandDirection.Left: return (step, 0);
@@ -557,7 +712,6 @@ namespace Ink_Canvas
             var matrix = Matrix.Identity;
             matrix.Translate(dx, dy);
 
-            // 记录所有 stroke 的旧 / 新触点及实心几何历史（用于时间机器撤销）
             var history = new Dictionary<Stroke, Tuple<StylusPointCollection, StylusPointCollection>>();
             Dictionary<FilledGlyphStroke, Tuple<Geometry, Geometry>> geometryHistory = null;
             bool previousApplying = _isApplyingCanvasGesture;
@@ -596,7 +750,6 @@ namespace Ink_Canvas
                 _isApplyingCanvasGesture = previousApplying;
             }
 
-            // 同步平移 inkCanvas.Children 上的图片/媒体元素
             try
             {
                 TransformCanvasImages(matrix);
@@ -624,13 +777,11 @@ namespace Ink_Canvas
             }
         }
 
-        /// <summary>
-        /// 模式切换 / 关闭批注 / 翻页时调用，强制隐藏并清空状态。
-        /// </summary>
+        /// <summary>模式切换 / 关闭批注 / 翻页时调用，强制隐藏并清空状态。</summary>
         internal void SuspendAndHideEdgeExpandHint()
         {
             _edgeExpandHintSuspended = true;
-            HideEdgeExpandHint();
+            HideEdgeExpandHint(clearExpansionHistory: true);
         }
 
         /// <summary>恢复提示功能（在切回白板并允许书写时调用）。</summary>
@@ -638,8 +789,6 @@ namespace Ink_Canvas
         {
             _edgeExpandHintSuspended = false;
         }
-
-        // —— 工具方法 ——
 
         private static double Clamp(double value, double min, double max)
         {
@@ -650,7 +799,6 @@ namespace Ink_Canvas
 
         private static double ClampThreshold(double value)
         {
-            // 阈值合法区间 10..400 像素
             return Clamp(value <= 0 ? 60 : value, 10, 400);
         }
 

@@ -690,6 +690,9 @@
   <data name="Canvas_EdgeExpandHint_Button" xml:space="preserve">
     <value>扩大画布</value>
   </data>
+  <data name="Canvas_EdgeExpandHint_ReturnButton" xml:space="preserve">
+    <value>退回上一步</value>
+  </data>
   <data name="Canvas_EdgeExpandHint_Settings_Enable" xml:space="preserve">
     <value>写嗨了想往下写？自动提示要不要换块地方</value>
   </data>

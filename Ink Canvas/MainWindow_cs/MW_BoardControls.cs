@@ -191,7 +191,8 @@ namespace Ink_Canvas
             }
             // 只隐藏 hint，不暂停（ClearStrokes 在切换页面、保存加载时都会被调用，
             // 设置 _edgeExpandHintSuspended 会导致后续书写永远无法触发提示）。
-            HideEdgeExpandHint();
+            // 页面内容已被清空或替换，旧页面的扩展返回记录不能继续作用于新内容。
+            HideEdgeExpandHint(clearExpansionHistory: true);
 
             _currentCommitType = CommitReason.UserInput;
         }

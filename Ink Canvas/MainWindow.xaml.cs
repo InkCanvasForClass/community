@@ -2968,6 +2968,9 @@ namespace Ink_Canvas
 
         private void inkCanvas_PreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
         {
+            if (e.LeftButton == MouseButtonState.Pressed)
+                HandleEdgeExpandHintInputPoint(e.GetPosition(inkCanvas));
+
             if (inkCanvas?.EditingMode != InkCanvasEditingMode.EraseByStroke || e.LeftButton != MouseButtonState.Pressed)
                 return;
 
