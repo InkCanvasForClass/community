@@ -1098,10 +1098,6 @@ namespace Ink_Canvas
                                     UInk.IccShapeDescriptor.Commit(new StrokeCollection { stroke }, 4);
                                     circles.Add(new Circle(result.Centroid, result.ShapeWidth / 2.0, stroke));
                                     ReplaceStrokesSafely(result.StrokesToRemove, stroke, e.Stroke);
-                                    if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
-                                        LogHelper.WriteLogToFile(
-                                            $"[GeometryRecognition 2D/Correction] Circle replacement applied; diameter={result.ShapeWidth:0.#}.",
-                                            LogHelper.LogType.Info);
                                     newStrokes = new StrokeCollection();
                                 }
                             }
@@ -1239,10 +1235,6 @@ namespace Ink_Canvas
                                     }
 
                                     ReplaceStrokesSafely(result.StrokesToRemove, stroke, e.Stroke);
-                                    if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
-                                        LogHelper.WriteLogToFile(
-                                            $"[GeometryRecognition 2D/Correction] Ellipse replacement applied; axes={a:0.#}x{b:0.#}, rotation={(needRotation ? "yes" : "no")}.",
-                                            LogHelper.LogType.Info);
                                     GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
                                     newStrokes = new StrokeCollection();
                                 }
@@ -1281,10 +1273,6 @@ namespace Ink_Canvas
                                     stroke.AddPropertyData(Helpers.ModernInkAnalyzer.ShapeStrokePropertyGuid, true);
                                     UInk.IccShapeDescriptor.Recognize(stroke, UInk.IccShapeDescriptor.Tool.Polygon);
                                     ReplaceStrokesSafely(result.StrokesToRemove, stroke, e.Stroke);
-                                    if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
-                                        LogHelper.WriteLogToFile(
-                                            $"[GeometryRecognition 2D/Correction] Triangle replacement applied; vertices={p.Count}.",
-                                            LogHelper.LogType.Info);
                                     GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
                                     newStrokes = new StrokeCollection();
                                 }
@@ -1330,10 +1318,6 @@ namespace Ink_Canvas
                                     stroke.AddPropertyData(Helpers.ModernInkAnalyzer.ShapeStrokePropertyGuid, true);
                                     UInk.IccShapeDescriptor.Recognize(stroke, UInk.IccShapeDescriptor.Tool.Polygon);
                                     ReplaceStrokesSafely(result.StrokesToRemove, stroke, e.Stroke);
-                                    if (shapeMode == ShapeRecognitionEngineMode.GeometryRecognition)
-                                        LogHelper.WriteLogToFile(
-                                            $"[GeometryRecognition 2D/Correction] Quadrilateral replacement applied; vertices={p.Count}.",
-                                            LogHelper.LogType.Info);
                                     GridInkCanvasSelectionCover.Visibility = Visibility.Collapsed;
                                     newStrokes = new StrokeCollection();
                                 }
