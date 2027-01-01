@@ -3128,14 +3128,19 @@ namespace Ink_Canvas
             if (originalStrokes == null || originalStrokes.Count == 0 || a < 1e-3 || b < 1e-3)
                 return 0.0;
 
-            var raw = new List<Point>(256);
-            foreach (var s in originalStrokes)
+            // Sample each source stroke independently. Concatenating separate WPF
+            // strokes invents straight pen-up connectors that do not belong to the ink
+            // and can inflate the ellipse residual for valid multi-arc contours.
+            var pts = new List<Point>(256);
+            foreach (var stroke in originalStrokes)
             {
-                if (s?.StylusPoints == null) continue;
-                foreach (var sp in s.StylusPoints) raw.Add(sp.ToPoint());
+                if (stroke?.StylusPoints == null || stroke.StylusPoints.Count < 2)
+                    continue;
+                var raw = new List<Point>(stroke.StylusPoints.Count);
+                foreach (var point in stroke.StylusPoints)
+                    raw.Add(point.ToPoint());
+                pts.AddRange(SamplePointsByDistance(raw, 10.0));
             }
-            if (raw.Count < 2) return 0.0;
-            var pts = SamplePointsByDistance(raw, 10.0);
             if (pts.Count == 0) return 0.0;
 
             var cos = Math.Cos(-thetaRad);
