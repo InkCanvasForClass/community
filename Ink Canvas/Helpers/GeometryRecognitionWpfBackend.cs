@@ -242,12 +242,12 @@ namespace Ink_Canvas.Helpers
             RecognitionResult recognition,
             string activeStrokeId = null)
         {
-            if (recognition == null || recognition.Candidates.Count == 0)
+            if (snapshot == null || recognition == null)
                 return InkShapeRecognitionResult.Empty;
 
-            // Recognition and geometric fitting are owned by GeometryRecognition.
-            // This adapter only selects the active-stroke candidate and maps its
-            // immutable geometry back to the original WPF Stroke instances.
+            // Candidate generation, semantic classification, fitting and ranking
+            // belong to GeometryRecognition. This layer only filters for the active
+            // source stroke and maps the core's immutable geometry to WPF objects.
             var selected = recognition.Candidates
                 .Where(shape => shape.Dimension == GeometryDimension.TwoD)
                 .Where(shape => shape.Confidence >= Minimum2DConfidence)
@@ -259,11 +259,7 @@ namespace Ink_Canvas.Helpers
                     Shape = shape,
                     Sources = snapshot.ResolveSourceStrokes(shape)
                 })
-                .Where(item => item.Sources.Count > 0)
-                .OrderByDescending(item => IsSemantic2DShape(item.Shape.Kind))
-                .ThenByDescending(item => IsSpecific2DShape(item.Shape.Kind))
-                .ThenByDescending(item => item.Shape.Confidence)
-                .FirstOrDefault();
+                .FirstOrDefault(item => item.Sources.Count > 0);
 
             if (selected == null)
                 return InkShapeRecognitionResult.Empty;
@@ -271,14 +267,23 @@ namespace Ink_Canvas.Helpers
             var candidate = selected.Shape;
             var sourceStrokes = selected.Sources;
             IReadOnlyList<GeoPoint2> points;
+            GeoPoint2 centroid;
+            double width;
+            double height;
 
-            if ((candidate.Kind == ShapeKind.Circle || candidate.Kind == ShapeKind.Ellipse) &&
-                candidate.ConicGeometry != null)
+            if (candidate.Kind == ShapeKind.Circle || candidate.Kind == ShapeKind.Ellipse)
             {
-                // 0.4.0 returns validated conic parameters and five controls:
-                // center, +major, -major, +minor, -minor. The ink-correction
-                // contract expects four ordered axis endpoints.
+                // 0.4.0 carries the validated conic fit on the candidate. Never
+                // re-fit WPF StylusPoints or reconstruct circle/ellipse parameters here.
                 var conic = candidate.ConicGeometry;
+                if (conic == null || conic.ControlPoints == null ||
+                    conic.ControlPoints.Count != 5)
+                    return InkShapeRecognitionResult.Empty;
+
+                centroid = conic.Center;
+                // ConicGeometry controls are ordered: center, +major, -major,
+                // +minor, -minor. The legacy WPF correction contract expects
+                // -major, -minor, +major, +minor.
                 points = new[]
                 {
                     conic.ControlPoints[2],
@@ -286,146 +291,66 @@ namespace Ink_Canvas.Helpers
                     conic.ControlPoints[1],
                     conic.ControlPoints[3]
                 };
-                var associatedRoundStrokes = new StrokeCollection();
-                foreach (var stroke in sourceStrokes)
-                    if (stroke != null && !associatedRoundStrokes.Contains(stroke))
-                        associatedRoundStrokes.Add(stroke);
+                width = conic.MajorRadius * 2.0;
+                height = conic.MinorRadius * 2.0;
+            }
+            else
+            {
+                // Polygon vertices and triangle classifications come directly from
+                // the core. Do not add local closure, corner, triangle or simplification
+                // heuristics after the core has produced its ranked candidate.
+                points = candidate.Vertices.Count > 0
+                    ? candidate.Vertices
+                    : candidate.HotPoints;
+                if (points.Count < 2)
+                    return InkShapeRecognitionResult.Empty;
 
-                return new InkShapeRecognitionResult(
-                    MapShapeName(candidate.Kind),
-                    new WpfPoint(conic.Center.X, conic.Center.Y),
-                    snapshot.CreateFrozenPointCollection(points),
-                    conic.MajorRadius * 2.0,
-                    conic.MinorRadius * 2.0,
-                    associatedRoundStrokes);
+                bool quadrilateral =
+                    candidate.Kind == ShapeKind.Quadrilateral ||
+                    candidate.Kind == ShapeKind.Rectangle ||
+                    candidate.Kind == ShapeKind.Square ||
+                    candidate.Kind == ShapeKind.Parallelogram ||
+                    candidate.Kind == ShapeKind.Rhombus ||
+                    candidate.Kind == ShapeKind.Trapezoid;
+                if (quadrilateral && points.Count != 4)
+                    return InkShapeRecognitionResult.Empty;
+
+                double minX = points.Min(point => point.X);
+                double maxX = points.Max(point => point.X);
+                double minY = points.Min(point => point.Y);
+                double maxY = points.Max(point => point.Y);
+                centroid = new GeoPoint2((minX + maxX) / 2.0, (minY + maxY) / 2.0);
+                width = maxX - minX;
+                height = maxY - minY;
             }
 
-            // Polygon vertices come from the core topology model. Normalize only
-            // duplicate/collinear graph vertices for the existing WPF correction
-            // contract; do not infer or refit triangle/polygon geometry here.
-            points = IsPolygon2DShape(candidate.Kind)
-                ? candidate.Vertices
-                : candidate.HotPoints.Count >= 2
-                    ? candidate.HotPoints
-                    : candidate.Vertices;
-
-            if (points.Count < 2 ||
-                (IsQuadrilateral2DShape(candidate.Kind) && points.Count != 4))
+            if (!centroid.IsFinite || !IsFinite(width) || !IsFinite(height) ||
+                width <= 0 || height <= 0 || points.Any(point => !point.IsFinite))
                 return InkShapeRecognitionResult.Empty;
 
-            double minX = points.Min(point => point.X);
-            double maxX = points.Max(point => point.X);
-            double minY = points.Min(point => point.Y);
-            double maxY = points.Max(point => point.Y);
-            double width = maxX - minX;
-            double height = maxY - minY;
-            if (!IsFinite(width) || !IsFinite(height) || width <= 0 || height <= 0)
-                return InkShapeRecognitionResult.Empty;
-
-            var centroid = new WpfPoint((minX + maxX) / 2.0, (minY + maxY) / 2.0);
-            var hotPoints = snapshot.CreateFrozenPointCollection(points);
             var associatedStrokes = new StrokeCollection();
             foreach (var stroke in sourceStrokes)
                 if (stroke != null && !associatedStrokes.Contains(stroke))
                     associatedStrokes.Add(stroke);
 
-            string shapeName = MapShapeName(candidate.Kind);
-            if (shapeName == "Polygon" && hotPoints.Count == 4)
-                shapeName = "Quadrilateral";
-
             return new InkShapeRecognitionResult(
-                shapeName, centroid, hotPoints, width, height, associatedStrokes);
+                MapShapeName(candidate.Kind),
+                new WpfPoint(centroid.X, centroid.Y),
+                snapshot.CreateFrozenPointCollection(points),
+                width,
+                height,
+                associatedStrokes);
         }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
         private static WpfInkStrokeSnapshot CaptureWpfSnapshot(
             StrokeCollection sourceStrokes,
             Dispatcher ownerDispatcher)
         {
-            // The NuGet adapter owns stroke closure classification and immutable capture.
+            // Capture, closure classification and Stroke provenance are provided by
+            // the GeometryRecognition.Wpf 0.4.0 adapter. Community owns Dispatcher
+            // scheduling only; it does not override closure or resample input ink.
             return WpfInkStrokeAdapter.Capture(sourceStrokes, ownerDispatcher);
         }
-
-
-
-
-        private static bool IsSemantic2DShape(ShapeKind kind)
-        {
-            return kind != ShapeKind.Line &&
-                   kind != ShapeKind.DashedLine &&
-                   kind != ShapeKind.Polyline;
-        }
-
-        private static bool IsSpecific2DShape(ShapeKind kind)
-        {
-            return kind != ShapeKind.Polygon && kind != ShapeKind.RegularPolygon;
-        }
-
-        private static bool IsPolygon2DShape(ShapeKind kind)
-        {
-            switch (kind)
-            {
-                case ShapeKind.Triangle:
-                case ShapeKind.RightTriangle:
-                case ShapeKind.IsoscelesTriangle:
-                case ShapeKind.EquilateralTriangle:
-                case ShapeKind.Quadrilateral:
-                case ShapeKind.Rectangle:
-                case ShapeKind.Square:
-                case ShapeKind.Parallelogram:
-                case ShapeKind.Rhombus:
-                case ShapeKind.Trapezoid:
-                case ShapeKind.RegularPolygon:
-                case ShapeKind.Polygon:
-                    return true;
-                default:
-                    return false;
-            }
-        }
-
-        private static bool IsQuadrilateral2DShape(ShapeKind kind)
-        {
-            return kind == ShapeKind.Quadrilateral ||
-                   kind == ShapeKind.Rectangle ||
-                   kind == ShapeKind.Square ||
-                   kind == ShapeKind.Parallelogram ||
-                   kind == ShapeKind.Rhombus ||
-                   kind == ShapeKind.Trapezoid;
-        }
-
-        /// <summary>
-        /// Multi-stroke WPF contours often miss exact endpoint coincidence by a few
-        /// pixels. Snap only reciprocal, unambiguous endpoint pairs in the immutable
-        /// recognizer snapshot; original WPF strokes and their provenance remain intact.
-        /// This is intentionally WPF-specific and does not alter saved/rendered ink.
-        /// </summary>
-
-
-
-
-
 
         private static string MapShapeName(ShapeKind kind)
         {
