@@ -70,6 +70,7 @@ namespace Ink_Canvas
 
             UpdateGeometryConstructionHandleOverlay(strokes, descriptor);
             UpdateSelectionDisplay();
+            MarkCurrentPageInkChanged();
         }
 
         /// <summary>
