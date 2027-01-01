@@ -699,6 +699,20 @@ namespace Ink_Canvas
                                                        inkCanvas.Strokes.Contains(straightStrokeForHandwritingKey)
                                 ? straightStrokeForHandwritingKey
                                 : e.Stroke;
+                            if (ShapeRecognitionRouter.FromSettingsInt(Settings.InkToShape.ShapeRecognitionEngine) ==
+                                    ShapeRecognitionEngineMode.GeometryRecognition &&
+                                geometryActiveStroke != null &&
+                                inkCanvas.Strokes.Contains(geometryActiveStroke) &&
+                                !newStrokes.Contains(geometryActiveStroke))
+                            {
+                                newStrokes.Add(geometryActiveStroke);
+                                while (newStrokes.Count > maxShapeContext)
+                                {
+                                    int removeIndex = newStrokes.IndexOf(geometryActiveStroke) == 0 ? 1 : 0;
+                                    newStrokes.RemoveAt(removeIndex);
+                                }
+                            }
+
                             var geometryResult = InkGeometryRecognitionResult.Empty;
                             try
                             {
@@ -976,7 +990,7 @@ namespace Ink_Canvas
                             {
                                 var strokeReco = new StrokeCollection();
                                 result = shapeMode == ShapeRecognitionEngineMode.GeometryRecognition
-                                    ? await GeometryRecognitionWpfBackend.Recognize2DAsync(newStrokes, e.Stroke).ConfigureAwait(true)
+                                    ? await GeometryRecognitionWpfBackend.Recognize2DAsync(newStrokes, geometryActiveStroke).ConfigureAwait(true)
                                     : await InkRecognizeHelper.RecognizeShapeUnifiedAsync(newStrokes, shapeMode).ConfigureAwait(true);
                                 for (var i = newStrokes.Count - 1; i >= 0; i--)
                                 {
@@ -984,7 +998,7 @@ namespace Ink_Canvas
                                     var newResult = shapeMode == ShapeRecognitionEngineMode.GeometryRecognition
                                         ? await GeometryRecognitionWpfBackend.Recognize2DAsync(
                                             strokeReco,
-                                            strokeReco.Contains(e.Stroke) ? e.Stroke : null).ConfigureAwait(true)
+                                            strokeReco.Contains(geometryActiveStroke) ? geometryActiveStroke : null).ConfigureAwait(true)
                                         : await InkRecognizeHelper.RecognizeShapeUnifiedAsync(strokeReco, shapeMode).ConfigureAwait(true);
                                     if (newResult.IsSuccess &&
                                         (newResult.ShapeName == "Circle" || newResult.ShapeName == "Ellipse"))
