@@ -34,12 +34,19 @@ mc:Ignorable="d">
                     <controls:GeometryButton x:Name="ImageDrawParabola1" IconSource="{DynamicResource DrawShapeImageSource.Parabola}" Label="{x:Static props:GeometryStrings.DrawParabola}" />
                     <controls:GeometryButton x:Name="ImageDrawParabolaWithFocalPoint" IconSource="{DynamicResource DrawShapeImageSource.ParabolaWithFocalPoint}" IconRotation="90" Label="{x:Static props:GeometryStrings.DrawParabolaWithFocal}" />
                     <controls:GeometryButton x:Name="ImageDrawParabola2" IconSource="{DynamicResource DrawShapeImageSource.Parabola}" IconRotation="90" Label="{x:Static props:GeometryStrings.DrawParabola2}" />
+                    <controls:GeometryButton x:Name="ImageDrawSine" IconSource="{DynamicResource DrawShapeImageSource.Sine}" Label="{x:Static props:GeometryStrings.DrawSine}" />
+                    <controls:GeometryButton x:Name="ImageDrawCosine" IconSource="{DynamicResource DrawShapeImageSource.Cosine}" Label="{x:Static props:GeometryStrings.DrawCosine}" />
+                    <controls:GeometryButton x:Name="ImageDrawTangent" IconSource="{DynamicResource DrawShapeImageSource.Tangent}" Label="{x:Static props:GeometryStrings.DrawTangent}" />
                 </ikw:SimpleStackPanel>
                 <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="6">
                     <controls:GeometryButton x:Name="BoardImageDrawCuboid" IconSource="{DynamicResource GeoIconCuboid}" Label="{x:Static props:GeometryStrings.DrawCuboid}" />
                     <controls:GeometryButton x:Name="BoardImageDrawRectangle" IconSource="{DynamicResource GeoIconRectangle}" Label="{x:Static props:GeometryStrings.DrawSquare}" />
                     <controls:GeometryButton x:Name="BoardImageDrawCylinder" IconSource="{DynamicResource GeoIconCylinder}" Label="{x:Static props:GeometryStrings.DrawCylinder}" />
                     <controls:GeometryButton x:Name="BoardImageDrawCone" IconSource="{DynamicResource GeoIconCone}" Label="{x:Static props:GeometryStrings.DrawCone}" />
+                    <controls:GeometryButton x:Name="BoardImageDrawSphere" IconSource="{DynamicResource DrawShapeImageSource.Sphere}" Label="{x:Static props:GeometryStrings.DrawSphere}" />
+                    <controls:GeometryButton x:Name="BoardImageDrawFrustum" IconSource="{DynamicResource DrawShapeImageSource.Frustum}" Label="{x:Static props:GeometryStrings.DrawFrustum}" />
+                    <controls:GeometryButton x:Name="BoardImageDrawPrism" IconSource="{DynamicResource DrawShapeImageSource.Prism}" Label="{x:Static props:GeometryStrings.DrawPrism}" />
+                    <controls:GeometryButton x:Name="BoardImageDrawPyramid" IconSource="{DynamicResource DrawShapeImageSource.Pyramid}" Label="{x:Static props:GeometryStrings.DrawPyramid}" />
                     <ikw:SimpleStackPanel x:Name="CircleCenterRow" Orientation="Horizontal" Height="38" Spacing="8"
                                           
                                           VerticalAlignment="Center">
@@ -51,37 +58,7 @@ mc:Ignorable="d">
                                          MinWidth="0" OnContent="" OffContent="" />
                     </ikw:SimpleStackPanel>
                 </ikw:SimpleStackPanel>
-                <ikw:SimpleStackPanel Orientation="Horizontal" Spacing="8">
-                    <Button x:Name="OpenGeometryConstructionButtonControl"
-                            Content="参数化几何工具（画布绘制）"
-                            MinWidth="220"
-                            Height="36">
-                        <Button.ContextMenu>
-                            <ContextMenu>
-                                <MenuItem Header="二维直角坐标系" Tag="Coordinate2D" />
-                                <MenuItem Header="三维坐标系" Tag="Coordinate3D" />
-                                <MenuItem Header="正弦函数图像" Tag="Sine" />
-                                <MenuItem Header="余弦函数图像" Tag="Cosine" />
-                                <MenuItem Header="正切函数图像" Tag="Tangent" />
-                                <Separator />
-                                <MenuItem Header="椭圆（中心、长轴、焦点）" Tag="Ellipse" />
-                                <MenuItem Header="抛物线（顶点、焦点）" Tag="Parabola" />
-                                <MenuItem Header="双曲线（中心、顶点、共轭轴）" Tag="Hyperbola" />
-                                <Separator />
-                                <MenuItem Header="圆柱" Tag="Cylinder" />
-                                <MenuItem Header="圆锥" Tag="Cone" />
-                                <MenuItem Header="圆台" Tag="Frustum" />
-                                <MenuItem Header="球体" Tag="Sphere" />
-                                <MenuItem Header="棱柱" Tag="Prism" />
-                                <MenuItem Header="棱锥" Tag="Pyramid" />
-                                <MenuItem Header="长方体" Tag="Box" />
-                            </ContextMenu>
-                        </Button.ContextMenu>
-                    </Button>
-                    <TextBlock Text="构建坐标系、函数曲线、圆锥曲线及立体几何"
-                               VerticalAlignment="Center"
-                               Foreground="{DynamicResource FloatingBarForegroundBrush}" />
-                </ikw:SimpleStackPanel>
+                
             </ikw:SimpleStackPanel>
         </ContentControl>
     </Grid>
