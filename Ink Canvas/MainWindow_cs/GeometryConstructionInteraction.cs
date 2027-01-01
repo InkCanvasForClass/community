@@ -353,6 +353,7 @@ namespace Ink_Canvas
             if (_selectedGeometryConstructionDescriptor != null)
                 UpdateGeometryConstructionHandleOverlay(
                     _selectedGeometryConstructionStrokes, _selectedGeometryConstructionDescriptor);
+            UpdateSelectionDisplay();
         }
     }
 }
