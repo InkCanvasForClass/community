@@ -958,39 +958,6 @@ namespace Ink_Canvas.Helpers
             return WpfInkStrokeAdapter.Capture(sourceStrokes, ownerDispatcher, captureOptions);
         }
 
-        private static bool TryBuildEllipseAxisHotPoints(
-            WpfInkStrokeSnapshot snapshot,
-            IReadOnlyList<GeometryRecognition.InkStroke> normalizedStrokes,
-            RecognitionResult recognition,
-            string activeStrokeId)
-        {
-            string input = string.Join(", ", normalizedStrokes.Take(20).Select(stroke =>
-                $"{stroke.Id}:{stroke.Points.Count}p/{(stroke.IsClosed ? "closed" : "open")}"));
-            string candidates = recognition.Candidates.Count == 0
-                ? "none"
-                : string.Join(" | ", recognition.Candidates.Take(16).Select(shape =>
-                    $"{shape.Dimension}/{shape.Kind}={shape.Confidence:P1}" +
-                    $" src={shape.SourceStrokes.Count} v={shape.Vertices.Count}" +
-                    $" hp={shape.HotPoints.Count} e={shape.Edges.Count}" +
-                    (string.IsNullOrWhiteSpace(shape.Diagnostic) ? "" : $" [{shape.Diagnostic}]")));
-
-            var d = recognition.Diagnostics;
-            string diagnostics = d == null
-                ? "diagnostics=off"
-                : $"graph={d.GraphVertexCount}v/{d.GraphEdgeCount}e/{d.GraphConnectedComponentCount}cc" +
-                  $", cycles={d.TwoDCycleCount}, cycleStates={d.TwoDCycleSearchVisitedStates}" +
-                  $", line={d.TwoDLinearStrokeCount}/{d.TwoDStrokeCount}" +
-                  $", circleFits={d.TwoDCircleFitAttempts}, ellipseFits={d.TwoDEllipseFitAttempts}" +
-                  $", ellipsePreflight={d.TwoDEllipsePreflightAcceptedCount}/{d.TwoDEllipsePreflightCount}" +
-                  $", ellipseReject={d.TwoDEllipsePreflightTooFewPointsRejectCount}few/" +
-                  $"{d.TwoDEllipsePreflightDegenerateRejectCount}deg/" +
-                  $"{d.TwoDEllipsePreflightAngularCoverageRejectCount}coverage" +
-                  $", curvatureReject={d.TwoDEllipseCurvatureRejectCount}" +
-                  $", suppressed={d.TwoDContourAlternativeSuppressionCount}" +
-                  $", arcLoops={d.TwoDArcEndpointLoopCount}" +
-                  $", build={d.GraphBuildTotalMilliseconds:0.0}ms, 2D={d.TwoDRecognitionMilliseconds:0.0}ms";
-
-        }
 
         private static bool TryBuildEllipseAxisHotPoints(
             IReadOnlyList<Stroke> sourceStrokes,
