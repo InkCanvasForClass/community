@@ -23,6 +23,8 @@ namespace InkCanvas.ReleaseManager.ViewModels
             new DeveloperPlatformAuthService();
         private readonly CredentialStore _developerCredentialStore =
             new CredentialStore(DeveloperPlatformCredentialTarget);
+        private readonly TelemetryHistoryCache _telemetryHistoryCache =
+            new TelemetryHistoryCache();
         private DeveloperPlatformClient _developerClient;
         private DeveloperPlatformUser _developerUser;
         private DeveloperPlatformSoftware _developerSoftware;
@@ -48,8 +50,21 @@ namespace InkCanvas.ReleaseManager.ViewModels
         private string _recentTelemetryOperatingSystemFilter = string.Empty;
         private string _recentTelemetryCountText = string.Empty;
         private bool _hasMoreRecentTelemetry;
+        private bool _canLoadOlderRecentTelemetry;
         private int _recentTelemetryVisibleCount = RecentTelemetryPageSize;
+        private int? _recentTelemetryNextPage;
+        private long _recentTelemetryServerTotalCount;
         private bool _suppressRecentTelemetryRefresh;
+        private CancellationTokenSource _recentTelemetryReloadCts;
+        private CancellationTokenSource _telemetryHistorySyncCts;
+        private bool _hasFullRecentTelemetryCache;
+        private bool _isSyncingTelemetryHistory;
+        private bool _useFullHistoryMetrics;
+        private List<DeveloperTelemetryIssue> _lastTelemetryIssues =
+            new List<DeveloperTelemetryIssue>();
+        private string _telemetryRawTotalText = string.Empty;
+        private string _telemetryCacheStatusText = string.Empty;
+        private string _telemetryTotalMetricLabel = string.Empty;
 
         internal DeveloperPlatformClient DeveloperClient => _developerClient;
         internal DeveloperPlatformAuthService DeveloperAuth => _developerAuthService;
@@ -167,6 +182,7 @@ namespace InkCanvas.ReleaseManager.ViewModels
                     !_suppressRecentTelemetryRefresh)
                 {
                     RefreshRecentTelemetryView(resetPage: true);
+                    ScheduleRecentTelemetryServerReload();
                 }
             }
         }
@@ -193,6 +209,7 @@ namespace InkCanvas.ReleaseManager.ViewModels
                     !_suppressRecentTelemetryRefresh)
                 {
                     RefreshRecentTelemetryView(resetPage: true);
+                    ScheduleRecentTelemetryServerReload();
                 }
             }
         }
@@ -206,6 +223,7 @@ namespace InkCanvas.ReleaseManager.ViewModels
                     !_suppressRecentTelemetryRefresh)
                 {
                     RefreshRecentTelemetryView(resetPage: true);
+                    ScheduleRecentTelemetryServerReload();
                 }
             }
         }
@@ -219,6 +237,7 @@ namespace InkCanvas.ReleaseManager.ViewModels
                     !_suppressRecentTelemetryRefresh)
                 {
                     RefreshRecentTelemetryView(resetPage: true);
+                    ScheduleRecentTelemetryServerReload();
                 }
             }
         }
@@ -246,6 +265,30 @@ namespace InkCanvas.ReleaseManager.ViewModels
         {
             get => _hasMoreRecentTelemetry;
             private set => SetProperty(ref _hasMoreRecentTelemetry, value);
+        }
+
+        public bool CanLoadOlderRecentTelemetry
+        {
+            get => _canLoadOlderRecentTelemetry;
+            private set => SetProperty(ref _canLoadOlderRecentTelemetry, value);
+        }
+
+        public string TelemetryRawTotalText
+        {
+            get => _telemetryRawTotalText;
+            private set => SetProperty(ref _telemetryRawTotalText, value ?? string.Empty);
+        }
+
+        public string TelemetryCacheStatusText
+        {
+            get => _telemetryCacheStatusText;
+            private set => SetProperty(ref _telemetryCacheStatusText, value ?? string.Empty);
+        }
+
+        public string TelemetryTotalMetricLabel
+        {
+            get => _telemetryTotalMetricLabel;
+            private set => SetProperty(ref _telemetryTotalMetricLabel, value ?? string.Empty);
         }
 
         public string DeveloperPlatformSiteUrl => Settings.DeveloperPlatformSiteUrl;
@@ -466,10 +509,10 @@ namespace InkCanvas.ReleaseManager.ViewModels
                         dataType: "trace");
                 Task<List<DeveloperTelemetryIssue>> issuesTask =
                     _developerClient.GetTelemetryIssuesAsync(softwareId);
-                Task<List<DeveloperTelemetryDataRow>> recentTask =
-                    _developerClient.GetRecentTelemetryAsync(
+                Task<DeveloperTelemetryDataBatch> recentTask =
+                    _developerClient.GetRecentTelemetryBatchAsync(
                         softwareId,
-                        RecentTelemetryFetchLimit);
+                        limit: RecentTelemetryFetchLimit);
                 await Task.WhenAll(
                     totalStatsTask,
                     traceStatsTask,
@@ -479,7 +522,15 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 DeveloperTelemetryStats totalStats = await totalStatsTask;
                 DeveloperTelemetryStats traceStats = await traceStatsTask;
                 List<DeveloperTelemetryIssue> issues = await issuesTask;
-                List<DeveloperTelemetryDataRow> recent = await recentTask;
+                DeveloperTelemetryDataBatch recentBatch = await recentTask;
+                List<DeveloperTelemetryDataRow> recent = recentBatch.Items;
+                _lastTelemetryIssues = issues?.ToList() ??
+                                       new List<DeveloperTelemetryIssue>();
+                _recentTelemetryNextPage = recentBatch.NextPage;
+                _recentTelemetryServerTotalCount = recentBatch.TotalCount;
+                TelemetryRawTotalText = Loc.Format(
+                    "Telemetry_RawTotal",
+                    recentBatch.TotalCount.ToString("N0", CultureInfo.InvariantCulture));
                 DateTimeOffset activityCutoff =
                     traceStats.ActivityWindowStart ?? DateTimeOffset.UtcNow.Date.AddDays(-30);
                 string[] rawVersions = (traceStats.VersionDistribution ??
@@ -584,6 +635,7 @@ namespace InkCanvas.ReleaseManager.ViewModels
                     statusParts.Add(versionNormalizationNote);
                 TelemetryStatusText = string.Join(" ", statusParts);
                 SaveDeveloperPlatformSession();
+                await RefreshTelemetryHistoryCacheAsync(softwareId);
                 return null;
             }
             catch (DeveloperPlatformException ex) when (ex.IsAuthenticationFailure)
@@ -599,6 +651,248 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 TelemetryStatusText = Loc.Format("Telemetry_LoadFailed", ex.Message);
                 return ex.Message;
             }
+        }
+
+        private async Task RefreshTelemetryHistoryCacheAsync(string softwareId)
+        {
+            TelemetryHistorySnapshot snapshot =
+                await _telemetryHistoryCache.LoadLatestAsync(softwareId);
+            long previousCount = 0;
+            if (snapshot != null && snapshot.Entries.Count > 0)
+            {
+                previousCount = snapshot.Manifest.TotalCount;
+                ApplyFullTelemetrySnapshot(softwareId, snapshot);
+            }
+            if (_isSyncingTelemetryHistory)
+                return;
+            StartTelemetryHistorySync(
+                softwareId,
+                incremental: snapshot != null && snapshot.Entries.Count > 0,
+                previousCount);
+        }
+
+        private void StartTelemetryHistorySync(
+            string softwareId,
+            bool incremental,
+            long previousCount)
+        {
+            _isSyncingTelemetryHistory = true;
+            _telemetryHistorySyncCts?.Cancel();
+            _telemetryHistorySyncCts = new CancellationTokenSource();
+            CancellationToken cancellationToken = _telemetryHistorySyncCts.Token;
+            TelemetryCacheStatusText = Loc.Get(
+                incremental
+                    ? "Telemetry_HistoryChecking"
+                    : "Telemetry_HistorySyncingInitial");
+            var progress = new Progress<TelemetryHistorySyncProgress>(value =>
+            {
+                TelemetryCacheStatusText = Loc.Format(
+                    incremental
+                        ? "Telemetry_HistoryCheckingNew"
+                        : "Telemetry_HistorySyncing",
+                    value.Received.ToString("N0", CultureInfo.InvariantCulture),
+                    Math.Max(value.Received, value.EstimatedTotal)
+                        .ToString("N0", CultureInfo.InvariantCulture));
+            });
+            _ = RunTelemetryHistorySyncAsync(
+                softwareId,
+                incremental,
+                previousCount,
+                progress,
+                cancellationToken);
+        }
+
+        private async Task RunTelemetryHistorySyncAsync(
+            string softwareId,
+            bool incremental,
+            long previousCount,
+            IProgress<TelemetryHistorySyncProgress> progress,
+            CancellationToken cancellationToken)
+        {
+            try
+            {
+                TelemetryHistorySnapshot snapshot = incremental
+                    ? await _telemetryHistoryCache.UpdateLatestAsync(
+                        _developerClient,
+                        softwareId,
+                        progress,
+                        cancellationToken)
+                    : await _telemetryHistoryCache.SyncAsync(
+                        _developerClient,
+                        softwareId,
+                        progress,
+                        cancellationToken);
+                if (cancellationToken.IsCancellationRequested || snapshot == null)
+                    return;
+                ApplyFullTelemetrySnapshot(softwareId, snapshot);
+                long added = Math.Max(0, snapshot.Manifest.TotalCount - previousCount);
+                if (!incremental || snapshot.Manifest.ChainDepth == 1)
+                {
+                    TelemetryCacheStatusText = Loc.Format(
+                        "Telemetry_HistoryCached",
+                        snapshot.Manifest.TotalCount.ToString(
+                            "N0",
+                            CultureInfo.InvariantCulture),
+                        snapshot.Manifest.FetchedAtUtc.ToLocalTime().ToString(
+                            "yyyy-MM-dd HH:mm",
+                            CultureInfo.InvariantCulture));
+                }
+                else if (added > 0)
+                {
+                    TelemetryCacheStatusText = Loc.Format(
+                        "Telemetry_HistoryIncremental",
+                        added.ToString("N0", CultureInfo.InvariantCulture),
+                        snapshot.Manifest.TotalCount.ToString(
+                            "N0",
+                            CultureInfo.InvariantCulture));
+                }
+                else
+                {
+                    TelemetryCacheStatusText = Loc.Format(
+                        "Telemetry_HistoryNoChanges",
+                        snapshot.Manifest.TotalCount.ToString(
+                            "N0",
+                            CultureInfo.InvariantCulture));
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Disconnect or a newer sync replaced this operation.
+            }
+            catch (Exception ex)
+            {
+                TelemetryCacheStatusText = Loc.Format(
+                    "Telemetry_HistorySyncFailed",
+                    ex.Message);
+            }
+            finally
+            {
+                _isSyncingTelemetryHistory = false;
+            }
+        }
+
+        private void ApplyFullTelemetrySnapshot(
+            string softwareId,
+            TelemetryHistorySnapshot snapshot)
+        {
+            var traceRecords = new List<DeveloperTelemetryTraceRecord>();
+            foreach (TelemetryHistoryCacheEntry entry in snapshot.Entries)
+            {
+                if (!string.Equals(
+                        entry.DataType,
+                        "trace",
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                traceRecords.Add(new DeveloperTelemetryTraceRecord
+                {
+                    Version = entry.Version,
+                    Channel = entry.Channel,
+                    DeviceId = entry.DeviceId,
+                    OperatingSystem = entry.OperatingSystem
+                });
+            }
+            TelemetryTraceAggregate aggregate =
+                TelemetryTraceAggregator.Aggregate(traceRecords);
+            var syntheticStats = new DeveloperTelemetryStats
+            {
+                TotalCount = snapshot.Manifest.TotalCount,
+                UniqueDevices = aggregate.UniqueDeviceCount,
+                VersionDistribution = aggregate.Versions
+                    .Select(pair => new TelemetryDistributionItem
+                    {
+                        Label = pair.Key,
+                        NumericValue = pair.Value.ReportCount,
+                        ValueText = FormatTelemetryValue(pair.Value.ReportCount)
+                    })
+                    .ToList(),
+                EnvironmentDistribution = snapshot.Entries
+                    .GroupBy(
+                        entry => string.IsNullOrWhiteSpace(entry.Environment)
+                            ? "unknown"
+                            : entry.Environment,
+                        StringComparer.OrdinalIgnoreCase)
+                    .Select(group => new TelemetryDistributionItem
+                    {
+                        Label = group.Key,
+                        NumericValue = group.Count(),
+                        ValueText = FormatTelemetryValue(group.Count())
+                    })
+                    .ToList(),
+                OsDistribution = aggregate.OperatingSystems
+                    .Select(pair => new TelemetryDistributionItem
+                    {
+                        Label = pair.Key,
+                        NumericValue = pair.Value.ReportCount,
+                        ValueText = FormatTelemetryValue(pair.Value.ReportCount)
+                    })
+                    .ToList()
+            };
+
+            _useFullHistoryMetrics = true;
+            _hasFullRecentTelemetryCache = true;
+            _recentTelemetryNextPage = null;
+            _recentTelemetryServerTotalCount = snapshot.Manifest.TotalCount;
+            TelemetryRawTotalText = Loc.Format(
+                "Telemetry_RawTotalCached",
+                snapshot.Manifest.TotalCount.ToString(
+                    "N0",
+                    CultureInfo.InvariantCulture));
+            ApplyTelemetry(
+                syntheticStats,
+                _lastTelemetryIssues,
+                Array.Empty<DeveloperTelemetryDataRow>(),
+                aggregate,
+                snapshot.Manifest.TotalCount);
+
+            string[] releaseTags = Releases
+                .Where(release => !release.Draft && !release.IsAlias)
+                .Select(release => release.TagName)
+                .ToArray();
+            var normalizationNotes = new List<string>();
+            var cachedRows = new List<TelemetryDataRowViewModel>(
+                snapshot.Entries.Count);
+            foreach (TelemetryHistoryCacheEntry entry in snapshot.Entries)
+            {
+                TelemetryVersionMapping mapping =
+                    TelemetryVersionNormalizer.Normalize(entry.Version, releaseTags);
+                string displayVersion = ResolveTelemetryDisplayVersion(
+                    mapping,
+                    normalizationNotes);
+                var row = new DeveloperTelemetryDataRow
+                {
+                    Id = entry.Id,
+                    DataType = entry.DataType,
+                    Version = entry.Version,
+                    Environment = entry.Environment,
+                    DeviceId = entry.DeviceId,
+                    OperatingSystem = entry.OperatingSystem,
+                    Channel = entry.Channel,
+                    Timestamp = entry.Timestamp,
+                    Content = string.Empty,
+                    ContentPreview = entry.ContentPreview
+                };
+                TelemetryHistoryCacheEntry captured = entry;
+                Func<string> loader = () => _telemetryHistoryCache.LoadPageContent(
+                    softwareId,
+                    string.IsNullOrWhiteSpace(captured.SnapshotId)
+                        ? snapshot.Manifest.SnapshotId
+                        : captured.SnapshotId,
+                    captured.Page,
+                    captured.PageFile,
+                    captured.Id);
+                cachedRows.Add(new TelemetryDataRowViewModel(
+                    row,
+                    displayVersion,
+                    loader,
+                    entry.ContentPreview,
+                    entry.HasDetails));
+            }
+            _allRecentTelemetry.Clear();
+            _allRecentTelemetry.AddRange(cachedRows);
+            RebuildRecentTelemetryFilterOptions();
+            RefreshRecentTelemetryView(resetPage: true);
         }
 
         private void ApplyAnnouncements(IReadOnlyList<DeveloperAnnouncement> announcements)
@@ -958,8 +1252,14 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 uniqueDeviceCount.ToString("N0", CultureInfo.InvariantCulture);
             TelemetryIssueCountText =
                 TelemetryIssues.Count.ToString("N0", CultureInfo.InvariantCulture);
+            TelemetryTotalMetricLabel = Loc.Get(
+                _useFullHistoryMetrics
+                    ? "Telemetry_MetricArchiveTotal"
+                    : "Telemetry_MetricTotal");
             TelemetrySummaryText = Loc.Format(
-                "Telemetry_Summary",
+                _useFullHistoryMetrics
+                    ? "Telemetry_SummaryFullHistory"
+                    : "Telemetry_Summary",
                 TelemetryTotalText,
                 TelemetryUniqueDevicesText,
                 TelemetryIssueCountText);
@@ -996,14 +1296,21 @@ namespace InkCanvas.ReleaseManager.ViewModels
             RecentTelemetryVersionOptions.Add(new TelemetryFilterOption(string.Empty, allLabel));
             var versionComparer = Comparer<string>.Create(
                 TelemetryVersionNormalizer.CompareVersions);
-            foreach (string version in _allRecentTelemetry
-                         .Select(row => row.Version)
-                         .Where(value => !string.IsNullOrWhiteSpace(value))
-                         .Distinct(StringComparer.OrdinalIgnoreCase)
-                         .OrderByDescending(value => value, versionComparer))
+            foreach (var versionOption in _allRecentTelemetry
+                         .Where(row => !string.IsNullOrWhiteSpace(row.Version))
+                         .GroupBy(row => row.Version, StringComparer.OrdinalIgnoreCase)
+                         .Select(group => new
+                         {
+                             Label = group.Key,
+                             Value = group
+                                 .Select(row => row.RawVersion)
+                                 .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ??
+                                 group.Key
+                         })
+                         .OrderByDescending(item => item.Label, versionComparer))
             {
                 RecentTelemetryVersionOptions.Add(
-                    new TelemetryFilterOption(version, version));
+                    new TelemetryFilterOption(versionOption.Value, versionOption.Label));
             }
 
             RecentTelemetryEnvironmentOptions.Clear();
@@ -1066,12 +1373,18 @@ namespace InkCanvas.ReleaseManager.ViewModels
             foreach (TelemetryDataRowViewModel row in matched.Take(_recentTelemetryVisibleCount))
                 RecentTelemetry.Add(row);
 
+            long platformMatchCount = _hasFullRecentTelemetryCache
+                ? matched.Count
+                : _recentTelemetryServerTotalCount;
             RecentTelemetryCountText = Loc.Format(
                 "Telemetry_RecentCount",
                 RecentTelemetry.Count,
                 matched.Count,
-                _allRecentTelemetry.Count);
+                _allRecentTelemetry.Count,
+                platformMatchCount);
             HasMoreRecentTelemetry = RecentTelemetry.Count < matched.Count;
+            CanLoadOlderRecentTelemetry =
+                !_hasFullRecentTelemetryCache && _recentTelemetryNextPage.HasValue;
         }
 
         internal void LoadMoreRecentTelemetry()
@@ -1080,6 +1393,113 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 return;
             _recentTelemetryVisibleCount += RecentTelemetryPageSize;
             RefreshRecentTelemetryView(resetPage: false);
+        }
+
+        internal async Task LoadOlderRecentTelemetryAsync()
+        {
+            if (!_recentTelemetryNextPage.HasValue ||
+                _hasFullRecentTelemetryCache ||
+                IsDemoMode ||
+                !IsDeveloperPlatformConnected ||
+                _developerClient == null)
+            {
+                return;
+            }
+            try
+            {
+                DeveloperTelemetryDataBatch batch =
+                    await _developerClient.GetRecentTelemetryBatchAsync(
+                        Settings.DeveloperSoftwareId,
+                        limit: RecentTelemetryFetchLimit,
+                        startPage: _recentTelemetryNextPage.Value,
+                        dataType: _recentTelemetryDataTypeFilter,
+                        version: _recentTelemetryVersionFilter,
+                        environment: _recentTelemetryEnvironmentFilter,
+                        search: _recentTelemetryDeviceFilter);
+                var knownIds = new HashSet<string>(
+                    _allRecentTelemetry
+                        .Select(row => row.Id)
+                        .Where(id => !string.IsNullOrWhiteSpace(id)),
+                    StringComparer.OrdinalIgnoreCase);
+                foreach (DeveloperTelemetryDataRow row in batch.Items)
+                {
+                    if (!string.IsNullOrWhiteSpace(row.Id) && !knownIds.Add(row.Id))
+                        continue;
+                    _allRecentTelemetry.Add(CreateRecentTelemetryRow(row));
+                }
+                _recentTelemetryNextPage = batch.NextPage;
+                _recentTelemetryServerTotalCount = batch.TotalCount;
+                RefreshRecentTelemetryView(resetPage: false);
+            }
+            catch (Exception ex)
+            {
+                TelemetryStatusText = Loc.Format("Telemetry_RecentLoadFailed", ex.Message);
+            }
+        }
+
+        private void ScheduleRecentTelemetryServerReload()
+        {
+            if (_suppressRecentTelemetryRefresh ||
+                _hasFullRecentTelemetryCache ||
+                IsDemoMode ||
+                !IsDeveloperPlatformConnected ||
+                _developerClient == null)
+            {
+                return;
+            }
+            _recentTelemetryReloadCts?.Cancel();
+            _recentTelemetryReloadCts = new CancellationTokenSource();
+            _ = ReloadRecentTelemetryFromServerAsync(_recentTelemetryReloadCts.Token);
+        }
+
+        private async Task ReloadRecentTelemetryFromServerAsync(
+            CancellationToken cancellationToken)
+        {
+            try
+            {
+                await Task.Delay(350, cancellationToken);
+                DeveloperTelemetryDataBatch batch =
+                    await _developerClient.GetRecentTelemetryBatchAsync(
+                        Settings.DeveloperSoftwareId,
+                        limit: RecentTelemetryFetchLimit,
+                        startPage: 1,
+                        dataType: _recentTelemetryDataTypeFilter,
+                        version: _recentTelemetryVersionFilter,
+                        environment: _recentTelemetryEnvironmentFilter,
+                        search: _recentTelemetryDeviceFilter,
+                        cancellationToken: cancellationToken);
+                if (cancellationToken.IsCancellationRequested)
+                    return;
+                _allRecentTelemetry.Clear();
+                foreach (DeveloperTelemetryDataRow row in batch.Items)
+                    _allRecentTelemetry.Add(CreateRecentTelemetryRow(row));
+                _recentTelemetryNextPage = batch.NextPage;
+                _recentTelemetryServerTotalCount = batch.TotalCount;
+                RefreshRecentTelemetryView(resetPage: true);
+            }
+            catch (OperationCanceledException)
+            {
+                // A newer filter value superseded this request.
+            }
+            catch (Exception ex)
+            {
+                if (!cancellationToken.IsCancellationRequested)
+                    TelemetryStatusText = Loc.Format("Telemetry_RecentFilterFailed", ex.Message);
+            }
+        }
+
+        private TelemetryDataRowViewModel CreateRecentTelemetryRow(
+            DeveloperTelemetryDataRow row)
+        {
+            string[] releaseTags = Releases
+                .Where(release => !release.Draft && !release.IsAlias)
+                .Select(release => release.TagName)
+                .ToArray();
+            var notes = new List<string>();
+            TelemetryVersionMapping mapping =
+                TelemetryVersionNormalizer.Normalize(row.Version, releaseTags);
+            string displayVersion = ResolveTelemetryDisplayVersion(mapping, notes);
+            return new TelemetryDataRowViewModel(row, displayVersion);
         }
 
         internal static bool MatchesRecentTelemetryFilter(
@@ -1100,7 +1520,8 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 return false;
             }
             if (!string.IsNullOrWhiteSpace(versionFilter) &&
-                !string.Equals(row.Version, versionFilter, StringComparison.OrdinalIgnoreCase))
+                !string.Equals(row.Version, versionFilter, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(row.RawVersion, versionFilter, StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }
@@ -1232,6 +1653,10 @@ namespace InkCanvas.ReleaseManager.ViewModels
 
         private void ClearTelemetryCollections()
         {
+            _telemetryHistorySyncCts?.Cancel();
+            _hasFullRecentTelemetryCache = false;
+            _isSyncingTelemetryHistory = false;
+            _useFullHistoryMetrics = false;
             VersionDistribution.Clear();
             ChannelDistribution.Clear();
             EnvironmentDistribution.Clear();
@@ -1240,6 +1665,7 @@ namespace InkCanvas.ReleaseManager.ViewModels
             _allRecentTelemetry.Clear();
             RecentTelemetry.Clear();
             _suppressRecentTelemetryRefresh = true;
+            _recentTelemetryReloadCts?.Cancel();
             RecentTelemetryTypeOptions.Clear();
             RecentTelemetryVersionOptions.Clear();
             RecentTelemetryEnvironmentOptions.Clear();
@@ -1258,8 +1684,14 @@ namespace InkCanvas.ReleaseManager.ViewModels
             OnPropertyChanged(nameof(RecentTelemetryOperatingSystemFilter));
             _suppressRecentTelemetryRefresh = false;
             _recentTelemetryVisibleCount = RecentTelemetryPageSize;
+            _recentTelemetryNextPage = null;
+            _recentTelemetryServerTotalCount = 0;
             HasMoreRecentTelemetry = false;
-            RecentTelemetryCountText = Loc.Format("Telemetry_RecentCount", 0, 0, 0);
+            CanLoadOlderRecentTelemetry = false;
+            TelemetryRawTotalText = string.Empty;
+            TelemetryCacheStatusText = string.Empty;
+            TelemetryTotalMetricLabel = Loc.Get("Telemetry_MetricTotal");
+            RecentTelemetryCountText = Loc.Format("Telemetry_RecentCount", 0, 0, 0, 0);
         }
 
         private void SaveDeveloperPlatformSession()
@@ -1298,6 +1730,13 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 Name = Settings.DeveloperServiceName,
                 Role = "owner"
             };
+            _recentTelemetryNextPage = null;
+            _recentTelemetryServerTotalCount = state.RecentTelemetry.Count;
+            _useFullHistoryMetrics = false;
+            _hasFullRecentTelemetryCache = false;
+            TelemetryRawTotalText = Loc.Format("Telemetry_RawTotal", "82,579");
+            TelemetryCacheStatusText = string.Empty;
+            TelemetryTotalMetricLabel = Loc.Get("Telemetry_MetricTotal");
             ApplyTelemetry(state.TelemetryStats, state.TelemetryIssues, state.RecentTelemetry);
             ApplyDeveloperAccount();
             IsDeveloperPlatformConnected = true;

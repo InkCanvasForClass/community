@@ -1960,7 +1960,7 @@
                                             <TextBlock Text="{Binding TelemetryTotalText}"
                                                        FontSize="24"
                                                        FontWeight="SemiBold" />
-                                            <TextBlock Text="{loc:Loc Telemetry_MetricTotal}"
+                                            <TextBlock Text="{Binding TelemetryTotalMetricLabel}"
                                                        Style="{StaticResource MutedText}" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="2">
@@ -1976,6 +1976,16 @@
                                                Margin="0,12,0,0"
                                                TextWrapping="Wrap"
                                                Style="{StaticResource MutedText}" />
+                                    <TextBlock Text="{Binding TelemetryRawTotalText}"
+                                               Margin="0,4,0,0"
+                                               TextWrapping="Wrap"
+                                               Style="{StaticResource MutedText}"
+                                               FontSize="11.5" />
+                                    <TextBlock Text="{Binding TelemetryCacheStatusText}"
+                                               Margin="0,2,0,0"
+                                               TextWrapping="Wrap"
+                                               Style="{StaticResource MutedText}"
+                                               FontSize="11.5" />
 
                                     <Grid Margin="0,16,0,0">
                                         <Grid.ColumnDefinitions>
@@ -2322,6 +2332,11 @@
                                                                       SelectedValue="{Binding RecentTelemetryEnvironmentFilter, Mode=TwoWay}" />
                                                         </StackPanel>
                                                     </Grid>
+                                                    <TextBlock Text="{loc:Loc Telemetry_FilterScopeNote}"
+                                                               Margin="0,8,0,0"
+                                                               TextWrapping="Wrap"
+                                                               Style="{StaticResource MutedText}"
+                                                               FontSize="10.5" />
                                                 </StackPanel>
                                             </Border>
                                             <ItemsControl ItemsSource="{Binding RecentTelemetry}"
@@ -2396,12 +2411,19 @@
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>
-                                            <Button Content="{loc:Loc Telemetry_LoadMore}"
-                                                    HorizontalAlignment="Center"
-                                                    Margin="0,6,0,0"
-                                                    Style="{StaticResource SecondaryButton}"
-                                                    Visibility="{Binding HasMoreRecentTelemetry, Converter={StaticResource BoolToVisibility}}"
-                                                    Click="LoadMoreRecentTelemetryButton_Click" />
+                                            <StackPanel Orientation="Horizontal"
+                                                        HorizontalAlignment="Center"
+                                                        Margin="0,6,0,0">
+                                                <Button Content="{loc:Loc Telemetry_LoadMore}"
+                                                        Style="{StaticResource SecondaryButton}"
+                                                        Visibility="{Binding HasMoreRecentTelemetry, Converter={StaticResource BoolToVisibility}}"
+                                                        Click="LoadMoreRecentTelemetryButton_Click" />
+                                                <Button Content="{loc:Loc Telemetry_LoadOlder}"
+                                                        Margin="8,0,0,0"
+                                                        Style="{StaticResource SecondaryButton}"
+                                                        Visibility="{Binding CanLoadOlderRecentTelemetry, Converter={StaticResource BoolToVisibility}}"
+                                                        Click="LoadOlderRecentTelemetryButton_Click" />
+                                            </StackPanel>
                                         </StackPanel>
                                     </Grid>
                                 </StackPanel>

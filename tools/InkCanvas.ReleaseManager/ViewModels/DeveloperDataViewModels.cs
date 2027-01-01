@@ -174,12 +174,20 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 WriteIndented = true,
                 Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
             };
+        private string _fullContent = string.Empty;
+        private readonly Func<string> _fullContentLoader;
 
         internal TelemetryDataRowViewModel(
             DeveloperTelemetryDataRow row,
-            string versionOverride = null)
+            string versionOverride = null,
+            Func<string> fullContentLoader = null,
+            string cachedPreview = null,
+            bool? cachedHasDetails = null)
         {
+            _fullContentLoader = fullContentLoader;
+            Id = row.Id ?? string.Empty;
             DataType = row.DataType ?? string.Empty;
+            RawVersion = row.Version ?? string.Empty;
             Version = string.IsNullOrWhiteSpace(versionOverride)
                 ? row.Version ?? string.Empty
                 : versionOverride;
@@ -187,15 +195,25 @@ namespace InkCanvas.ReleaseManager.ViewModels
             DeviceId = row.DeviceId ?? string.Empty;
             OperatingSystem = row.OperatingSystem ?? string.Empty;
             Timestamp = row.Timestamp;
-            string content = !string.IsNullOrWhiteSpace(row.Content)
-                ? row.Content
-                : row.ContentPreview ?? string.Empty;
-            FullContent = FormatDetailContent(content);
-            string compact = CollapseWhitespace(content);
-            ContentPreview = compact.Length > PreviewLength
-                ? compact.Substring(0, PreviewLength - 1) + "…"
-                : compact;
-            HasDetails = compact.Length > PreviewLength;
+            if (!string.IsNullOrWhiteSpace(row.Content))
+            {
+                _fullContent = FormatDetailContent(row.Content);
+                ContentPreview = BuildPreview(row.Content, out bool hasDetails);
+                HasDetails = hasDetails;
+            }
+            else if (!string.IsNullOrWhiteSpace(cachedPreview))
+            {
+                ContentPreview = cachedPreview;
+                HasDetails = cachedHasDetails ??
+                             cachedPreview.EndsWith("…", StringComparison.Ordinal);
+            }
+            else
+            {
+                ContentPreview = BuildPreview(
+                    row.ContentPreview ?? string.Empty,
+                    out bool hasDetails);
+                HasDetails = hasDetails;
+            }
             TimestampText = row.Timestamp.HasValue
                 ? row.Timestamp.Value.ToLocalTime().ToString(
                     "MM-dd HH:mm:ss",
@@ -209,13 +227,15 @@ namespace InkCanvas.ReleaseManager.ViewModels
             };
         }
 
+        public string Id { get; }
         public string DataType { get; }
+        public string RawVersion { get; }
         public string Version { get; }
         public string Environment { get; }
         public string DeviceId { get; }
         public string OperatingSystem { get; }
         public DateTimeOffset? Timestamp { get; }
-        public string FullContent { get; }
+        public string FullContent => _fullContent ?? string.Empty;
         public string ContentPreview { get; }
         public bool HasDetails { get; }
         public string TimestampText { get; }
@@ -225,6 +245,24 @@ namespace InkCanvas.ReleaseManager.ViewModels
                 " · ",
                 new[] { Version, Environment, OperatingSystem, DeviceId }
                     .Where(value => !string.IsNullOrWhiteSpace(value)));
+
+        internal string GetFullContent()
+        {
+            if (!string.IsNullOrWhiteSpace(_fullContent))
+                return _fullContent;
+            if (_fullContentLoader != null)
+                _fullContent = FormatDetailContent(_fullContentLoader());
+            return _fullContent ?? string.Empty;
+        }
+
+        internal static string BuildPreview(string content, out bool hasDetails)
+        {
+            string compact = CollapseWhitespace(content);
+            hasDetails = compact.Length > PreviewLength;
+            return hasDetails
+                ? compact.Substring(0, PreviewLength - 1) + "…"
+                : compact;
+        }
 
         internal static string FormatDetailContent(string content)
         {

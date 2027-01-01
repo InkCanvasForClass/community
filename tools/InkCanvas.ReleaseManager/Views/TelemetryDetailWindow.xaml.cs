@@ -10,7 +10,7 @@ namespace InkCanvas.ReleaseManager.Views
             : this(
                 Loc.Get("Telemetry_DetailTitle"),
                 row.MetaText + " \u00b7 " + row.TimestampText,
-                row.FullContent)
+                row.GetFullContent())
         {
         }
 

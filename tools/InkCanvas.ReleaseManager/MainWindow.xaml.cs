@@ -259,6 +259,11 @@ namespace InkCanvas.ReleaseManager
             _viewModel.LoadMoreRecentTelemetry();
         }
 
+        private async void LoadOlderRecentTelemetryButton_Click(object sender, RoutedEventArgs e)
+        {
+            await _viewModel.LoadOlderRecentTelemetryAsync();
+        }
+
         private void OpenDeveloperAnnouncementsButton_Click(object sender, RoutedEventArgs e)
         {
             OpenUrl(_viewModel.DeveloperAnnouncementsUrl);

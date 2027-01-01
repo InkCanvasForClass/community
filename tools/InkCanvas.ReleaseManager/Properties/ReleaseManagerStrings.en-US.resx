@@ -374,12 +374,21 @@
   <data name="Telemetry_FilterDataType" xml:space="preserve"><value>Data type</value></data>
   <data name="Telemetry_FilterDevice" xml:space="preserve"><value>Device ID / keyword</value></data>
   <data name="Telemetry_FilterEnvironment" xml:space="preserve"><value>Environment</value></data>
+  <data name="Telemetry_FilterScopeNote" xml:space="preserve"><value>Device ID/keyword, data type, version, and environment query the full platform; Windows version and time filter currently loaded records.</value></data>
   <data name="Telemetry_FilterTime" xml:space="preserve"><value>Time range</value></data>
   <data name="Telemetry_FilterVersion" xml:space="preserve"><value>Version</value></data>
   <data name="Telemetry_FilterWindows" xml:space="preserve"><value>Windows version</value></data>
   <data name="Telemetry_HistoricalMergedNote" xml:space="preserve"><value>{0} merged from historical data</value></data>
   <data name="Telemetry_HistoricalMergedVersion" xml:space="preserve"><value>{0} (historical combined)</value></data>
   <data name="Telemetry_HistoricalVersionNormalized" xml:space="preserve"><value>Telemetry versions corrected from release history: {0}</value></data>
+  <data name="Telemetry_HistoryCached" xml:space="preserve"><value>Full-history cache ready: {0} records (updated {1})</value></data>
+  <data name="Telemetry_HistoryChecking" xml:space="preserve"><value>Checking the platform for new reports…</value></data>
+  <data name="Telemetry_HistoryCheckingNew" xml:space="preserve"><value>Checking for new reports: {0} new records read</value></data>
+  <data name="Telemetry_HistoryIncremental" xml:space="preserve"><value>Incrementally loaded {0} new records; cache contains {1}</value></data>
+  <data name="Telemetry_HistoryNoChanges" xml:space="preserve"><value>No new platform records; local cache contains {0}</value></data>
+  <data name="Telemetry_HistorySyncFailed" xml:space="preserve"><value>Full-history cache sync failed: {0}</value></data>
+  <data name="Telemetry_HistorySyncing" xml:space="preserve"><value>Reading full history into the local cache: {0} / {1}</value></data>
+  <data name="Telemetry_HistorySyncingInitial" xml:space="preserve"><value>Reading full history into the local cache for the first time…</value></data>
   <data name="Telemetry_IssueCount" xml:space="preserve"><value>{0} occurrences</value></data>
   <data name="Telemetry_IssueCrashFileTitle" xml:space="preserve"><value>Crash log · {0}</value></data>
   <data name="Telemetry_IssueCrashTitle" xml:space="preserve"><value>Crash log</value></data>
@@ -396,19 +405,26 @@
   <data name="Telemetry_LastSeen" xml:space="preserve"><value>last seen {0}</value></data>
   <data name="Telemetry_LoadFailed" xml:space="preserve"><value>Telemetry load failed: {0}</value></data>
   <data name="Telemetry_LoadMore" xml:space="preserve"><value>Load more</value></data>
+  <data name="Telemetry_LoadOlder" xml:space="preserve"><value>Load 500 older records</value></data>
+  <data name="Telemetry_MetricArchiveTotal" xml:space="preserve"><value>All-time raw reports</value></data>
   <data name="Telemetry_MetricDevices" xml:space="preserve"><value>Unique devices</value></data>
   <data name="Telemetry_MetricIssues" xml:space="preserve"><value>Issue clusters</value></data>
-  <data name="Telemetry_MetricTotal" xml:space="preserve"><value>Total reports</value></data>
+  <data name="Telemetry_MetricTotal" xml:space="preserve"><value>Window reports</value></data>
   <data name="Telemetry_NotConnected" xml:space="preserve"><value>Developer platform not connected</value></data>
   <data name="Telemetry_OpenWebsite" xml:space="preserve"><value>Open developer platform</value></data>
   <data name="Telemetry_OsDistribution" xml:space="preserve"><value>OS distribution</value></data>
   <data name="Telemetry_PartialStatus" xml:space="preserve"><value>Telemetry updated, but the software list could not be read: {0}</value></data>
-  <data name="Telemetry_RecentCount" xml:space="preserve"><value>Showing {0} / {1} matched / {2} loaded</value></data>
+  <data name="Telemetry_RawTotal" xml:space="preserve"><value>The platform archive contains {0} raw records; the summary cards use the platform's current statistics window.</value></data>
+  <data name="Telemetry_RawTotalCached" xml:space="preserve"><value>Loaded {0} full-history records from local cache, sorted newest first.</value></data>
+  <data name="Telemetry_RecentCount" xml:space="preserve"><value>Showing {0} / local matches {1} / loaded {2} / platform matches {3}</value></data>
+  <data name="Telemetry_RecentFilterFailed" xml:space="preserve"><value>Platform filter failed: {0}</value></data>
+  <data name="Telemetry_RecentLoadFailed" xml:space="preserve"><value>Failed to load older telemetry: {0}</value></data>
   <data name="Telemetry_RecentTitle" xml:space="preserve"><value>Recent reports</value></data>
   <data name="Telemetry_ReconnectRequired" xml:space="preserve"><value>The developer platform session expired. Connect again.</value></data>
   <data name="Telemetry_ReportCountShort" xml:space="preserve"><value>{0} reports</value></data>
   <data name="Telemetry_SoftwareStatus" xml:space="preserve"><value>{0} · {1}</value></data>
-  <data name="Telemetry_Summary" xml:space="preserve"><value>{0} total reports · {1} unique devices · {2} issue clusters</value></data>
+  <data name="Telemetry_Summary" xml:space="preserve"><value>{0} window reports · {1} unique devices · {2} issue clusters</value></data>
+  <data name="Telemetry_SummaryFullHistory" xml:space="preserve"><value>{0} all-time raw reports · {1} unique devices · {2} issue clusters</value></data>
   <data name="Telemetry_SyncedStatus" xml:space="preserve"><value>Telemetry synchronized from dev-api.dy.ci.</value></data>
   <data name="Telemetry_Time1h" xml:space="preserve"><value>Last hour</value></data>
   <data name="Telemetry_Time24h" xml:space="preserve"><value>Last 24 hours</value></data>

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -41,6 +42,7 @@ namespace InkCanvas.ReleaseManager.Tests
             Run("telemetry unique-device aggregation", TestTelemetryTraceAggregation);
             Run("telemetry detail preview and formatting", TestTelemetryDetailFormatting);
             Run("recent telemetry paging and filtering", TestRecentTelemetryPagingAndFilters);
+            Run("telemetry full cache and incremental sync", TestTelemetryHistoryCache);
             Run("telemetry version normalization and sorting", TestTelemetryVersionNormalization);
             Run("demo developer platform data", TestDemoDeveloperData);
             Run("update migration simulation from 1.8.1.0+", TestUpdateMigrationSimulation);
@@ -923,9 +925,11 @@ namespace InkCanvas.ReleaseManager.Tests
                     requestedTargets.Add(target);
                     if (!target.StartsWith("/api/telemetry/data/", StringComparison.Ordinal))
                         return LoopbackHttpResponse.Text("Not found", 404);
+                    bool olderPage = target.Contains("page=6", StringComparison.Ordinal);
                     bool secondPage = target.Contains("page=2", StringComparison.Ordinal);
-                    int start = secondPage ? 100 : 0;
+                    int start = olderPage ? 6000 : secondPage ? 100 : 0;
                     int count = secondPage ? 50 : 100;
+                    long total = olderPage ? 82_579 : 150;
                     string rows = string.Join(
                         ",",
                         Enumerable.Range(start, count).Select(index =>
@@ -934,7 +938,8 @@ namespace InkCanvas.ReleaseManager.Tests
                             "\"environment\":\"prod\",\"device_id\":\"dev-" + index +
                             "\",\"timestamp\":\"2026-12-31T23:00:00Z\"," +
                             "\"content\":{\"id\":\"dev-" + index + "\",\"ok\":true}}"));
-                    return JsonResponse("{\"count\":150,\"results\":[" + rows + "]}");
+                    return JsonResponse(
+                        "{\"count\":" + total + ",\"results\":[" + rows + "]}");
                 },
                 CancellationToken.None);
 
@@ -955,6 +960,27 @@ namespace InkCanvas.ReleaseManager.Tests
             Check(rows[0].Id == "0" && rows[149].Id == "149" &&
                   rows[149].DeviceId == "dev-149",
                 "paginated recent telemetry should preserve order and device extraction");
+
+            DeveloperTelemetryDataBatch filteredBatch = client.GetRecentTelemetryBatchAsync(
+                    "7ee6a502",
+                    limit: 100,
+                    startPage: 6,
+                    dataType: "trace",
+                    version: "1.8.1.13-preview1",
+                    environment: "prod",
+                    search: "Device-A1")
+                .GetAwaiter()
+                .GetResult();
+            string filteredTarget = requestedTargets[requestedTargets.Count - 1];
+            Check(filteredBatch.TotalCount == 82_579 &&
+                  filteredBatch.Items.Count == 100 &&
+                  filteredBatch.NextPage == 7 &&
+                  filteredTarget.Contains("page=6", StringComparison.Ordinal) &&
+                  filteredTarget.Contains("data_type=trace", StringComparison.Ordinal) &&
+                  filteredTarget.Contains("version=1.8.1.13-preview1", StringComparison.Ordinal) &&
+                  filteredTarget.Contains("environment=prod", StringComparison.Ordinal) &&
+                  filteredTarget.Contains("search=Device-A1", StringComparison.Ordinal),
+                "platform filtering should send supported filters and continue older pages");
 
             DateTimeOffset now = new DateTimeOffset(
                 2027,
@@ -1034,6 +1060,190 @@ namespace InkCanvas.ReleaseManager.Tests
                       "Windows 10",
                       now),
                 "Windows version filter should exclude other operating systems");
+        }
+
+        private static void TestTelemetryHistoryCache()
+        {
+            int port = GetFreePort();
+            string baseUrl = "http://127.0.0.1:" + port + "/api";
+            string cacheRoot = Path.Combine(
+                Path.GetTempPath(),
+                "InkCanvas.ReleaseManager.CacheTests",
+                Guid.NewGuid().ToString("N"));
+            bool hasNewRecords = false;
+            int requestCount = 0;
+            using var server = new LoopbackHttpServer(
+                port,
+                request =>
+                {
+                    requestCount++;
+                    string target = request.Target ?? string.Empty;
+                    if (!target.StartsWith("/api/telemetry/data/", StringComparison.Ordinal))
+                        return LoopbackHttpResponse.Text("Not found", 404);
+                    int page = ReadQueryInt(target, "page", 1);
+                    int pageSize = ReadQueryInt(target, "page_size", 100);
+                    int total = hasNewRecords ? 252 : 250;
+                    var ids = new List<int>();
+                    if (hasNewRecords)
+                    {
+                        ids.Add(1001);
+                        ids.Add(1000);
+                    }
+                    for (int id = 249; id >= 0; id--)
+                        ids.Add(id);
+                    int offset = (page - 1) * pageSize;
+                    if (offset >= ids.Count)
+                    {
+                        return new LoopbackHttpResponse
+                        {
+                            StatusCode = 404,
+                            ReasonPhrase = "Not Found",
+                            ContentType = "application/json",
+                            Body = "{\"detail\":\"invalid page\"}"
+                        };
+                    }
+                    var rows = new List<string>();
+                    for (int index = offset;
+                         index < Math.Min(ids.Count, offset + pageSize);
+                         index++)
+                    {
+                        int id = ids[index];
+                        DateTimeOffset baseTime = new DateTimeOffset(
+                                2027,
+                                1,
+                                1,
+                                0,
+                                0,
+                                0,
+                                TimeSpan.Zero)
+                            ;
+                        DateTimeOffset recordTime = id >= 1000
+                            ? baseTime.AddMinutes(-(1001 - id))
+                            : baseTime.AddMinutes(-10 - (249 - id));
+                        string timestamp = recordTime.ToString(
+                            "O",
+                            CultureInfo.InvariantCulture);
+                        rows.Add(
+                            "{\"id\":" + id +
+                            ",\"data_type\":\"trace\",\"version\":\"1.8.1.13\"," +
+                            "\"environment\":\"prod\",\"device_id\":\"\"," +
+                            "\"timestamp\":\"" + timestamp + "\"," +
+                            "\"content\":{\"id\":\"dev-" + id +
+                            "\",\"update_channel\":\"Preview\",\"os\":\"Windows 11\"}}");
+                    }
+                    bool hasNext = offset + pageSize < total;
+                    string next = hasNext
+                        ? "\"next\":\"http://127.0.0.1/api/telemetry/data/?page=" +
+                          (page + 1) + "\""
+                        : "\"next\":null";
+                    return JsonResponse(
+                        "{\"count\":" + total + "," + next +
+                        ",\"results\":[" + string.Join(",", rows) + "]}");
+                },
+                CancellationToken.None);
+
+            try
+            {
+                var client = new DeveloperPlatformClient(baseUrl);
+                client.SetCredentials("fresh-token", string.Empty);
+                var cache = new TelemetryHistoryCache(cacheRoot);
+
+                TelemetryHistorySnapshot initial = cache.SyncAsync(
+                        client,
+                        "7ee6a502",
+                        null)
+                    .GetAwaiter()
+                    .GetResult();
+                Check(initial.Entries.Count == 250 &&
+                      initial.Manifest.TotalCount == 250 &&
+                      initial.Manifest.ChainDepth == 1 &&
+                      initial.Entries[0].Id == "249" &&
+                      initial.Entries[249].Id == "0",
+                    "full cache sync should store every page and sort by time descending");
+                TelemetryHistoryCacheEntry oldEntry = initial.Entries[0];
+                string oldContent = cache.LoadPageContent(
+                    "7ee6a502",
+                    oldEntry.SnapshotId,
+                    oldEntry.Page,
+                    oldEntry.PageFile,
+                    oldEntry.Id);
+                Check(oldContent.Contains("dev-249", StringComparison.Ordinal),
+                    "cached records should lazily load full content from their page blob");
+
+                hasNewRecords = true;
+                requestCount = 0;
+                TelemetryHistorySnapshot incremental = cache.UpdateLatestAsync(
+                        client,
+                        "7ee6a502",
+                        null)
+                    .GetAwaiter()
+                    .GetResult();
+                Check(requestCount == 1 &&
+                      incremental.Entries.Count == 252 &&
+                      incremental.Manifest.ChainDepth == 2 &&
+                      incremental.Entries[0].Id == "1001" &&
+                      incremental.Entries[1].Id == "1000" &&
+                      incremental.Entries[2].Id == "249",
+                    "incremental sync should stop at the first duplicate and prepend new records");
+                TelemetryHistoryCacheEntry newEntry = incremental.Entries[0];
+                Check(cache.LoadPageContent(
+                          "7ee6a502",
+                          newEntry.SnapshotId,
+                          newEntry.Page,
+                          newEntry.PageFile,
+                          newEntry.Id)
+                      .Contains("dev-1001", StringComparison.Ordinal),
+                    "delta pages should load content from the new snapshot");
+                Check(cache.LoadPageContent(
+                          "7ee6a502",
+                          oldEntry.SnapshotId,
+                          oldEntry.Page,
+                          oldEntry.PageFile,
+                          oldEntry.Id)
+                      .Contains("dev-249", StringComparison.Ordinal),
+                    "incremental snapshots should keep older base page blobs readable");
+
+                requestCount = 0;
+                TelemetryHistorySnapshot unchanged = cache.UpdateLatestAsync(
+                        client,
+                        "7ee6a502",
+                        null)
+                    .GetAwaiter()
+                    .GetResult();
+                Check(requestCount == 1 &&
+                      unchanged.Entries.Count == 252 &&
+                      unchanged.Manifest.ChainDepth == 2,
+                    "a duplicate on page one should prove there are no newer records");
+
+                TelemetryHistorySnapshot loaded = cache.LoadLatestAsync("7ee6a502")
+                    .GetAwaiter()
+                    .GetResult();
+                Check(loaded != null &&
+                      loaded.Entries.Count == 252 &&
+                      loaded.Entries[0].Id == "1001",
+                    "latest cache manifest should reload the merged incremental snapshot");
+            }
+            finally
+            {
+                if (Directory.Exists(cacheRoot))
+                    Directory.Delete(cacheRoot, recursive: true);
+            }
+        }
+
+        private static int ReadQueryInt(string target, string name, int fallback)
+        {
+            string token = name + "=";
+            int start = target.IndexOf(token, StringComparison.Ordinal);
+            if (start < 0)
+                return fallback;
+            start += token.Length;
+            int end = target.IndexOf('&', start);
+            string text = end >= 0
+                ? target.Substring(start, end - start)
+                : target.Substring(start);
+            return int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
+                ? value
+                : fallback;
         }
 
         private static void TestBuiltInGitHubClientId()

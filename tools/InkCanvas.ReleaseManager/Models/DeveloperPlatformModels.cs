@@ -99,9 +99,18 @@ namespace InkCanvas.ReleaseManager.Models
         public string Environment { get; set; } = string.Empty;
         public string DeviceId { get; set; } = string.Empty;
         public string OperatingSystem { get; set; } = string.Empty;
+        public string Channel { get; set; } = string.Empty;
         public DateTimeOffset? Timestamp { get; set; }
         public string Content { get; set; } = string.Empty;
         public string ContentPreview { get; set; } = string.Empty;
+    }
+
+    internal sealed class DeveloperTelemetryDataBatch
+    {
+        public List<DeveloperTelemetryDataRow> Items { get; set; } =
+            new List<DeveloperTelemetryDataRow>();
+        public long TotalCount { get; set; }
+        public int? NextPage { get; set; }
     }
 
     internal sealed class DeveloperAnnouncement

@@ -202,31 +202,88 @@ namespace InkCanvas.ReleaseManager.Services
             int pageSize = 20,
             CancellationToken cancellationToken = default)
         {
-            int requestedCount = Math.Clamp(pageSize, 1, 500);
-            var result = new List<DeveloperTelemetryDataRow>();
-            int page = 1;
-            while (result.Count < requestedCount)
+            DeveloperTelemetryDataBatch batch = await GetRecentTelemetryBatchAsync(
+                    softwareId,
+                    pageSize,
+                    cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+            return batch.Items;
+        }
+
+        internal async Task<DeveloperTelemetryDataBatch> GetRecentTelemetryBatchAsync(
+            string softwareId,
+            int limit = 500,
+            int startPage = 1,
+            string dataType = null,
+            string version = null,
+            string environment = null,
+            string search = null,
+            CancellationToken cancellationToken = default)
+        {
+            int requestedCount = Math.Clamp(limit, 1, 500);
+            var batch = new DeveloperTelemetryDataBatch();
+            int page = Math.Max(1, startPage);
+            int? nextPage = null;
+            while (batch.Items.Count < requestedCount)
             {
-                int currentPageSize = Math.Min(100, requestedCount - result.Count);
-                string path =
-                    "telemetry/data/?software=" + Uri.EscapeDataString(softwareId ?? string.Empty) +
-                    "&page=" + page.ToString(CultureInfo.InvariantCulture) +
-                    "&page_size=" + currentPageSize.ToString(CultureInfo.InvariantCulture);
+                int currentPageSize = Math.Min(100, requestedCount - batch.Items.Count);
+                var query = new List<string>
+                {
+                    "software=" + Uri.EscapeDataString(softwareId ?? string.Empty),
+                    "page=" + page.ToString(CultureInfo.InvariantCulture),
+                    "page_size=" + currentPageSize.ToString(CultureInfo.InvariantCulture)
+                };
+                if (!string.IsNullOrWhiteSpace(dataType))
+                    query.Add("data_type=" + Uri.EscapeDataString(dataType.Trim()));
+                if (!string.IsNullOrWhiteSpace(version))
+                    query.Add("version=" + Uri.EscapeDataString(version.Trim()));
+                if (!string.IsNullOrWhiteSpace(environment))
+                    query.Add("environment=" + Uri.EscapeDataString(environment.Trim()));
+                if (!string.IsNullOrWhiteSpace(search))
+                    query.Add("search=" + Uri.EscapeDataString(search.Trim()));
                 using JsonDocument document = await GetAuthenticatedDocumentAsync(
-                        path,
+                        "telemetry/data/?" + string.Join("&", query),
                         cancellationToken)
                     .ConfigureAwait(false);
+                JsonElement root = document.RootElement;
+                if (page == Math.Max(1, startPage))
+                    batch.TotalCount = ReadLong(root, "count", "total_count");
+
+                bool? serverHasNext = null;
+                if (root.TryGetProperty("next", out JsonElement nextElement))
+                {
+                    serverHasNext = nextElement.ValueKind == JsonValueKind.String &&
+                                   !string.IsNullOrWhiteSpace(nextElement.GetString());
+                }
+
                 int added = 0;
-                foreach (JsonElement item in EnumerateItems(document.RootElement))
+                foreach (JsonElement item in EnumerateItems(root))
                 {
                     added++;
-                    result.Add(ParseTelemetryDataRow(item));
+                    batch.Items.Add(ParseTelemetryDataRow(item));
                 }
-                if (added < currentPageSize)
+                bool hasNext = serverHasNext.HasValue
+                    ? serverHasNext.Value
+                    : added >= currentPageSize &&
+                      (batch.TotalCount <= 0 ||
+                       (long)(page - 1) * currentPageSize + added < batch.TotalCount);
+                if (!hasNext || added < currentPageSize)
+                {
+                    nextPage = null;
                     break;
+                }
                 page++;
+                nextPage = page;
             }
-            return result;
+            if (nextPage.HasValue &&
+                startPage <= 1 &&
+                batch.TotalCount > 0 &&
+                batch.Items.Count >= batch.TotalCount)
+            {
+                nextPage = null;
+            }
+            batch.NextPage = nextPage;
+            return batch;
         }
 
         internal async Task<List<DeveloperTelemetryDataRow>> GetTelemetryIssueLogsAsync(
@@ -592,6 +649,10 @@ namespace InkCanvas.ReleaseManager.Services
                 Environment = ReadString(item, "environment") ?? string.Empty,
                 DeviceId = deviceId ?? string.Empty,
                 OperatingSystem = operatingSystem ?? string.Empty,
+                Channel = ReadTelemetryContentString(
+                    item,
+                    "update_channel",
+                    "channel") ?? string.Empty,
                 Timestamp = ReadDate(item, "timestamp", "created_at"),
                 Content = content,
                 ContentPreview = content
