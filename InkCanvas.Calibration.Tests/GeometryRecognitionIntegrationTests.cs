@@ -18,6 +18,7 @@ namespace InkCanvas.Calibration.Tests
             GeometryRecognitionReplacesTwoDimensionalSquare();
             GeometryRecognitionNormalizesSplitEdgeSquare();
             GeometryRecognitionClosesNearMissMultiStrokeSquare();
+            GeometryRecognitionDoesNotJoinNearbyParallelShapes();
             GeometryRecognitionSelectsTheCandidateContainingTheActiveStroke();
             GeometryRecognitionRecognizesThreeDimensionalCuboid();
         }
@@ -112,6 +113,27 @@ namespace InkCanvas.Calibration.Tests
                 "The corrected near-miss square must preserve all four original source strokes");
             Require(result.StrokesToRemove.Contains(activeStroke),
                 "The near-miss contour must retain the active source stroke");
+        }
+
+        private static void GeometryRecognitionDoesNotJoinNearbyParallelShapes()
+        {
+            var strokes = CreateSquare();
+            var nearbySquare = CreateSquare(0, 132);
+            foreach (var stroke in nearbySquare)
+                strokes.Add(stroke);
+
+            var activeStroke = nearbySquare[nearbySquare.Count - 1];
+            var result = WaitWithDispatcher(GeometryRecognitionWpfBackend.Recognize2DAsync(
+                strokes, activeStroke));
+
+            Require(result.IsSuccess,
+                "A lower square must remain recognizable beside a nearby parallel square");
+            Require(result.StrokesToRemove.Count == 4,
+                "Near-parallel endpoints from separate diagrams must not be welded into one contour");
+            Require(result.StrokesToRemove.Contains(activeStroke),
+                "The selected lower-square candidate must include the active stroke");
+            Require(result.Centroid.Y > 220,
+                "The active lower square must be selected instead of the upper square");
         }
 
         private static void GeometryRecognitionSelectsTheCandidateContainingTheActiveStroke()
