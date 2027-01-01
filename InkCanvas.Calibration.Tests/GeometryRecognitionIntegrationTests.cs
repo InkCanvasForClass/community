@@ -2,6 +2,8 @@ using System;
 using System.Windows;
 using System.Windows.Ink;
 using System.Windows.Input;
+using System.Threading.Tasks;
+using System.Windows.Threading;
 using GeometryRecognition.Wpf;
 using Ink_Canvas.Helpers;
 
@@ -48,8 +50,8 @@ namespace InkCanvas.Calibration.Tests
         {
             var strokes = CreateCuboid();
             var active = strokes[strokes.Count - 1];
-            var result = GeometryRecognitionWpfBackend.Recognize3DAsync(
-                strokes, active, true, true, true, true).GetAwaiter().GetResult();
+            var result = WaitWithDispatcher(GeometryRecognitionWpfBackend.Recognize3DAsync(
+                strokes, active, true, true, true, true));
 
             Require(result.IsSuccess, "GeometryRecognition must recognize a WPF cuboid wireframe");
             Require(result.SolidType == InkSolidGeometryType.Cuboid ||
@@ -59,6 +61,20 @@ namespace InkCanvas.Calibration.Tests
                 "A cuboid must return twelve semantic edges");
             Require(result.StrokesToRemove.Count == 12,
                 "All twelve WPF source strokes must be mapped for safe replacement");
+        }
+
+        private static T WaitWithDispatcher<T>(Task<T> task)
+        {
+            if (task.IsCompleted)
+                return task.GetAwaiter().GetResult();
+
+            var dispatcher = Dispatcher.CurrentDispatcher;
+            var frame = new DispatcherFrame();
+            task.ContinueWith(
+                _ => dispatcher.BeginInvoke(new Action(() => frame.Continue = false)),
+                TaskScheduler.Default);
+            Dispatcher.PushFrame(frame);
+            return task.GetAwaiter().GetResult();
         }
 
         private static StrokeCollection CreateSquare()
