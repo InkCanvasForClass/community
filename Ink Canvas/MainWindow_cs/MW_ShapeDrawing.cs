@@ -1247,6 +1247,17 @@ namespace Ink_Canvas
                 case 26:
                 {
                     _currentCommitType = CommitReason.ShapeDrawing;
+                    if (Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift))
+                    {
+                        Vector offset = endP - iniP;
+                        if (offset.Length > 0.001)
+                        {
+                            double angle = Math.Atan2(offset.Y, offset.X);
+                            double snap = Math.PI / 12;
+                            angle = Math.Round(angle / snap) * snap;
+                            endP = iniP + new Vector(Math.Cos(angle), Math.Sin(angle)) * offset.Length;
+                        }
+                    }
                     var descriptor = GeometryConstructionDescriptor.FromDrag(_activeGeometryConstructionKind, iniP, endP);
                     if (descriptor == null) return;
                     strokes = GeometryConstructionStroke.Build(descriptor, inkCanvas.DefaultDrawingAttributes);
