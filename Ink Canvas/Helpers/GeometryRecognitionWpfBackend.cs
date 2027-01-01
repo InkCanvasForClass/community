@@ -28,26 +28,50 @@ namespace Ink_Canvas.Helpers
 
         public static InkShapeRecognitionResult Recognize2D(StrokeCollection sourceStrokes)
         {
-            if (sourceStrokes == null || sourceStrokes.Count == 0)
-                return InkShapeRecognitionResult.Empty;
-
-            var snapshot = WpfInkStrokeAdapter.Capture(sourceStrokes);
-            var recognizer = new GeometryRecognizer(CreateOptions(recognize2D: true, recognize3D: false));
-            var recognition = recognizer.Recognize(snapshot.Strokes);
-            return Map2DResult(snapshot, recognition);
+            return Recognize2D(sourceStrokes, null);
         }
 
-        public static async Task<InkShapeRecognitionResult> Recognize2DAsync(StrokeCollection sourceStrokes)
+        public static InkShapeRecognitionResult Recognize2D(
+            StrokeCollection sourceStrokes,
+            Stroke activeStroke)
         {
             if (sourceStrokes == null || sourceStrokes.Count == 0)
                 return InkShapeRecognitionResult.Empty;
 
             var snapshot = WpfInkStrokeAdapter.Capture(sourceStrokes);
+            string activeStrokeId = null;
+            if (activeStroke != null &&
+                !snapshot.TryGetStrokeId(activeStroke, out activeStrokeId))
+                return InkShapeRecognitionResult.Empty;
+
+            var recognizer = new GeometryRecognizer(CreateOptions(recognize2D: true, recognize3D: false));
+            var recognition = recognizer.Recognize(snapshot.Strokes);
+            return Map2DResult(snapshot, recognition, activeStrokeId);
+        }
+
+        public static Task<InkShapeRecognitionResult> Recognize2DAsync(StrokeCollection sourceStrokes)
+        {
+            return Recognize2DAsync(sourceStrokes, null);
+        }
+
+        public static async Task<InkShapeRecognitionResult> Recognize2DAsync(
+            StrokeCollection sourceStrokes,
+            Stroke activeStroke)
+        {
+            if (sourceStrokes == null || sourceStrokes.Count == 0)
+                return InkShapeRecognitionResult.Empty;
+
+            var snapshot = WpfInkStrokeAdapter.Capture(sourceStrokes);
+            string activeStrokeId = null;
+            if (activeStroke != null &&
+                !snapshot.TryGetStrokeId(activeStroke, out activeStrokeId))
+                return InkShapeRecognitionResult.Empty;
+
             var recognition = await Task.Run(() =>
                 new GeometryRecognizer(CreateOptions(recognize2D: true, recognize3D: false))
                     .Recognize(snapshot.Strokes)).ConfigureAwait(true);
 
-            return Map2DResult(snapshot, recognition);
+            return Map2DResult(snapshot, recognition, activeStrokeId);
         }
 
         public static async Task<InkGeometryRecognitionResult> Recognize3DAsync(
@@ -176,29 +200,52 @@ namespace Ink_Canvas.Helpers
 
         private static InkShapeRecognitionResult Map2DResult(
             WpfInkStrokeSnapshot snapshot,
-            RecognitionResult recognition)
+            RecognitionResult recognition,
+            string activeStrokeId = null)
         {
             if (recognition == null || recognition.Candidates.Count == 0)
                 return InkShapeRecognitionResult.Empty;
 
-            var candidate = recognition.Candidates
+            // Filter before ranking: a low-confidence semantic hypothesis must not
+            // hide a stronger usable candidate. When the caller identifies the stroke
+            // just completed, only candidates containing that exact source stroke are
+            // eligible; otherwise an older shape in the rolling context can be chosen.
+            var selected = recognition.Candidates
                 .Where(shape => shape.Dimension == GeometryDimension.TwoD)
+                .Where(shape => shape.Confidence >= MinimumConfidence)
                 .Where(shape => MapShapeName(shape.Kind) != null)
-                .OrderByDescending(shape => IsSemantic2DShape(shape.Kind))
-                .ThenByDescending(shape => shape.Confidence)
+                .Select(shape => new
+                {
+                    Shape = shape,
+                    Sources = snapshot.ResolveSourceStrokes(shape)
+                })
+                .Where(item => item.Sources.Count > 0)
+                .Where(item => string.IsNullOrEmpty(activeStrokeId) ||
+                    item.Shape.SourceStrokes.Any(source => source.Id == activeStrokeId))
+                .OrderByDescending(item => IsSemantic2DShape(item.Shape.Kind))
+                // Prefer concrete, correctable shape classes over the generic Polygon
+                // fallback when both describe the same multi-stroke contour.
+                .ThenByDescending(item => IsSpecific2DShape(item.Shape.Kind))
+                .ThenByDescending(item => item.Shape.Confidence)
                 .FirstOrDefault();
 
-            if (candidate == null || candidate.Confidence < MinimumConfidence)
+            if (selected == null)
                 return InkShapeRecognitionResult.Empty;
 
-            var sourceStrokes = snapshot.ResolveSourceStrokes(candidate);
-            if (sourceStrokes.Count == 0)
-                return InkShapeRecognitionResult.Empty;
+            var candidate = selected.Shape;
+            var sourceStrokes = selected.Sources;
 
-            var points = candidate.HotPoints.Count >= 2
-                ? candidate.HotPoints
-                : candidate.Vertices;
-            if (points.Count < 2)
+            // Polygon vertices are a cyclic topological list. Use those vertices
+            // rather than arbitrary hot points and normalize the optional repeated
+            // closing vertex so WPF's rectangle correction always receives 4 corners.
+            IReadOnlyList<GeoPoint2> points = IsPolygon2DShape(candidate.Kind)
+                ? NormalizePolygonVertices(candidate.Vertices)
+                : candidate.HotPoints.Count >= 2
+                    ? candidate.HotPoints
+                    : candidate.Vertices;
+
+            if (points.Count < 2 ||
+                (IsQuadrilateral2DShape(candidate.Kind) && points.Count != 4))
                 return InkShapeRecognitionResult.Empty;
 
             double minX = points.Min(point => point.X);
@@ -234,6 +281,67 @@ namespace Ink_Canvas.Helpers
             return kind != ShapeKind.Line &&
                    kind != ShapeKind.DashedLine &&
                    kind != ShapeKind.Polyline;
+        }
+
+        private static bool IsSpecific2DShape(ShapeKind kind)
+        {
+            return kind != ShapeKind.Polygon && kind != ShapeKind.RegularPolygon;
+        }
+
+        private static bool IsPolygon2DShape(ShapeKind kind)
+        {
+            switch (kind)
+            {
+                case ShapeKind.Triangle:
+                case ShapeKind.RightTriangle:
+                case ShapeKind.IsoscelesTriangle:
+                case ShapeKind.EquilateralTriangle:
+                case ShapeKind.Quadrilateral:
+                case ShapeKind.Rectangle:
+                case ShapeKind.Square:
+                case ShapeKind.Parallelogram:
+                case ShapeKind.Rhombus:
+                case ShapeKind.Trapezoid:
+                case ShapeKind.RegularPolygon:
+                case ShapeKind.Polygon:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        private static bool IsQuadrilateral2DShape(ShapeKind kind)
+        {
+            return kind == ShapeKind.Quadrilateral ||
+                   kind == ShapeKind.Rectangle ||
+                   kind == ShapeKind.Square ||
+                   kind == ShapeKind.Parallelogram ||
+                   kind == ShapeKind.Rhombus ||
+                   kind == ShapeKind.Trapezoid;
+        }
+
+        private static IReadOnlyList<GeoPoint2> NormalizePolygonVertices(
+            IReadOnlyList<GeoPoint2> vertices)
+        {
+            if (vertices == null || vertices.Count == 0)
+                return Array.Empty<GeoPoint2>();
+
+            var normalized = new List<GeoPoint2>(vertices.Count);
+            foreach (GeoPoint2 point in vertices)
+            {
+                if (!point.IsFinite)
+                    continue;
+
+                if (normalized.Count == 0 ||
+                    GeoPoint2.Distance(normalized[normalized.Count - 1], point) > 1e-6)
+                    normalized.Add(point);
+            }
+
+            if (normalized.Count > 3 &&
+                GeoPoint2.Distance(normalized[0], normalized[normalized.Count - 1]) <= 1e-6)
+                normalized.RemoveAt(normalized.Count - 1);
+
+            return normalized;
         }
 
         private static string MapShapeName(ShapeKind kind)
