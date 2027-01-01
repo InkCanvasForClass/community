@@ -66,6 +66,11 @@ namespace InkCanvas.Calibration.Tests.UInk
                 new { Kind = GeometryConstructionKind.Box, Points = new[] { new Point(370, 360), new Point(560, 360), new Point(370, 150), new Point(470, 260) } }
             };
 
+            var sinePaths = GeometryConstructionModel.Build(GeometryConstructionKind.Sine,
+                new[] { center, new Point(710, 270), new Point(480, 180) }, 6, false);
+            c.That(sinePaths.Count > 3, "sine construction includes both axes and a curve");
+            c.That(sinePaths[3].Points[1].Y < center.Y, "positive function Y axis points upward");
+
             var combined = new StrokeCollection();
             foreach (var item in cases)
             {
@@ -102,6 +107,10 @@ namespace InkCanvas.Calibration.Tests.UInk
                 c.Equal(1, secondPart.Part, "construction part order");
                 c.Equal(combined.Count, firstPart.Count, "construction part count");
             }
+
+            var machine = new TimeMachine();
+            machine.CommitStrokeUserInputHistory(combined);
+            c.Equal(1, machine.GetAppliedHistorySnapshot().Count(), "all construction paths share one undo operation");
         }
 
         private static byte[] SnapshotBytes(StrokeCollection strokes)
