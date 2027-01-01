@@ -324,6 +324,7 @@ namespace Ink_Canvas
                                     _currentCommitType = CommitReason.UserInput;
                                 }
                                 handwritingScheduleStroke = smoothedStroke;
+                ReplaceShapeRecognitionContextStroke(e.Stroke, smoothedStroke);
                             }
                         }
                     }
@@ -677,7 +678,7 @@ namespace Ink_Canvas
                             // WinRT/IACore behavior retains its original four-stroke window.
                             int maxShapeContext = ShapeRecognitionRouter.FromSettingsInt(
                                 Settings.InkToShape.ShapeRecognitionEngine) ==
-                                ShapeRecognitionEngineMode.GeometryRecognition ? 12 : 4;
+                                ShapeRecognitionEngineMode.GeometryRecognition ? 20 : 4;
                             while (newStrokes.Count > maxShapeContext)
                                 newStrokes.RemoveAt(0);
                             for (var i = 0; i < newStrokes.Count; i++)
@@ -1012,9 +1013,14 @@ namespace Ink_Canvas
                             if (!result.IsSuccess)
                                 return;
 
-                            // 拟合度门禁：吻合度过低保留原笔画，不强行纠正（涂鸦误判为形状的主修复点）
-                            if (!PassesShapeFitGate(result))
+                            // GeometryRecognition 的多笔图形需要容忍一定的端点缺口与手绘偏差；
+                            // 仍保留拟合度门禁，防止降低候选置信度后把随手涂鸦替换成规则图形。
+                            if (!PassesShapeFitGate(result, shapeMode))
                                 return;
+
+                            double minimumPolygonExtent = (shapeMode ==
+                                ShapeRecognitionEngineMode.GeometryRecognition ? 70.0 : 100.0) *
+                                GetResolutionScale();
 
                             if (result.ShapeName == "Circle" &&
                                 Settings.InkToShape.IsInkToShapeRounded)
@@ -1214,9 +1220,9 @@ namespace Ink_Canvas
                             {
                                 var p = result.HotPoints;
                                 if ((Math.Max(Math.Max(p[0].X, p[1].X), p[2].X) -
-                                     Math.Min(Math.Min(p[0].X, p[1].X), p[2].X) >= 100 * GetResolutionScale() ||
+                                     Math.Min(Math.Min(p[0].X, p[1].X), p[2].X) >= minimumPolygonExtent ||
                                      Math.Max(Math.Max(p[0].Y, p[1].Y), p[2].Y) -
-                                     Math.Min(Math.Min(p[0].Y, p[1].Y), p[2].Y) >= 100 * GetResolutionScale()) &&
+                                     Math.Min(Math.Min(p[0].Y, p[1].Y), p[2].Y) >= minimumPolygonExtent) &&
                                     result.HotPoints.Count == 3)
                                 {
                                     //纠正垂直与水平关系
@@ -1255,9 +1261,9 @@ namespace Ink_Canvas
                                 var p = result.HotPoints;
                                 if (result.HotPoints != null && result.HotPoints.Count == 4 &&
                                     (Math.Max(Math.Max(Math.Max(p[0].X, p[1].X), p[2].X), p[3].X) -
-                                     Math.Min(Math.Min(Math.Min(p[0].X, p[1].X), p[2].X), p[3].X) >= 100 * GetResolutionScale() ||
+                                     Math.Min(Math.Min(Math.Min(p[0].X, p[1].X), p[2].X), p[3].X) >= minimumPolygonExtent ||
                                      Math.Max(Math.Max(Math.Max(p[0].Y, p[1].Y), p[2].Y), p[3].Y) -
-                                     Math.Min(Math.Min(Math.Min(p[0].Y, p[1].Y), p[2].Y), p[3].Y) >= 100 * GetResolutionScale()))
+                                     Math.Min(Math.Min(Math.Min(p[0].Y, p[1].Y), p[2].Y), p[3].Y) >= minimumPolygonExtent))
                                 {
                                     //纠正垂直与水平关系
                                     var newPoints = FixPointsDirection(p[0], p[1]);
@@ -1352,6 +1358,17 @@ namespace Ink_Canvas
         /// 3. 如果原始笔画仍然存在于画布中且平滑后的笔画不同，则替换原始笔画
         /// 4. 捕获并记录可能的异常
         /// </remarks>
+        private void ReplaceShapeRecognitionContextStroke(Stroke originalStroke, Stroke replacementStroke)
+        {
+            if (originalStroke == null || replacementStroke == null ||
+                ReferenceEquals(originalStroke, replacementStroke))
+                return;
+
+            int contextIndex = newStrokes.IndexOf(originalStroke);
+            if (contextIndex >= 0 && !newStrokes.Contains(replacementStroke))
+                newStrokes[contextIndex] = replacementStroke;
+        }
+
         private async Task ProcessStrokeAsync(Stroke originalStroke)
         {
             try
@@ -1386,6 +1403,7 @@ namespace Ink_Canvas
                             inkCanvas.Strokes.Add(smoothed);
                             _currentCommitType = CommitReason.UserInput;
                         }
+                        ReplaceShapeRecognitionContextStroke(original, smoothed);
                         // 平滑后的识别快照由回调在画布替换完成后生成，避免防抖线程读取平滑前的旧点。
                         MigrateHandwritingBeautifyCanvasStrokeReference(original, smoothed);
                         UpdateHandwritingBeautifyRecognitionSnapshot(smoothed);
@@ -2829,7 +2847,7 @@ namespace Ink_Canvas
         /// 阈值固定为默认严格度（等价 strictness=0.5）：多边形归一化残差 ≤0.20，
         /// 椭圆代数残差 mean|q| ≤0.25 且闭合度 ≤0.25。
         /// </summary>
-        private bool PassesShapeFitGate(InkShapeRecognitionResult result)
+        private bool PassesShapeFitGate(InkShapeRecognitionResult result, ShapeRecognitionEngineMode shapeMode)
         {
             if (result == null || !result.IsSuccess || result.StrokesToRemove == null || result.StrokesToRemove.Count == 0)
                 return true; // 上游已 IsSuccess 判过；到这里说明可放行
@@ -2886,7 +2904,10 @@ namespace Ink_Canvas
                     if (result.HotPoints == null || result.HotPoints.Count < 3)
                         return true;
                     var residual = MeasurePolygonFitResidual(result.StrokesToRemove, result.HotPoints, out _);
-                    return residual <= 0.20;
+                    double maximumResidual = shapeMode == ShapeRecognitionEngineMode.GeometryRecognition
+                        ? 0.28
+                        : 0.20;
+                    return residual <= maximumResidual;
                 }
 
                 return true;
