@@ -32,6 +32,66 @@ namespace InkCanvas.Calibration.Tests
             Run(nameof(ChevronIconsHaveNoArrowShaft), ChevronIconsHaveNoArrowShaft);
             Run(nameof(ChevronIconRendersVisiblePixels), ChevronIconRendersVisiblePixels);
             Run(nameof(BoardEntryExpandAndStepwiseReturnFlow), BoardEntryExpandAndStepwiseReturnFlow);
+            Run(nameof(DryInkAfterStrokeEntryIsRemoved), DryInkAfterStrokeEntryIsRemoved);
+            Run(nameof(ExternalSampleCacheIsSideEffectFree), ExternalSampleCacheIsSideEffectFree);
+        }
+
+        private static void ExternalSampleCacheIsSideEffectFree()
+        {
+            var window = (MainWindow)RuntimeHelpers.GetUninitializedObject(typeof(MainWindow));
+            window.FeedEdgeExpandHintExternalSample(new Point(12, 34));
+            var sample = typeof(MainWindow).GetField("_edgeExpandExternalSample",
+                BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(window);
+            Check(sample != null, "external sample must be cached for the independent timer");
+            var pt = (Point)sample.GetType().GetField("Point",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetValue(sample);
+            Check(Math.Abs(pt.X - 12) < 0.01 && Math.Abs(pt.Y - 34) < 0.01
+                    && window.EdgeExpandHintPopup == null && window.EdgeExpandHintButton == null,
+                "external sample feed must only store coordinates and never touch layout or popup");
+
+            Check(!MainWindow.ShouldRenderEdgeExpandHintOnRelease(new Point(0, 0), new Point(6, 3), false),
+                "micro-click below threshold must not pop hint on release");
+            Check(MainWindow.ShouldRenderEdgeExpandHintOnRelease(new Point(0, 0), new Point(10, 0), false),
+                "real stroke must render once on pen release");
+            Check(!MainWindow.ShouldRenderEdgeExpandHintOnRelease(new Point(0, 0), new Point(100, 0), true),
+                "press that began on hint button or outside canvas must not re-render on release");
+
+            // 外部抬笔通知必须立即作废活动湿墨快照并投递一次性抬笔点，避免松手后继续重走。
+            window.FeedEdgeExpandHintExternalSample(new Point(100, 200));
+            window.NotifyEdgeExpandHintExternalRelease(new Point(123, 234));
+            Check(typeof(MainWindow).GetField("_edgeExpandExternalSample",
+                    BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window) == null,
+                "external release must clear active wet sample immediately");
+            var release = typeof(MainWindow).GetField("_edgeExpandExternalRelease",
+                BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+            Check(release != null, "external release point must be queued for the timer");
+            var releasePt = (Point)release.GetType().GetField("Point",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetValue(release);
+            Check(Math.Abs(releasePt.X - 123) < 0.01 && Math.Abs(releasePt.Y - 234) < 0.01
+                    && window.EdgeExpandHintPopup == null,
+                "external release must queue exact lift point without touching popup directly");
+
+            // 鼠标按下/抬笔同样只投递快照，不做同步显隐或布局。
+            window.NotifyEdgeExpandHintMousePress(new Point(1800, 300), onButtonOrOutside: false);
+            window.NotifyEdgeExpandHintMouseRelease(new Point(1950, 320));
+            var mPress = typeof(MainWindow).GetField("_edgeExpandMousePress",
+                BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+            var mRelease = typeof(MainWindow).GetField("_edgeExpandMouseRelease",
+                BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
+            Check(mPress != null && mRelease != null && window.EdgeExpandHintPopup == null,
+                "mouse press/release notifications must only enqueue snapshots for the timer");
+            var mRelPt = (Point)mRelease.GetType().GetField("Point",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetValue(mRelease);
+            Check(Math.Abs(mRelPt.X - 1950) < 0.01 && Math.Abs(mRelPt.Y - 320) < 0.01,
+                "mouse release snapshot must preserve exact lifted position");
+        }
+
+        private static void DryInkAfterStrokeEntryIsRemoved()
+        {
+            // 按钮只跟随湿墨迹输入，不能保留在 StrokeCollected 中按干墨点重放的入口。
+            Check(typeof(MainWindow).GetMethod("HandleEdgeExpandHintAfterStroke",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) == null,
+                "edge expand hint must not expose an after-stroke (dry ink) replay entry");
         }
 
         private static void AllDirectionsPlaceButtonInsideWritingPoint()
@@ -131,7 +191,7 @@ namespace InkCanvas.Calibration.Tests
         {
             // 与现有漫游/UInk 测试的 FormatterServices 宿主一致：字段初始化器不会运行。
             var window = (MainWindow)RuntimeHelpers.GetUninitializedObject(typeof(MainWindow));
-            window.HideEdgeExpandHint(clearExpansionHistory: true);
+            window.HideEdgeExpandHint();
         }
 
         private static void ChevronIconsHaveNoArrowShaft()
@@ -324,6 +384,34 @@ namespace InkCanvas.Calibration.Tests
                     && window.EdgeExpandHintPopup.IsOpen,
                     "after all returns, return hides and main button remains");
 
+                // 扩展后控件消失（点击空白处或自动隐藏），下次触发只显示新扩展圆球，不带旧回退按钮。
+                Invoke(window, "EdgeExpandHintButton_Click", window.EdgeExpandHintButton, new RoutedEventArgs());
+                Check(window.EdgeExpandReturnButton.Visibility == Visibility.Visible,
+                    "return button must show after a fresh expansion");
+                window.HideEdgeExpandHint();
+                Check(!window.EdgeExpandHintPopup.IsOpen, "hint popup must close on dismiss");
+                Invoke(window, "ShowEdgeExpandHint", new Point(24, 310), MainWindow.EdgeExpandDirection.Left);
+                Check(window.EdgeExpandHintPopup.IsOpen
+                    && window.EdgeExpandHintButton.Visibility == Visibility.Visible
+                    && window.EdgeExpandReturnButton.Visibility == Visibility.Collapsed
+                    && window.EdgeExpandHintLabel.Visibility == Visibility.Collapsed,
+                    "re-trigger after dismissal must only show main expand button without return or intro");
+
+                // 在触发区内的空白处按下并抬笔：旧圆球已销毁，纯点击抖动抬笔不重建；下次有效抬笔只出新扩展圆球。
+                Invoke(window, "EdgeExpandHintButton_Click", window.EdgeExpandHintButton, new RoutedEventArgs());
+                Check(window.EdgeExpandReturnButton.Visibility == Visibility.Visible,
+                    "return button must show before blank press");
+                window.HideEdgeExpandHint();
+                Check(!window.EdgeExpandHintPopup.IsOpen, "blank press inside trigger region must destroy hint buttons");
+                Check(!MainWindow.ShouldRenderEdgeExpandHintOnRelease(new Point(24, 310), new Point(27, 313), false),
+                    "small click jitter must not render hint on release");
+                Check(MainWindow.ShouldRenderEdgeExpandHintOnRelease(new Point(24, 310), new Point(36, 320), false),
+                    "real stroke movement must render hint once on pen release");
+                Invoke(window, "ShowEdgeExpandHint", new Point(24, 310), MainWindow.EdgeExpandDirection.Left);
+                Check(window.EdgeExpandHintButton.Visibility == Visibility.Visible
+                    && window.EdgeExpandReturnButton.Visibility == Visibility.Collapsed,
+                    "next trigger after blank press inside trigger region must not show return button");
+
                 // 验证按钮 Foreground 通过 Binding 驱动 Stroke，且同一图标实例被复用。
                 Invoke(window, "ShowEdgeExpandHint", new Point(20, 300), MainWindow.EdgeExpandDirection.Right);
                 var iconBefore = window.EdgeExpandHintButton.Content;
@@ -334,7 +422,7 @@ namespace InkCanvas.Calibration.Tests
                     && System.Windows.Data.BindingOperations.GetBindingExpression(
                         boundIcon, System.Windows.Shapes.Shape.StrokeProperty) != null,
                     "chevron Stroke must bind directly to button Foreground");
-                window.HideEdgeExpandHint(clearExpansionHistory: true);
+                window.HideEdgeExpandHint();
             }
             finally
             {

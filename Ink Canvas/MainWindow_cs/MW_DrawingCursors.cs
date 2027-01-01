@@ -301,6 +301,7 @@ namespace Ink_Canvas
             if (e.StylusDevice == null || IsTouchStylusDevice(e.StylusDevice) || e.StylusDevice.Inverted)
                 return;
             Point upPoint = e.GetPosition(inkCanvas);
+            NotifyEdgeExpandHintExternalRelease(upPoint);
             NoteStylusHoverActivity(upPoint);
             UpdatePenHoverCursor(upPoint, inContact: false);
         }
@@ -326,6 +327,8 @@ namespace Ink_Canvas
 
         private void MainWindow_PreviewTouchUpForDrawingCursor(object sender, TouchEventArgs e)
         {
+            if (e?.TouchDevice != null && inkCanvas != null)
+                NotifyEdgeExpandHintExternalRelease(e.GetTouchPoint(inkCanvas).Position);
             HideTouchCursorDot();
         }
 

@@ -258,21 +258,7 @@ namespace Ink_Canvas
             var isPauseStraightened = e.Stroke.ContainsPropertyData(WinRTStrokeConverter.PauseStraightenedGuid);
 
             // 手写识别输入在收笔尾部从最终画布 Stroke 复制，避免使用压感/平滑前快照。
-            // Issue #286 — 边缘扩展画布提示：在笔画收集后立即判断位置。
-            // HandleEdgeExpandHintAfterStroke 内部已做 eligible 检查与异常吞咽。
-            try
-            {
-                if (e.Stroke?.StylusPoints != null && e.Stroke.StylusPoints.Count > 0)
-                {
-                    var strokePoints = new System.Collections.Generic.List<Point>(e.Stroke.StylusPoints.Count);
-                    foreach (var sp in e.Stroke.StylusPoints) strokePoints.Add(sp.ToPoint());
-                    HandleEdgeExpandHintAfterStroke(strokePoints);
-                }
-            }
-            catch (Exception ex)
-            {
-                LogHelper.WriteLogToFile($"边缘扩展提示判定失败: {ex.Message}", LogHelper.LogType.Warning);
-            }
+            // 注意：边缘扩展提示由独立采样循环在抬笔时按最后湿墨点一次性渲染，不在干墨迹生成后触发。
 
             // 批注状态点提示：检测短墨迹（点击）并在连续点击时提醒用户
             try

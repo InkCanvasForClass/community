@@ -787,6 +787,8 @@ namespace Ink_Canvas
             inkCanvas.PreviewMouseDown += inkCanvas_PreviewMouseDown;
             inkCanvas.PreviewMouseMove += inkCanvas_PreviewMouseMove;
             inkCanvas.PreviewMouseUp += inkCanvas_PreviewMouseUp;
+            // 边缘扩展提示使用独立的系统鼠标位置采样计时器驱动，不与画布输入事件强耦合。
+            EnsureEdgeExpandPositionTimer();
             inkCanvas.StylusDown += inkCanvas_StylusDown;
             inkCanvas.StylusMove += inkCanvas_StylusMove;
             inkCanvas.MouseRightButtonUp += InkCanvas_MouseRightButtonUp;
@@ -2968,9 +2970,6 @@ namespace Ink_Canvas
 
         private void inkCanvas_PreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
         {
-            if (e.LeftButton == MouseButtonState.Pressed)
-                HandleEdgeExpandHintInputPoint(e.GetPosition(inkCanvas));
-
             if (inkCanvas?.EditingMode != InkCanvasEditingMode.EraseByStroke || e.LeftButton != MouseButtonState.Pressed)
                 return;
 

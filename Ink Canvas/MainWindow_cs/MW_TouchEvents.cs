@@ -1856,8 +1856,8 @@ namespace Ink_Canvas
                     return;
                 }
 
-                // WPF 物理笔（原生 Ink 与手动实时笔锋）共用最新画布坐标更新提示。
-                HandleEdgeExpandHintInputPoint(e.GetPosition(inkCanvas));
+                // 笔触点仅写入轻量坐标快照，由独立采样计时器统一驱动提示，不在这里做布局。
+                FeedEdgeExpandHintExternalSample(e.GetPosition(inkCanvas));
 
                 var stylusId = e.StylusDevice.Id;
                 if (_activeRealtimeStylusStrokeIds.Contains(stylusId))
@@ -2869,8 +2869,8 @@ namespace Ink_Canvas
             if (TryHandlePalmTouch(e, false)) return;
 
             var touchId = e.TouchDevice.Id;
-            // 已通过漫游、选区、双指手势和手掌擦除分流，此处只反馈真实书写位置。
-            HandleEdgeExpandHintInputPoint(e.GetTouchPoint(inkCanvas).Position);
+            // 已通过漫游、选区、双指手势和手掌擦除分流，仅缓存真实书写位置，不做同步布局。
+            FeedEdgeExpandHintExternalSample(e.GetTouchPoint(inkCanvas).Position);
 
             if (_activeRealtimeTouchStrokeIds.Contains(touchId))
             {

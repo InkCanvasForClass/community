@@ -5979,7 +5979,7 @@ namespace Ink_Canvas
             if (currentMode == 0)
             {
                 ClearAnnotationStateBeforeBoard();
-                HideEdgeExpandHint(clearExpansionHistory: true);
+                HideEdgeExpandHint();
             }
             else
             {

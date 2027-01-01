@@ -460,7 +460,7 @@ namespace Ink_Canvas
                     var restored = CloneStrokes(inCanvas, matrix);
                     if (restored.Count > 0) inkCanvas.Strokes.Add(restored);
                 }
-                HideEdgeExpandHint(clearExpansionHistory: true);
+                HideEdgeExpandHint();
             }
             finally
             {
@@ -617,7 +617,7 @@ namespace Ink_Canvas
                     : pageStrokes;
                 var restored = CloneStrokes(inCanvas, matrix);
                 if (restored.Count > 0) inkCanvas.Strokes.Add(restored);
-                HideEdgeExpandHint(clearExpansionHistory: true);
+                HideEdgeExpandHint();
             }
             finally
             {

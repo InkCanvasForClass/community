@@ -13,7 +13,7 @@ namespace Ink_Canvas
 {
     /// <summary>
     /// Issue #286 — 书写位置贴近边缘时显示"扩展画布"提示按钮。
-    /// 按钮按最新输入点实时跟随，并从书写点向画布内侧偏移，避免固定贴边挡住文字。
+    /// 提示在抬笔时按最后湿墨点一次性渲染，并从抬笔点向画布内侧偏移，书写中不弹窗挡字。
     /// 首次进入白板后的第一次触发会在圆形按钮旁显示简短说明；扩展后保留主按钮，
     /// 并在其内侧提供逐次返回按钮。所有扩展和返回仍通过现有笔画/图片变换与历史管线提交。
     /// </summary>
@@ -32,6 +32,32 @@ namespace Ink_Canvas
         // 每次进入白板只展示一次文字说明，后续仅保留圆球按钮。
         private bool _edgeExpandHintIntroShownForBoardEntry;
         private bool _edgeExpandHintKeepIntroForSession;
+        // 独立采样与抬笔渲染：输入事件只投递不可变坐标快照，所有显隐与布局统一在 16ms UI 计时器中执行。
+        private DispatcherTimer _edgeExpandPositionTimer;
+        private EdgeExpandExternalSample _edgeExpandMousePress;
+        private EdgeExpandExternalSample _edgeExpandMouseRelease;
+        private bool _edgeExpandMouseHookAttached;
+        private EdgeExpandExternalSample _edgeExpandExternalSample;
+        private EdgeExpandExternalSample _edgeExpandExternalRelease;
+        private bool _edgeTrackerContactActive;
+        private bool _edgeTrackerContactIsExternal;
+        private bool _edgeTrackerPressOnButtonOrOutside;
+        private Point _edgeTrackerPressOrigin;
+        private Point _edgeTrackerLastPoint;
+
+        private const int EdgeExpandHintTimerIntervalMs = 16;
+        private const int EdgeExpandHintExternalSampleTtlMs = 120;
+
+        private sealed class EdgeExpandExternalSample
+        {
+            internal readonly Point Point;
+            internal readonly long TimestampMs;
+            internal EdgeExpandExternalSample(Point point, long timestampMs)
+            {
+                Point = point;
+                TimestampMs = timestampMs;
+            }
+        }
         // 记录实际应用过的平移，返回时逐次精确逆转，兼容连续扩展和斜向扩展。
         private Stack<(EdgeExpandDirection Direction, double Dx, double Dy)> _edgeExpandExpansionHistory =
             new Stack<(EdgeExpandDirection Direction, double Dx, double Dy)>();
@@ -82,18 +108,8 @@ namespace Ink_Canvas
         }
 
         /// <summary>
-        /// 收笔后的兜底入口。实时输入路径已经按最新点更新；这里使用最后一个触点，
-        /// 避免一笔从边缘写向内部后，按钮又跳回整笔最早触边的位置。
-        /// </summary>
-        internal void HandleEdgeExpandHintAfterStroke(IList<Point> strokePoints)
-        {
-            if (strokePoints == null || strokePoints.Count == 0) return;
-            HandleEdgeExpandHintInputPoint(strokePoints[strokePoints.Count - 1]);
-        }
-
-        /// <summary>
-        /// 书写按下/移动时共用的实时入口。只依据当前输入点判定，不向整笔历史回退。
-        /// 小位移只续期不重排，减少高频 RawInput 下的布局开销和视觉抖动。
+        /// 抬笔时一次性渲染入口（仅由独立位置采样循环在松开/抬笔时调用，书写中与干墨迹生成后均不调用）。
+        /// 只依据抬笔时的最后湿墨点判定边缘方向与内侧布局。
         /// </summary>
         internal void HandleEdgeExpandHintInputPoint(Point point)
         {
@@ -551,8 +567,8 @@ namespace Ink_Canvas
             }
         }
 
-        /// <summary>隐藏提示但默认保留扩展记录，自动隐藏后再次触发仍可返回。</summary>
-        internal void HideEdgeExpandHint(bool clearExpansionHistory = false)
+        /// <summary>隐藏提示并清空本轮扩展会话的返回记录；下次再触发时只显示新的扩展圆球。</summary>
+        internal void HideEdgeExpandHint()
         {
             try
             {
@@ -566,7 +582,7 @@ namespace Ink_Canvas
             _edgeExpandHintAnchor = null;
             _edgeExpandHintDirection = EdgeExpandDirection.None;
             _edgeExpandHintKeepIntroForSession = false;
-            if (clearExpansionHistory) ExpansionHistory?.Clear();
+            _edgeExpandExpansionHistory?.Clear();
             StopEdgeExpandHintAutoHideTimer();
         }
 
@@ -574,8 +590,190 @@ namespace Ink_Canvas
         internal void ResetEdgeExpandHintForBoardEntry()
         {
             _edgeExpandHintIntroShownForBoardEntry = false;
-            HideEdgeExpandHint(clearExpansionHistory: true);
+            ResetEdgeExpandHintContactTracking();
+            HideEdgeExpandHint();
         }
+
+        /// <summary>
+        /// 启动独立的提示状态机计时器（16ms 固定节拍）。
+        /// 鼠标按下/抬笔仅投递坐标快照；弹窗显隐与布局全部在计时器中消费快照时完成，
+        /// 书写期间不做实时布局，抬笔后才按最后湿墨点一次性渲染。
+        /// </summary>
+        internal void EnsureEdgeExpandPositionTimer()
+        {
+            if (!_edgeExpandMouseHookAttached && inkCanvas != null)
+            {
+                inkCanvas.AddHandler(UIElement.PreviewMouseLeftButtonDownEvent,
+                    new MouseButtonEventHandler(OnEdgeExpandHintCanvasMouseDown), true);
+                inkCanvas.AddHandler(UIElement.PreviewMouseLeftButtonUpEvent,
+                    new MouseButtonEventHandler(OnEdgeExpandHintCanvasMouseUp), true);
+                _edgeExpandMouseHookAttached = true;
+            }
+
+            if (_edgeExpandPositionTimer != null) return;
+            _edgeExpandPositionTimer = new DispatcherTimer(DispatcherPriority.Input)
+            {
+                Interval = TimeSpan.FromMilliseconds(EdgeExpandHintTimerIntervalMs)
+            };
+            _edgeExpandPositionTimer.Tick += OnEdgeExpandPositionTimerTick;
+            Closed += (_, _) => _edgeExpandPositionTimer?.Stop();
+            _edgeExpandPositionTimer.Start();
+        }
+
+        private void OnEdgeExpandHintCanvasMouseDown(object sender, MouseButtonEventArgs e)
+            => NotifyEdgeExpandHintMousePress(e.GetPosition(inkCanvas), onButtonOrOutside: false);
+
+        private void OnEdgeExpandHintCanvasMouseUp(object sender, MouseButtonEventArgs e)
+            => NotifyEdgeExpandHintMouseRelease(e.GetPosition(inkCanvas));
+
+        /// <summary>鼠标画布按下只投递起点快照；扩展圆球位于独立 Popup 窗口树，点击圆球不会进入这里。</summary>
+        internal void NotifyEdgeExpandHintMousePress(Point origin, bool onButtonOrOutside)
+        {
+            if (onButtonOrOutside)
+                System.Threading.Interlocked.Exchange(ref _edgeExpandMousePress, null);
+            else
+                System.Threading.Interlocked.Exchange(ref _edgeExpandMousePress,
+                    new EdgeExpandExternalSample(origin, Environment.TickCount64));
+        }
+
+        /// <summary>鼠标画布抬笔只投递松手点快照，具体显隐与布局由计时器消费时执行。</summary>
+        internal void NotifyEdgeExpandHintMouseRelease(Point releasePoint)
+        {
+            System.Threading.Interlocked.Exchange(ref _edgeExpandMouseRelease,
+                new EdgeExpandExternalSample(releasePoint, Environment.TickCount64));
+        }
+
+        private void ResetEdgeExpandHintContactTracking()
+        {
+            System.Threading.Interlocked.Exchange(ref _edgeExpandMousePress, null);
+            System.Threading.Interlocked.Exchange(ref _edgeExpandMouseRelease, null);
+            System.Threading.Interlocked.Exchange(ref _edgeExpandExternalRelease, null);
+            System.Threading.Interlocked.Exchange(ref _edgeExpandExternalSample, null);
+            _edgeTrackerContactActive = false;
+        }
+
+        /// <summary>
+        /// 非鼠标湿墨路径（笔/触摸/WinRT）只写入最新坐标快照供采样循环消费，
+        /// 书写过程中不做任何布局或弹窗操作，单次不可变引用写入对书写热路径开销可忽略。
+        /// </summary>
+        internal void FeedEdgeExpandHintExternalSample(Point point)
+        {
+            System.Threading.Volatile.Write(ref _edgeExpandExternalSample,
+                new EdgeExpandExternalSample(point, Environment.TickCount64));
+        }
+
+        /// <summary>
+        /// 笔/触摸抬笔时立即唤醒采样循环，以抬笔坐标一次性渲染提示；同时清空活动快照，
+        /// 避免松手后残留的湿墨快照被误判为仍在书写。
+        /// </summary>
+        internal void NotifyEdgeExpandHintExternalRelease(Point releasePoint)
+        {
+            System.Threading.Interlocked.Exchange(ref _edgeExpandExternalSample, null);
+            System.Threading.Interlocked.Exchange(ref _edgeExpandExternalRelease,
+                new EdgeExpandExternalSample(releasePoint, Environment.TickCount64));
+        }
+
+        private void OnEdgeExpandPositionTimerTick(object sender, EventArgs e)
+        {
+            try
+            {
+                if (Settings.Canvas == null || !Settings.Canvas.IsEnableEdgeExpandHint || _edgeExpandHintSuspended
+                    || inkCanvas == null || !IsLoaded || !inkCanvas.IsLoaded
+                    || inkCanvas.ActualWidth <= 0 || inkCanvas.ActualHeight <= 0)
+                {
+                    ResetEdgeExpandHintContactTracking();
+                    if (_edgeExpandHintVisible) HideEdgeExpandHint();
+                    return;
+                }
+
+                if (!_edgeExpandMouseHookAttached)
+                    EnsureEdgeExpandPositionTimer();
+
+                // 1. 先消费画布鼠标按下快照：开始新笔画会话，收起旧提示并清空旧回退栈。
+                var mousePress = System.Threading.Interlocked.Exchange(ref _edgeExpandMousePress, null);
+                if (mousePress != null)
+                {
+                    System.Threading.Interlocked.Exchange(ref _edgeExpandExternalSample, null);
+                    BeginEdgeExpandHintContact(mousePress.Point, isExternal: false);
+                }
+
+                // 2. 消费鼠标抬笔快照：即使按下和松开落在同一帧内，也能按序完成“隐藏→抬笔渲染”。
+                var mouseRelease = System.Threading.Interlocked.Exchange(ref _edgeExpandMouseRelease, null);
+                if (mouseRelease != null)
+                {
+                    if (_edgeTrackerContactActive && !_edgeTrackerContactIsExternal
+                        && (mousePress == null || mouseRelease.TimestampMs >= mousePress.TimestampMs))
+                    {
+                        _edgeTrackerContactActive = false;
+                        CompleteEdgeExpandHintStrokeAtRelease(mouseRelease.Point);
+                    }
+                    return;
+                }
+
+                // 3. 消费笔/触摸显式抬笔信号。
+                var externalRelease = System.Threading.Interlocked.Exchange(ref _edgeExpandExternalRelease, null);
+                if (externalRelease != null)
+                {
+                    if (_edgeTrackerContactActive && _edgeTrackerContactIsExternal)
+                    {
+                        _edgeTrackerContactActive = false;
+                        CompleteEdgeExpandHintStrokeAtRelease(externalRelease.Point);
+                    }
+                    return;
+                }
+
+                // 4. 外部湿墨快照：仅用于开始接触记录、书写中更新最后坐标与超时抬笔兜底，绝不实时显示。
+                var external = System.Threading.Volatile.Read(ref _edgeExpandExternalSample);
+                bool externalFresh = external != null
+                    && Environment.TickCount64 - external.TimestampMs < EdgeExpandHintExternalSampleTtlMs;
+                if (externalFresh)
+                {
+                    if (!_edgeTrackerContactActive)
+                        BeginEdgeExpandHintContact(external.Point, isExternal: true);
+                    else if (_edgeTrackerContactIsExternal)
+                        _edgeTrackerLastPoint = external.Point;
+                    return;
+                }
+
+                if (_edgeTrackerContactActive && _edgeTrackerContactIsExternal)
+                {
+                    // 部分 WinRT 路径不经 WPF 抬笔事件，快照停止更新超时后按最后湿墨点抬笔渲染。
+                    _edgeTrackerContactActive = false;
+                    CompleteEdgeExpandHintStrokeAtRelease(_edgeTrackerLastPoint);
+                }
+            }
+            catch (Exception ex)
+            {
+                LogHelper.WriteLogToFile($"边缘扩展独立位置采样失败: {ex.Message}", LogHelper.LogType.Warning);
+            }
+        }
+
+        private void BeginEdgeExpandHintContact(Point origin, bool isExternal)
+        {
+            _edgeTrackerContactActive = true;
+            _edgeTrackerContactIsExternal = isExternal;
+            _edgeTrackerPressOrigin = origin;
+            _edgeTrackerLastPoint = origin;
+            _edgeTrackerPressOnButtonOrOutside = origin.X < 0 || origin.Y < 0
+                || origin.X > inkCanvas.ActualWidth || origin.Y > inkCanvas.ActualHeight;
+            if (!_edgeTrackerPressOnButtonOrOutside)
+                HideEdgeExpandHint();
+        }
+
+        private void CompleteEdgeExpandHintStrokeAtRelease(Point releasePoint)
+        {
+            if (!ShouldRenderEdgeExpandHintOnRelease(_edgeTrackerPressOrigin, releasePoint,
+                    _edgeTrackerPressOnButtonOrOutside))
+                return;
+
+            // 仅在抬笔时按最后湿墨位置做一次内侧定位渲染；松手后不再跟随任何干墨迹事件。
+            HandleEdgeExpandHintInputPoint(releasePoint);
+        }
+
+        internal static bool ShouldRenderEdgeExpandHintOnRelease(Point origin, Point releasePoint,
+            bool pressOnButtonOrOutside)
+            => !pressOnButtonOrOutside
+                && Distance(origin, releasePoint) >= EdgeExpandHintRepositionThreshold;
 
         private void ResetEdgeExpandHintAutoHideTimer()
         {
@@ -781,7 +979,8 @@ namespace Ink_Canvas
         internal void SuspendAndHideEdgeExpandHint()
         {
             _edgeExpandHintSuspended = true;
-            HideEdgeExpandHint(clearExpansionHistory: true);
+            ResetEdgeExpandHintContactTracking();
+            HideEdgeExpandHint();
         }
 
         /// <summary>恢复提示功能（在切回白板并允许书写时调用）。</summary>

@@ -2013,9 +2013,6 @@ namespace Ink_Canvas
         private void AppendRawSmoothedPoints(StrokeVisual strokeVisual, int strokeId,
             Point point, float pressure, long ticks)
         {
-            // 该方法只会在有效书写笔画中调用，覆盖 RawInput 的触摸、物理笔和鼠标路径。
-            HandleEdgeExpandHintInputPoint(point);
-
             double timeSeconds = RawTicksToSeconds(ticks);
             bool hasPrevTime = _rawEstimatorLastTimes.TryGetValue(strokeId, out double prevTime);
             if (!hasPrevTime) prevTime = timeSeconds;

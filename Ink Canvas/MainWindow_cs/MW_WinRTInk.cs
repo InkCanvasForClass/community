@@ -990,8 +990,8 @@ namespace Ink_Canvas
         /// <summary>UI thread (marshaled from the ink input gate): an ink-allowed pointer began.</summary>
         private void OnWinRTInkPausePress(uint pointerId, double x, double y)
         {
-            // 原生湿墨输入不经过 WPF Stylus/Touch 事件，按下时也要直接进入边缘提示。
-            HandleEdgeExpandHintInputPoint(WinRTInkPointToCanvasDip(x, y));
+            // 原生湿墨输入不经过 WPF Stylus/Touch 事件，仅写入坐标快照供独立采样循环消费。
+            FeedEdgeExpandHintExternalSample(WinRTInkPointToCanvasDip(x, y));
 
             if (!Settings.Canvas.PauseStraightenLine || drawingShapeMode != 0)
             {
@@ -1011,7 +1011,7 @@ namespace Ink_Canvas
         /// <summary>UI thread (throttled feed from the ink input gate): a pointer moved.</summary>
         private void OnWinRTInkPauseMove(uint pointerId, double x, double y)
         {
-            HandleEdgeExpandHintInputPoint(WinRTInkPointToCanvasDip(x, y));
+            FeedEdgeExpandHintExternalSample(WinRTInkPointToCanvasDip(x, y));
 
             if (!_winRTInkPauseStates.TryGetValue(pointerId, out var state)
                 || !state.Tracking)
