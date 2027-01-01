@@ -127,7 +127,7 @@ namespace Ink_Canvas.Helpers
                     .Recognize(snapshot.Strokes)).ConfigureAwait(false);
 
             return await ownerDispatcher.InvokeAsync(() => Map3DResult(
-                sourceStrokes.Count,
+                snapshot.Strokes.Count,
                 activeStroke,
                 activeStrokeId,
                 snapshot,
