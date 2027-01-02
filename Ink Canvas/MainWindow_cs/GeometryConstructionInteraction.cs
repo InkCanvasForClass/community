@@ -450,6 +450,14 @@ namespace Ink_Canvas
             }
 
             UpdateGeometryConstructionHandleOverlay(replacement, descriptor);
+
+            // Geometry construction replaces its member strokes on every drag delta.
+            // Unlike the regular Stroke.Transform path, this replacement path does not
+            // incrementally translate/resize the cached oriented selection box. Clear
+            // that cache so the next layout pass derives the frame from the newly
+            // selected replacement strokes; otherwise the geometry moves while the
+            // selection controls remain at their pre-drag position.
+            ResetOrientedSelectionBox();
             UpdateSelectionDisplay();
             return true;
         }
