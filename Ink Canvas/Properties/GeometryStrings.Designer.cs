@@ -84,6 +84,27 @@ namespace Ink_Canvas.Properties
 
         public static string DrawParabola2 => ResourceManager.GetString(nameof(DrawParabola2), _resourceCulture);
 
+
+
+        public static string DrawSine => ResourceManager.GetString(nameof(DrawSine), _resourceCulture);
+
+
+        public static string DrawCosine => ResourceManager.GetString(nameof(DrawCosine), _resourceCulture);
+
+
+        public static string DrawTangent => ResourceManager.GetString(nameof(DrawTangent), _resourceCulture);
+
+
+        public static string DrawSphere => ResourceManager.GetString(nameof(DrawSphere), _resourceCulture);
+
+
+        public static string DrawFrustum => ResourceManager.GetString(nameof(DrawFrustum), _resourceCulture);
+
+
+        public static string DrawPrism => ResourceManager.GetString(nameof(DrawPrism), _resourceCulture);
+
+
+        public static string DrawPyramid => ResourceManager.GetString(nameof(DrawPyramid), _resourceCulture);
         public static string DrawParabolaWithFocal => ResourceManager.GetString(nameof(DrawParabolaWithFocal), _resourceCulture);
 
         public static string DrawParallelLines => ResourceManager.GetString(nameof(DrawParallelLines), _resourceCulture);
