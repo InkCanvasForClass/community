@@ -111,6 +111,11 @@ namespace Ink_Canvas.UInk
             }
             if (stroke.ContainsPropertyData(ModernInkAnalyzer.ShapeStrokePropertyGuid))
                 ink.Extra = new Dictionary<string, string> { ["icc:recognized/v1"] = "1" };
+            if (GeometryConstructionStroke.TryGetExtraPayload(stroke, out string geometryPayload))
+            {
+                ink.Extra ??= new Dictionary<string, string>();
+                ink.Extra[GeometryConstructionStroke.ExtraKey] = geometryPayload;
+            }
             if (ink.Points.Length == 1 && stroke.ContainsPropertyData(IccShapeDescriptor.FocusProperty))
                 WriteFocusStyle(stroke, ink, map);
             return ink;
@@ -336,6 +341,9 @@ namespace Ink_Canvas.UInk
             }
             var stroke = new Stroke(points, da);
             stroke.AddPropertyData(ImportedOpacityGuid, ink.Opacity);
+            if (ink.Extra != null &&
+                ink.Extra.TryGetValue(GeometryConstructionStroke.ExtraKey, out string geometryPayload))
+                GeometryConstructionStroke.RestoreProperty(stroke, geometryPayload);
             if (ink.Extra != null && ink.Extra.TryGetValue("icc:recognized/v1", out string flag) && flag == "1")
                 stroke.AddPropertyData(ModernInkAnalyzer.ShapeStrokePropertyGuid, true);
             if (ink.Points.Length == 1 && ink.Extra != null && ink.Extra.TryGetValue("icc:focus/v1", out string focus))
