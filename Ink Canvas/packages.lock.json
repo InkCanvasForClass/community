@@ -42,17 +42,17 @@
       },
       "GeometryRecognition": {
         "type": "Direct",
-        "requested": "[0.4.0, )",
-        "resolved": "0.4.0",
-        "contentHash": "dHPsiYDRHY+Z5YGV84VFG+KfOcEDMN1Y+gtpxVe9/H9reuVpny9XV37Hic8gp00eA4cSFLTsIDHMiFPvuhqH0A=="
+        "requested": "[0.5.0, )",
+        "resolved": "0.5.0",
+        "contentHash": "oRmg0QRExwhm7llnXV4yGYvAyFti342z0zzlRdBPxUKB7kR8JC/h9WYvoZqon38TXCSU7Y1rL/H0t+Q/qbGKgg=="
       },
       "GeometryRecognition.Wpf": {
         "type": "Direct",
-        "requested": "[0.4.0, )",
-        "resolved": "0.4.0",
-        "contentHash": "x98muxCD8cZe48ZPZdsE2Hi7xiGSk06YWm3BDvvkD6dgm7SiZR8eP/mwYmGlq0xHY4207WDnTBw6dvbe3voMyw==",
+        "requested": "[0.5.0, )",
+        "resolved": "0.5.0",
+        "contentHash": "xgF1TPERxifJIttTmds1bf5zfiwT4ScyMbi/gvSAQWNXiosoKMqsdgdhLUrct0/2TueXuYD+fzVV631SZlHdpw==",
         "dependencies": {
-          "GeometryRecognition": "0.4.0"
+          "GeometryRecognition": "0.5.0"
         }
       },
       "gong-wpf-dragdrop": {
