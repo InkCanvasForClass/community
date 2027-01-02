@@ -10,6 +10,7 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using WpfCanvas = System.Windows.Controls.Canvas;
 using Ink_Canvas.UInk;
+using Ink_Canvas.Controls;
 
 namespace Ink_Canvas
 {
@@ -50,6 +51,9 @@ namespace Ink_Canvas
         private StrokeCollection _geometryConstructionDragOriginalStrokes;
         private StrokeCollection _geometryConstructionDragCurrentStrokes;
         private GeometryConstructionDescriptor _geometryConstructionDragDescriptor;
+        private StrokeCollection _geometryConstructionOverlayOriginalStrokes;
+        private StrokeCollection _geometryConstructionOverlayCurrentStrokes;
+        private GeometryConstructionDescriptor _geometryConstructionOverlayDescriptor;
 
         internal async void BeginGeometryConstruction(GeometryConstructionKind kind, int variant = 0)
         {
@@ -275,6 +279,170 @@ namespace Ink_Canvas
             _geometryConstructionHandleThumbs.Clear();
             _selectedGeometryConstructionDescriptor = null;
             _selectedGeometryConstructionStrokes = null;
+        }
+
+        private bool BeginGeometryConstructionOverlayTransform()
+        {
+            if (_selectedGeometryConstructionDescriptor == null || inkCanvas == null)
+                return false;
+
+            var selected = GeometryConstructionStroke.FindObject(
+                inkCanvas.Strokes, _selectedGeometryConstructionDescriptor.ObjectId);
+            if (selected.Count == 0) return false;
+
+            _geometryConstructionOverlayOriginalStrokes = new StrokeCollection(selected);
+            _geometryConstructionOverlayCurrentStrokes = new StrokeCollection(selected);
+            _geometryConstructionOverlayDescriptor = _selectedGeometryConstructionDescriptor.Clone();
+            return true;
+        }
+
+        private bool TryMoveSelectedGeometryConstruction(Vector delta)
+        {
+            if (_geometryConstructionOverlayDescriptor == null) return false;
+            return ApplyGeometryConstructionOverlayTransform(point => point + delta);
+        }
+
+        private bool TryRotateSelectedGeometryConstruction(double angleDegrees)
+        {
+            if (_geometryConstructionOverlayDescriptor == null) return false;
+            Rect bounds = GetGeometryConstructionBounds(_geometryConstructionOverlayCurrentStrokes);
+            if (bounds.IsEmpty) return false;
+
+            Point center = new Point(bounds.Left + bounds.Width * 0.5, bounds.Top + bounds.Height * 0.5);
+            double radians = angleDegrees * Math.PI / 180.0;
+            double cos = Math.Cos(radians);
+            double sin = Math.Sin(radians);
+            return ApplyGeometryConstructionOverlayTransform(point =>
+            {
+                Vector offset = point - center;
+                return center + new Vector(
+                    offset.X * cos - offset.Y * sin,
+                    offset.X * sin + offset.Y * cos);
+            });
+        }
+
+        private bool TryResizeSelectedGeometryConstruction(
+            Vector delta, ImageResizeCorner corner, bool lockAspectRatio)
+        {
+            if (_geometryConstructionOverlayDescriptor == null) return false;
+            Rect bounds = GetGeometryConstructionBounds(_geometryConstructionOverlayCurrentStrokes);
+            if (bounds.IsEmpty || bounds.Width < 0.001 || bounds.Height < 0.001) return false;
+
+            Point dragged = corner switch
+            {
+                ImageResizeCorner.TopLeft => new Point(bounds.Left, bounds.Top),
+                ImageResizeCorner.TopRight => new Point(bounds.Right, bounds.Top),
+                ImageResizeCorner.BottomLeft => new Point(bounds.Left, bounds.Bottom),
+                _ => new Point(bounds.Right, bounds.Bottom)
+            };
+            Point anchor = corner switch
+            {
+                ImageResizeCorner.TopLeft => new Point(bounds.Right, bounds.Bottom),
+                ImageResizeCorner.TopRight => new Point(bounds.Left, bounds.Bottom),
+                ImageResizeCorner.BottomLeft => new Point(bounds.Right, bounds.Top),
+                _ => new Point(bounds.Left, bounds.Top)
+            };
+
+            Point moved = dragged + delta;
+            double scaleX = Math.Abs(dragged.X - anchor.X) > 0.001
+                ? (moved.X - anchor.X) / (dragged.X - anchor.X) : 1;
+            double scaleY = Math.Abs(dragged.Y - anchor.Y) > 0.001
+                ? (moved.Y - anchor.Y) / (dragged.Y - anchor.Y) : 1;
+
+            if (lockAspectRatio)
+            {
+                double scale = Math.Abs(scaleX - 1) >= Math.Abs(scaleY - 1) ? scaleX : scaleY;
+                scaleX = scale;
+                scaleY = scale;
+            }
+
+            if (!double.IsFinite(scaleX) || !double.IsFinite(scaleY)) return false;
+            return ApplyGeometryConstructionOverlayTransform(point =>
+                anchor + new Vector((point.X - anchor.X) * scaleX, (point.Y - anchor.Y) * scaleY));
+        }
+
+        private bool CompleteGeometryConstructionOverlayTransform()
+        {
+            if (_geometryConstructionOverlayOriginalStrokes == null ||
+                _geometryConstructionOverlayCurrentStrokes == null)
+                return false;
+
+            if (!ReferenceEquals(_geometryConstructionOverlayOriginalStrokes,
+                    _geometryConstructionOverlayCurrentStrokes))
+            {
+                timeMachine.CommitStrokeShapeHistory(
+                    _geometryConstructionOverlayOriginalStrokes,
+                    _geometryConstructionOverlayCurrentStrokes);
+                MarkCurrentPageInkChanged();
+            }
+
+            _geometryConstructionOverlayOriginalStrokes = null;
+            _geometryConstructionOverlayCurrentStrokes = null;
+            _geometryConstructionOverlayDescriptor = null;
+            return true;
+        }
+
+        private bool ApplyGeometryConstructionOverlayTransform(Func<Point, Point> transform)
+        {
+            if (inkCanvas == null || _geometryConstructionOverlayDescriptor == null ||
+                _geometryConstructionOverlayCurrentStrokes == null ||
+                _geometryConstructionOverlayCurrentStrokes.Count == 0)
+                return false;
+
+            var descriptor = _geometryConstructionOverlayDescriptor.Clone();
+            Point[] handles = descriptor.GetHandlePoints();
+            for (int i = 0; i < handles.Length; i++)
+                descriptor.SetHandle(i, transform(handles[i]));
+
+            Stroke source = _geometryConstructionOverlayCurrentStrokes[0];
+            var replacement = GeometryConstructionStroke.Build(descriptor, source.DrawingAttributes);
+            if (replacement.Count == 0) return false;
+
+            foreach (Stroke stroke in replacement)
+            {
+                var attributes = stroke.DrawingAttributes;
+                UInk.UInkConversion.SetLogicalPenKind(
+                    stroke, attributes.IsHighlighter || attributes.StylusTip == StylusTip.Rectangle);
+            }
+
+            foreach (Stroke previous in new StrokeCollection(_geometryConstructionOverlayCurrentStrokes))
+            {
+                if (inkCanvas.Strokes.Contains(previous))
+                    inkCanvas.Strokes.Remove(previous);
+            }
+            inkCanvas.Strokes.Add(replacement);
+            _geometryConstructionOverlayCurrentStrokes = replacement;
+            _geometryConstructionOverlayDescriptor = descriptor;
+            _selectedGeometryConstructionStrokes = replacement;
+            _selectedGeometryConstructionDescriptor = descriptor.Clone();
+
+            try
+            {
+                isProgramChangeStrokeSelection = true;
+                inkCanvas.Select(replacement);
+            }
+            finally
+            {
+                isProgramChangeStrokeSelection = false;
+            }
+
+            UpdateGeometryConstructionHandleOverlay(replacement, descriptor);
+            UpdateSelectionDisplay();
+            return true;
+        }
+
+        private static Rect GetGeometryConstructionBounds(StrokeCollection strokes)
+        {
+            Rect bounds = Rect.Empty;
+            if (strokes == null) return bounds;
+            foreach (Stroke stroke in strokes)
+            {
+                if (stroke == null) continue;
+                Rect strokeBounds = stroke.GetBounds();
+                if (strokeBounds.IsEmpty || strokeBounds.Width < 0 || strokeBounds.Height < 0) continue;
+                bounds.Union(strokeBounds);
+            }
+            return bounds;
         }
 
         private void BeginGeometryConstructionHandleDrag(int handleIndex)
