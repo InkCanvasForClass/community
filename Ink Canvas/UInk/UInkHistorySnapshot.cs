@@ -135,6 +135,7 @@ namespace Ink_Canvas.UInk
                     (page.GlyphFallbacks ??= new Dictionary<Stroke, Geometry>()).Add(copy, outline);
                 }
                 IccShapeDescriptor.CopyProperties(stroke, copy);
+                GeometryConstructionStroke.CopyProperty(stroke, copy);
                 copies.AppendNew(copy);
                 page.StrokeOwners.Add(Owner(stroke));
             }
