@@ -91,7 +91,11 @@ namespace Ink_Canvas
             try
             {
                 isProgramChangeStrokeSelection = true;
-                inkCanvas.EditingMode = InkCanvasEditingMode.Select;
+                if (drawingShapeMode == 0)
+                {
+                    SetCurrentToolMode(InkCanvasEditingMode.Select);
+                    UpdateCurrentToolMode("select");
+                }
                 inkCanvas.Select(strokes);
             }
             finally
