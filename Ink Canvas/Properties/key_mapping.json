@@ -2543,6 +2543,34 @@
                                      "NewKey":  "Board_ShapeHintLongPress",
                                      "Group":  "FloatingBarStrings"
                                  },
+        "Geometry_DrawSine":  {
+        "NewKey":  "DrawSine",
+        "Group":  "GeometryStrings"
+    },
+    "Geometry_DrawCosine":  {
+        "NewKey":  "DrawCosine",
+        "Group":  "GeometryStrings"
+    },
+    "Geometry_DrawTangent":  {
+        "NewKey":  "DrawTangent",
+        "Group":  "GeometryStrings"
+    },
+    "Geometry_DrawSphere":  {
+        "NewKey":  "DrawSphere",
+        "Group":  "GeometryStrings"
+    },
+    "Geometry_DrawFrustum":  {
+        "NewKey":  "DrawFrustum",
+        "Group":  "GeometryStrings"
+    },
+    "Geometry_DrawPrism":  {
+        "NewKey":  "DrawPrism",
+        "Group":  "GeometryStrings"
+    },
+    "Geometry_DrawPyramid":  {
+        "NewKey":  "DrawPyramid",
+        "Group":  "GeometryStrings"
+    },
     "Geometry_DrawSquare":  {
                                 "NewKey":  "DrawSquare",
                                 "Group":  "GeometryStrings"
