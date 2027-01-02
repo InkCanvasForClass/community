@@ -17,6 +17,30 @@ namespace Ink_Canvas
     {
         private GeometryConstructionKind _activeGeometryConstructionKind;
         private int _activeGeometryConstructionVariant;
+        private readonly Dictionary<object, Tuple<GeometryConstructionKind, int>> _parametricGeometryButtonMap =
+            new Dictionary<object, Tuple<GeometryConstructionKind, int>>();
+
+        private void RegisterParametricGeometryButton(
+            object button, GeometryConstructionKind kind, int variant = 0)
+        {
+            if (button == null) return;
+            _parametricGeometryButtonMap[button] = Tuple.Create(kind, variant);
+        }
+
+        private bool TryGetParametricGeometryButton(
+            object button, out GeometryConstructionKind kind, out int variant)
+        {
+            if (button != null && _parametricGeometryButtonMap.TryGetValue(button, out var registration))
+            {
+                kind = registration.Item1;
+                variant = registration.Item2;
+                return true;
+            }
+
+            kind = default;
+            variant = 0;
+            return false;
+        }
         private GeometryConstructionDescriptor _pendingGeometryConstructionDescriptor;
 
         private GeometryConstructionDescriptor _selectedGeometryConstructionDescriptor;
