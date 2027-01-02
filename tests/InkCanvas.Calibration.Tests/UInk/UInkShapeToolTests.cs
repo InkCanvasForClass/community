@@ -41,6 +41,207 @@ namespace InkCanvas.Calibration.Tests.UInk
             suite.Test(nameof(RecognizedShapes), RecognizedShapes);
             suite.Test(nameof(HyperbolaDeviation), HyperbolaDeviation);
             suite.Test(nameof(PendingShapeUndo), PendingShapeUndo);
+            suite.Test(nameof(ParametricConstructionModels), ParametricConstructionModels);
+        }
+
+        private static void ParametricConstructionModels(UInkChecks c)
+        {
+            var center = new Point(480, 270);
+            var cases = new[]
+            {
+                new { Kind = GeometryConstructionKind.Coordinate2D, Points = new[] { center, new Point(720, 270), new Point(480, 65) } },
+                new { Kind = GeometryConstructionKind.Coordinate3D, Points = new[] { center, new Point(680, 390), new Point(280, 390), new Point(480, 55) } },
+                new { Kind = GeometryConstructionKind.Sine, Points = new[] { center, new Point(710, 270), new Point(480, 180) } },
+                new { Kind = GeometryConstructionKind.Cosine, Points = new[] { center, new Point(710, 270), new Point(480, 180) } },
+                new { Kind = GeometryConstructionKind.Tangent, Points = new[] { center, new Point(710, 270), new Point(480, 180) } },
+                new { Kind = GeometryConstructionKind.Ellipse, Points = new[] { center, new Point(680, 270), new Point(545, 270) } },
+                new { Kind = GeometryConstructionKind.Parabola, Points = new[] { center, new Point(480, 190) } },
+                new { Kind = GeometryConstructionKind.Hyperbola, Points = new[] { center, new Point(570, 270), new Point(480, 190) } },
+                new { Kind = GeometryConstructionKind.Cylinder, Points = new[] { new Point(480, 410), new Point(595, 410), new Point(480, 120) } },
+                new { Kind = GeometryConstructionKind.Cone, Points = new[] { new Point(480, 410), new Point(595, 410), new Point(480, 120) } },
+                new { Kind = GeometryConstructionKind.Frustum, Points = new[] { new Point(480, 410), new Point(600, 410), new Point(480, 120), new Point(540, 120) } },
+                new { Kind = GeometryConstructionKind.Sphere, Points = new[] { center, new Point(620, 270) } },
+                new { Kind = GeometryConstructionKind.Prism, Points = new[] { new Point(480, 410), new Point(600, 410), new Point(480, 120) } },
+                new { Kind = GeometryConstructionKind.Pyramid, Points = new[] { new Point(480, 410), new Point(600, 410), new Point(480, 120) } },
+                new { Kind = GeometryConstructionKind.Box, Points = new[] { new Point(370, 360), new Point(560, 360), new Point(370, 150), new Point(470, 260) } }
+            };
+
+            var coordinateOrigin = new Point(300, 300);
+            var coordinateHandles = new[] { coordinateOrigin, new Point(500, 300), new Point(300, 100) };
+            foreach (int variant in new[] { 11, 12, 13, 14 })
+            {
+                var coordinateVariantPaths = GeometryConstructionModel.Build(
+                    GeometryConstructionKind.Coordinate2D, coordinateHandles, 6, false, variant);
+                c.That(coordinateVariantPaths.Count >= 6, "coordinate system " + variant + " creates its two axes");
+                if (coordinateVariantPaths.Count >= 6)
+                {
+                    bool positiveXOnly = variant == 12 || variant == 14;
+                    bool positiveYOnly = variant == 13 || variant == 14;
+                    c.Equal(positiveXOnly ? coordinateOrigin : new Point(210, 300),
+                        coordinateVariantPaths[0].Points[0], "coordinate system " + variant + " preserves X axis extent");
+                    c.Equal(positiveYOnly ? coordinateOrigin : new Point(300, 390),
+                        coordinateVariantPaths[3].Points[0], "coordinate system " + variant + " preserves Y axis extent");
+                }
+            }
+
+            var coordinate2DVariant = GeometryConstructionDescriptor.FromDrag(
+                GeometryConstructionKind.Coordinate2D, new Point(300, 300), new Point(500, 100), 14);
+            c.That(coordinate2DVariant != null && coordinate2DVariant.CoordinateVariant == 14,
+                "coordinate system 4 stores its legacy positive-axis variant");
+            if (coordinate2DVariant != null)
+            {
+                var variantStrokes = GeometryConstructionStroke.Build(coordinate2DVariant, Pen());
+                c.That(GeometryConstructionStroke.TryRead(variantStrokes[0], out var savedVariant),
+                    "coordinate system variant is persisted in object metadata");
+                if (savedVariant != null)
+                    c.Equal(14, savedVariant.CoordinateVariant, "coordinate system 4 variant survives stroke serialization");
+            }
+
+            var coordinate3D = GeometryConstructionDescriptor.FromDrag(
+                GeometryConstructionKind.Coordinate3D, new Point(300, 350), new Point(500, 150), 17);
+            c.That(coordinate3D != null, "coordinate system 5 maps to the parametric 3D model");
+            if (coordinate3D != null)
+            {
+                c.Equal(17, coordinate3D.CoordinateVariant, "coordinate system 5 stores its legacy variant");
+                var coordinate3DPaths = GeometryConstructionModel.Build(
+                    coordinate3D.Kind, coordinate3D.GetHandlePoints(), coordinate3D.PolygonSides,
+                    false, coordinate3D.CoordinateVariant);
+                c.That(coordinate3DPaths.Count >= 9, "coordinate system 5 creates all three axes");
+                if (coordinate3DPaths.Count >= 9)
+                {
+                    c.Equal(new Point(300, 350), coordinate3DPaths[0].Points[0], "coordinate system 5 positive X starts at origin");
+                    c.Equal(new Point(300, 350), coordinate3DPaths[3].Points[0], "coordinate system 5 positive Y starts at origin");
+                    c.Equal(new Point(300, 350), coordinate3DPaths[6].Points[0], "coordinate system 5 positive Z starts at origin");
+                }
+            }
+
+            var sinePaths = GeometryConstructionModel.Build(GeometryConstructionKind.Sine,
+                new[] { center, new Point(710, 270), new Point(480, 180) }, 6, false);
+            c.That(sinePaths.Count > 3, "sine construction includes both axes and a curve");
+            c.That(sinePaths[3].Points[1].Y < center.Y, "positive function Y axis points upward");
+
+            foreach (var item in cases)
+            {
+                var definition = GeometryConstructionDescriptor.FromDrag(
+                    item.Kind, new Point(120, 130), new Point(260, 230));
+                c.That(definition != null, item.Kind + " can start from an in-canvas drag");
+                if (definition == null) continue;
+
+                var objectStrokes = GeometryConstructionStroke.Build(definition, Pen());
+                c.That(objectStrokes.Count > 0, item.Kind + " creates a selectable stroke group");
+                if (objectStrokes.Count == 0) continue;
+
+                c.That(GeometryConstructionStroke.TryRead(objectStrokes[0], out var stored),
+                    item.Kind + " stores editable parameter metadata");
+                if (stored == null) continue;
+                c.Equal(item.Kind, stored.Kind, item.Kind + " preserves construction kind");
+                c.Equal(definition.ObjectId, stored.ObjectId, item.Kind + " preserves stable object identity");
+                var serializedInk = UInkConversion.StrokeToInk(objectStrokes[0]);
+                c.That(serializedInk.Extra != null &&
+                       serializedInk.Extra.ContainsKey(GeometryConstructionStroke.ExtraKey),
+                    item.Kind + " metadata is written to the UInk extension field");
+                var restoredStroke = UInkConversion.InkToStroke(serializedInk);
+                c.That(GeometryConstructionStroke.TryRead(restoredStroke, out var restoredDefinition),
+                    item.Kind + " metadata is restored when loading UInk");
+                if (restoredDefinition != null)
+                    c.Equal(definition.ObjectId, restoredDefinition.ObjectId,
+                        item.Kind + " retains its selectable identity after UInk roundtrip");
+
+                if (item.Kind == GeometryConstructionKind.Coordinate2D)
+                {
+                    var saved = UInkReader.Read(SnapshotBytes(objectStrokes));
+                    var persistedInk = saved.Document.Canvases.Single().Blocks.OfType<UInkInk>().FirstOrDefault();
+                    c.That(persistedInk?.Extra != null &&
+                           persistedInk.Extra.ContainsKey(GeometryConstructionStroke.ExtraKey),
+                        "history snapshot preserves editable construction metadata in a saved UInk page");
+                    if (persistedInk != null)
+                    {
+                        var reopenedStroke = UInkConversion.InkToStroke(persistedInk);
+                        c.That(GeometryConstructionStroke.TryRead(reopenedStroke, out var reopenedDefinition),
+                            "saved UInk page reopens as an editable construction");
+                        if (reopenedDefinition != null)
+                            c.Equal(definition.ObjectId, reopenedDefinition.ObjectId,
+                                "saved UInk page preserves the construction's object identity");
+                    }
+                }
+
+                foreach (Stroke member in objectStrokes)
+                {
+                    c.That(GeometryConstructionStroke.TryRead(member, out var memberDefinition),
+                        item.Kind + " member can resolve its parent object");
+                    if (memberDefinition != null)
+                        c.Equal(definition.ObjectId, memberDefinition.ObjectId,
+                            item.Kind + " members share the same parent object ID");
+                }
+
+                var editedDefinition = stored.Clone();
+                Point[] definitionPoints = editedDefinition.GetHandlePoints();
+                int editedHandle = definitionPoints.Length - 1;
+                Point previousHandle = definitionPoints[editedHandle];
+                editedDefinition.SetHandle(editedHandle,
+                    new Point(previousHandle.X + 18, previousHandle.Y + 12));
+                var editedStrokes = GeometryConstructionStroke.Build(editedDefinition, Pen());
+                c.That(editedStrokes.Count > 0, item.Kind + " regenerates after editing a definition point");
+                if (editedStrokes.Count > 0)
+                {
+                    c.That(GeometryConstructionStroke.TryRead(editedStrokes[0], out var editedMetadata),
+                        item.Kind + " retains metadata after regeneration");
+                    if (editedMetadata != null)
+                        c.Equal(definition.ObjectId, editedMetadata.ObjectId,
+                            item.Kind + " keeps the same selectable object after regeneration");
+
+                    var editHistory = new TimeMachine();
+                    editHistory.CommitStrokeUserInputHistory(objectStrokes);
+                    editHistory.CommitStrokeShapeHistory(objectStrokes, editedStrokes);
+                    c.Equal(2, editHistory.GetAppliedHistorySnapshot().Length,
+                        item.Kind + " control-point edit is one additional undoable replacement");
+                    var undone = editHistory.Undo();
+                    c.That(undone != null && undone.ReplacedStroke != null &&
+                           undone.ReplacedStroke.Count == objectStrokes.Count,
+                        item.Kind + " undo restores the entire compound construction");
+                }
+            }
+
+            var combined = new StrokeCollection();
+            foreach (var item in cases)
+            {
+                var paths = GeometryConstructionModel.Build(item.Kind, item.Points, 6, true);
+                c.That(paths.Count > 0, item.Kind + " has construction output");
+                foreach (var path in paths)
+                {
+                    c.That(path.Points.Count >= 2, item.Kind + " path has at least two points");
+                    foreach (Point point in path.Points)
+                        c.That(double.IsFinite(point.X) && double.IsFinite(point.Y), item.Kind + " path contains finite points");
+                }
+            }
+
+            var coordinatePaths = GeometryConstructionModel.Build(GeometryConstructionKind.Coordinate2D,
+                cases[0].Points, 6, true);
+            var attributes = Pen();
+            foreach (var path in coordinatePaths)
+            {
+                var stylus = new StylusPointCollection(path.Points);
+                combined.Add(new Stroke(stylus, attributes.Clone()));
+            }
+
+            IccShapeDescriptor.Commit(combined, 0);
+            c.That(combined.Count > 1, "coordinate construction creates multiple parts");
+            c.That(combined[0].ContainsPropertyData(IccShapeDescriptor.Property), "first path stores construction object descriptor");
+            c.That(combined[1].ContainsPropertyData(IccShapeDescriptor.Property), "following path stores object part descriptor");
+            var firstPart = IccShapeDescriptor.Read((string)combined[0].GetPropertyData(IccShapeDescriptor.Property));
+            var secondPart = IccShapeDescriptor.Read((string)combined[1].GetPropertyData(IccShapeDescriptor.Property));
+            c.That(firstPart != null && secondPart != null, "compound path descriptors can be read");
+            if (firstPart != null && secondPart != null)
+            {
+                c.That(!string.IsNullOrEmpty(firstPart.ObjectId), "construction has a stable object id");
+                c.Equal(firstPart.ObjectId, secondPart.ObjectId, "all paths share one object id");
+                c.Equal(1, secondPart.Part, "construction part order");
+                c.Equal(combined.Count, firstPart.Count, "construction part count");
+            }
+
+            var machine = new TimeMachine();
+            machine.CommitStrokeUserInputHistory(combined);
+            c.Equal(1, machine.GetAppliedHistorySnapshot().Count(), "all construction paths share one undo operation");
         }
 
         private static byte[] SnapshotBytes(StrokeCollection strokes)

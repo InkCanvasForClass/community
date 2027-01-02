@@ -1133,4 +1133,101 @@
             </DrawingGroup>
         </DrawingImage.Drawing>
     </DrawingImage>
+    <DrawingImage x:Key="DrawShapeImageSource.Sine">
+        <DrawingImage.Drawing>
+            <DrawingGroup ClipGeometry="M0,0 V512 H512 V0 H0 Z">
+                <GeometryDrawing>
+                    <GeometryDrawing.Pen><Pen Brush="{DynamicResource FloatBarForeground}" Thickness="22" StartLineCap="Round" EndLineCap="Round" /></GeometryDrawing.Pen>
+                    <GeometryDrawing.Geometry><LineGeometry StartPoint="24,256" EndPoint="488,256" /></GeometryDrawing.Geometry>
+                </GeometryDrawing>
+                <GeometryDrawing Geometry="M 24,256 C 62,256 72,80 140,80 C 208,80 222,432 292,432 C 362,432 378,80 444,80 C 462,80 478,136 488,184">
+                    <GeometryDrawing.Pen><Pen Brush="{DynamicResource FloatBarForeground}" Thickness="34" StartLineCap="Round" EndLineCap="Round" /></GeometryDrawing.Pen>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+    <DrawingImage x:Key="DrawShapeImageSource.Cosine">
+        <DrawingImage.Drawing>
+            <DrawingGroup ClipGeometry="M0,0 V512 H512 V0 H0 Z">
+                <GeometryDrawing>
+                    <GeometryDrawing.Pen><Pen Brush="{DynamicResource FloatBarForeground}" Thickness="22" StartLineCap="Round" EndLineCap="Round" /></GeometryDrawing.Pen>
+                    <GeometryDrawing.Geometry><LineGeometry StartPoint="24,256" EndPoint="488,256" /></GeometryDrawing.Geometry>
+                </GeometryDrawing>
+                <GeometryDrawing Geometry="M 24,80 C 92,80 102,432 174,432 C 246,432 258,80 328,80 C 398,80 410,432 488,432">
+                    <GeometryDrawing.Pen><Pen Brush="{DynamicResource FloatBarForeground}" Thickness="34" StartLineCap="Round" EndLineCap="Round" /></GeometryDrawing.Pen>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+    <DrawingImage x:Key="DrawShapeImageSource.Tangent">
+        <DrawingImage.Drawing>
+            <DrawingGroup ClipGeometry="M0,0 V512 H512 V0 H0 Z">
+                <GeometryDrawing>
+                    <GeometryDrawing.Pen><Pen Brush="{DynamicResource FloatBarForeground}" Thickness="22" StartLineCap="Round" EndLineCap="Round" /></GeometryDrawing.Pen>
+                    <GeometryDrawing.Geometry><LineGeometry StartPoint="24,256" EndPoint="488,256" /></GeometryDrawing.Geometry>
+                </GeometryDrawing>
+                <GeometryDrawing Geometry="M 24,452 C 64,420 90,324 124,256 C 150,194 168,102 192,54">
+                    <GeometryDrawing.Pen><Pen Brush="{DynamicResource FloatBarForeground}" Thickness="34" StartLineCap="Round" EndLineCap="Round" /></GeometryDrawing.Pen>
+                </GeometryDrawing>
+                <GeometryDrawing Geometry="M 224,452 C 264,420 288,324 322,256 C 348,194 366,102 390,54">
+                    <GeometryDrawing.Pen><Pen Brush="{DynamicResource FloatBarForeground}" Thickness="34" StartLineCap="Round" EndLineCap="Round" /></GeometryDrawing.Pen>
+                </GeometryDrawing>
+                <GeometryDrawing Geometry="M 422,452 C 452,420 470,324 488,284">
+                    <GeometryDrawing.Pen><Pen Brush="{DynamicResource FloatBarForeground}" Thickness="34" StartLineCap="Round" EndLineCap="Round" /></GeometryDrawing.Pen>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+    <DrawingImage x:Key="DrawShapeImageSource.Sphere">
+        <DrawingImage.Drawing>
+            <DrawingGroup ClipGeometry="M0,0 V512 H512 V0 H0 Z">
+                <GeometryDrawing>
+                    <GeometryDrawing.Pen><Pen Brush="{DynamicResource FloatBarForeground}" Thickness="30" StartLineCap="Round" EndLineCap="Round" /></GeometryDrawing.Pen>
+                    <GeometryDrawing.Geometry><EllipseGeometry Center="256,256" RadiusX="220" RadiusY="220" /></GeometryDrawing.Geometry>
+                </GeometryDrawing>
+                <GeometryDrawing Geometry="M 38,256 C 132,154 380,154 474,256 C 380,358 132,358 38,256">
+                    <GeometryDrawing.Pen><Pen Brush="{DynamicResource FloatBarForeground}" Thickness="26" StartLineCap="Round" EndLineCap="Round" /></GeometryDrawing.Pen>
+                </GeometryDrawing>
+                <GeometryDrawing Geometry="M 38,256 C 132,358 380,358 474,256">
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="{DynamicResource FloatBarForeground}" Thickness="22" StartLineCap="Round" EndLineCap="Round">
+                            <Pen.DashStyle><DashStyle Dashes="2 2" /></Pen.DashStyle>
+                        </Pen>
+                    </GeometryDrawing.Pen>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+    <DrawingImage x:Key="DrawShapeImageSource.Frustum">
+        <DrawingImage.Drawing>
+            <DrawingGroup ClipGeometry="M0,0 V512 H512 V0 H0 Z">
+                <GeometryDrawing Geometry="M 110,112 C 170,46 342,46 402,112 C 342,178 170,178 110,112">
+                    <GeometryDrawing.Pen><Pen Brush="{DynamicResource FloatBarForeground}" Thickness="30" StartLineCap="Round" EndLineCap="Round" /></GeometryDrawing.Pen>
+                </GeometryDrawing>
+                <GeometryDrawing Geometry="M 38,398 C 126,308 386,308 474,398 C 386,488 126,488 38,398">
+                    <GeometryDrawing.Pen><Pen Brush="{DynamicResource FloatBarForeground}" Thickness="30" StartLineCap="Round" EndLineCap="Round" /></GeometryDrawing.Pen>
+                </GeometryDrawing>
+                <GeometryDrawing>
+                    <GeometryDrawing.Pen><Pen Brush="{DynamicResource FloatBarForeground}" Thickness="30" StartLineCap="Round" EndLineCap="Round" /></GeometryDrawing.Pen>
+                    <GeometryDrawing.Geometry><LineGeometry StartPoint="110,112" EndPoint="38,398" /></GeometryDrawing.Geometry>
+                </GeometryDrawing>
+                <GeometryDrawing>
+                    <GeometryDrawing.Pen><Pen Brush="{DynamicResource FloatBarForeground}" Thickness="30" StartLineCap="Round" EndLineCap="Round" /></GeometryDrawing.Pen>
+                    <GeometryDrawing.Geometry><LineGeometry StartPoint="402,112" EndPoint="474,398" /></GeometryDrawing.Geometry>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+    <DrawingImage x:Key="DrawShapeImageSource.Prism">
+        <DrawingImage.Drawing>
+            <DrawingGroup ClipGeometry="M0,0 V512 H512 V0 H0 Z">
+                <GeometryDrawing Geometry="M 256,36 L 438,132 L 438,340 L 256,464 L 74,340 L 74,132 Z M 256,36 L 256,246 L 74,340 M 256,246 L 438,340 M 74,132 L 256,246 L 438,132">
+                    <GeometryDrawing.Pen><Pen Brush="{DynamicResource FloatBarForeground}" Thickness="28" StartLineCap="Round" EndLineCap="Round" LineJoin="Round" /></GeometryDrawing.Pen>
+                </GeometryDrawing>
+                <GeometryDrawing Geometry="M 74,340 L 74,132">
+                    <GeometryDrawing.Pen><Pen Brush="{DynamicResource FloatBarForeground}" Thickness="28" StartLineCap="Round" EndLineCap="Round" /></GeometryDrawing.Pen>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
 </ResourceDictionary>

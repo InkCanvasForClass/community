@@ -1,4 +1,5 @@
 using Ink_Canvas.Helpers;
+using Ink_Canvas.UInk;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -188,6 +189,7 @@ namespace Ink_Canvas
             public Point IniP;
             public Stroke LastTempStroke;
             public StrokeCollection LastTempStrokes;
+            public GeometryConstructionDescriptor PendingGeometryDescriptor;
         }
 
         private readonly Dictionary<int, ShapeDrawSession> _shapeDrawSessions = new();
@@ -206,6 +208,7 @@ namespace Ink_Canvas
             iniP = session.IniP;
             lastTempStroke = session.LastTempStroke;
             lastTempStrokeCollection = session.LastTempStrokes;
+            _pendingGeometryConstructionDescriptor = session.PendingGeometryDescriptor;
         }
 
         private void SaveShapeDrawSession(ShapeDrawSession session)
@@ -213,11 +216,13 @@ namespace Ink_Canvas
             session.IniP = iniP;
             session.LastTempStroke = lastTempStroke;
             session.LastTempStrokes = lastTempStrokeCollection;
+            session.PendingGeometryDescriptor = _pendingGeometryConstructionDescriptor?.Clone();
         }
 
         private void CancelShapeDrawSessions()
         {
             _shapeDrawSessions?.Clear();
+            _pendingGeometryConstructionDescriptor = null;
             isTouchDown = false;
             _activeShapeStylusId = -1;
             // 中止后必须解除“等下一次按下”的抑制，否则重新进入几何工具时第一笔移动会被吞掉。
@@ -271,6 +276,7 @@ namespace Ink_Canvas
         private void ActivateShapeDrawingMode(int mode, bool pinned, bool closeMenu)
         {
             if (mode <= 0) return;
+            if (mode == 26) ClearAllSelection();
 
             ResetShapeToolButtonFeedback();
             CaptureShapeToolReturnStateIfNeeded();
@@ -606,7 +612,18 @@ namespace Ink_Canvas
                 if (collection != null)
                 {
                     _currentCommitType = CommitReason.UserInput;
-                    CommitDrawnShape(timeMachine, collection, completedMode);
+                    if (completedMode == 26 && _pendingGeometryConstructionDescriptor != null)
+                    {
+                        var descriptor = _pendingGeometryConstructionDescriptor.Clone();
+                        CommitDrawnShape(timeMachine, collection, 0);
+                        CompleteGeometryConstructionCreation(collection, descriptor);
+                        _pendingGeometryConstructionDescriptor = null;
+                    }
+                    else
+                    {
+                        CommitDrawnShape(timeMachine, collection, completedMode);
+                        completedCollection = collection;
+                    }
                     completedCollection = collection;
                 }
 
@@ -632,7 +649,8 @@ namespace Ink_Canvas
                 isWaitUntilNextTouchDown = false;
                 RestoreShapeToolAfterCompletedStroke();
             }
-            AutoSelectCompletedShapeIfEnabled(completedCollection);
+            if (completedMode != 26)
+                AutoSelectCompletedShapeIfEnabled(completedCollection);
             return true;
         }
 
@@ -685,6 +703,12 @@ namespace Ink_Canvas
         private int GetShapeDrawingModeForSender(object sender)
         {
             if (sender == null) return 0;
+            if (TryGetParametricGeometryButton(sender, out var constructionKind, out int constructionVariant))
+            {
+                _activeGeometryConstructionKind = constructionKind;
+                _activeGeometryConstructionVariant = constructionVariant;
+                return 26;
+            }
             if (sender == ImageDrawLine || sender == BoardImageDrawLine) return 1;
             if (sender == ImageDrawDashedLine || sender == BoardImageDrawDashedLine) return 8;
             if (sender == ImageDrawDotLine || sender == BoardImageDrawDotLine) return 18;
@@ -1867,6 +1891,49 @@ namespace Ink_Canvas
             var strokes = new StrokeCollection();
             switch (drawingShapeMode)
             {
+                case 26:
+                {
+                    _currentCommitType = CommitReason.ShapeDrawing;
+                    if (Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift))
+                    {
+                        Vector offset = endP - iniP;
+                        if (offset.Length > 0.001)
+                        {
+                            double angle = Math.Atan2(offset.Y, offset.X);
+                            double snap = Math.PI / 12;
+                            angle = Math.Round(angle / snap) * snap;
+                            endP = iniP + new Vector(Math.Cos(angle), Math.Sin(angle)) * offset.Length;
+                        }
+                    }
+                    var descriptor = GeometryConstructionDescriptor.FromDrag(
+                        _activeGeometryConstructionKind, iniP, endP, _activeGeometryConstructionVariant);
+                    if (descriptor == null)
+                    {
+                        if (lastTempStrokeCollection != null)
+                            inkCanvas.Strokes.Remove(lastTempStrokeCollection);
+                        lastTempStrokeCollection = null;
+                        _pendingGeometryConstructionDescriptor = null;
+                        return;
+                    }
+
+                    strokes = GeometryConstructionStroke.Build(descriptor, inkCanvas.DefaultDrawingAttributes);
+                    if (strokes.Count == 0)
+                    {
+                        if (lastTempStrokeCollection != null)
+                            inkCanvas.Strokes.Remove(lastTempStrokeCollection);
+                        lastTempStrokeCollection = null;
+                        _pendingGeometryConstructionDescriptor = null;
+                        return;
+                    }
+
+                    try { inkCanvas.Strokes.Remove(lastTempStrokeCollection); }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+
+                    lastTempStrokeCollection = strokes;
+                    _pendingGeometryConstructionDescriptor = descriptor;
+                    inkCanvas.Strokes.Add(strokes);
+                    break;
+                }
                 case 1:
                     _currentCommitType = CommitReason.ShapeDrawing;
                     stroke = GenerateLineStroke(iniP, endP);
@@ -2934,8 +3001,18 @@ namespace Ink_Canvas
                 else if (lastTempStroke != null) collection = new StrokeCollection { lastTempStroke };
                 if (collection != null)
                 {
-                    CommitDrawnShape(timeMachine, collection, completedMode);
-                    AutoSelectCompletedShapeIfEnabled(collection);
+                    if (completedShapeMode == 26 && _pendingGeometryConstructionDescriptor != null)
+                    {
+                        var descriptor = _pendingGeometryConstructionDescriptor.Clone();
+                        CommitDrawnShape(timeMachine, collection, 0);
+                        CompleteGeometryConstructionCreation(collection, descriptor);
+                        _pendingGeometryConstructionDescriptor = null;
+                    }
+                    else
+                    {
+                        CommitDrawnShape(timeMachine, collection, completedMode);
+                        AutoSelectCompletedShapeIfEnabled(collection);
+                    }
                 }
                 else if (completedShapeCollection != null)
                 {

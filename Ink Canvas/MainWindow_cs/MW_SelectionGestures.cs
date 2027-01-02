@@ -879,6 +879,8 @@ namespace Ink_Canvas
             if (_isSelectionTwoFingerGestureActive || ImageSelectionOverlay?.IsTouchMoving == true) return;
 
             var selectedStrokes = inkCanvas.GetSelectedStrokes();
+            selectedStrokes = ResolveGeometryConstructionSelection(selectedStrokes, out var geometryDescriptor);
+            UpdateGeometryConstructionHandleOverlay(selectedStrokes, geometryDescriptor);
             var rawSelectedElements = inkCanvas.GetSelectedElements();
 
             var validElements = rawSelectedElements
@@ -902,6 +904,7 @@ namespace Ink_Canvas
                 ResetOrientedSelectionBox();
                 BorderStrokeSelectionClone.Background = Brushes.Transparent;
                 UpdateSelectionDisplay();
+                SetGeometryConstructionSelectionInputMode(geometryDescriptor != null);
                 return;
             }
 
@@ -1656,7 +1659,8 @@ namespace Ink_Canvas
                     }
                 }
 
-                // 3. 隐藏新旧选择框与浮动栏
+                // 3. 隐藏新旧选择框、参数化几何控制点与浮动栏
+                ClearGeometryConstructionHandleOverlay();
                 HideSelectionDisplay();
                 HideImageResizeHandles();
 

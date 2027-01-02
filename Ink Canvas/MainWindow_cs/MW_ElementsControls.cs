@@ -3017,18 +3017,23 @@ namespace Ink_Canvas
 
         private void ImageSelectionOverlay_TwoFingerTransformDelta(object sender, SelectionTwoFingerDeltaEventArgs e)
         {
+            if (TryTransformSelectedGeometryConstruction(
+                    e.Translation, e.Scale, e.RotationDegrees, e.PivotCanvas))
+                return;
             ApplySelectionTwoFingerTransform(e.Translation, e.Scale, e.RotationDegrees, e.PivotCanvas);
         }
 
         private void ImageSelectionOverlay_InteractionStarted(object sender, EventArgs e)
         {
             CommitSelectionWheelGesture();
+            if (BeginGeometryConstructionOverlayTransform()) return;
             PrepareCompositeTransformBaseline();
             BeginCompositeSelectionPreview();
         }
 
         private void ImageSelectionOverlay_InteractionEnded(object sender, EventArgs e)
         {
+            if (CompleteGeometryConstructionOverlayTransform()) return;
             CommitCompositeTransformHistory();
         }
 
@@ -3273,6 +3278,7 @@ namespace Ink_Canvas
         private void ImageSelectionOverlay_ResizeDelta(object sender, ImageResizeDeltaEventArgs e)
         {
             if (TryBlockFrozenPageMutation("缩放")) return;
+            if (TryResizeSelectedGeometryConstruction(e.CanvasDelta, e.Corner, e.LockAspectRatio)) return;
             try
             {
                 bool isSingleElement = currentSelectedElement != null && _selectedElements.Count <= 1 && (inkCanvas == null || inkCanvas.GetSelectedStrokes().Count == 0);
@@ -3293,6 +3299,7 @@ namespace Ink_Canvas
         private void ImageSelectionOverlay_MoveDelta(object sender, ImageMoveDeltaEventArgs e)
         {
             if (TryBlockFrozenPageMutation("移动")) return;
+            if (TryMoveSelectedGeometryConstruction(e.CanvasDelta)) return;
             try
             {
                 bool isSingleElement = currentSelectedElement != null && _selectedElements.Count <= 1 && (inkCanvas == null || inkCanvas.GetSelectedStrokes().Count == 0);
@@ -3332,6 +3339,7 @@ namespace Ink_Canvas
         private void ImageSelectionOverlay_RotateDelta(object sender, ImageRotateDeltaEventArgs e)
         {
             if (TryBlockFrozenPageMutation("旋转")) return;
+            if (TryRotateSelectedGeometryConstruction(e.AngleDelta)) return;
             try
             {
                 bool isSingleElement = currentSelectedElement != null && _selectedElements.Count <= 1 && (inkCanvas == null || inkCanvas.GetSelectedStrokes().Count == 0);

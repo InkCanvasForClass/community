@@ -29,6 +29,13 @@ namespace Ink_Canvas.Controls
         public GeometryButton DrawParabola1Btn => ImageDrawParabola1;
         public GeometryButton DrawParabolaWithFocalPointBtn => ImageDrawParabolaWithFocalPoint;
         public GeometryButton DrawParabola2Btn => ImageDrawParabola2;
+        public GeometryButton DrawSineBtn => ImageDrawSine;
+        public GeometryButton DrawCosineBtn => ImageDrawCosine;
+        public GeometryButton DrawTangentBtn => ImageDrawTangent;
+        public GeometryButton DrawSphereBtn => BoardImageDrawSphere;
+        public GeometryButton DrawFrustumBtn => BoardImageDrawFrustum;
+        public GeometryButton DrawPrismBtn => BoardImageDrawPrism;
+        public GeometryButton DrawPyramidBtn => BoardImageDrawPyramid;
 
         public SettingsSwitch AutoSelectDrawnShapeToggle => ToggleSwitchAutoSelectDrawnShape;
         public SettingsSwitch ShowCircleCenterToggle => ToggleSwitchShowCircleCenter;
