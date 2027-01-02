@@ -141,6 +141,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             CardAutoFoldInYiYunVisualPresenter.IsOn = auto.IsAutoFoldInYiYunVisualPresenter;
             CardAutoFoldInMaxHubWhiteboard.IsOn = auto.IsAutoFoldInMaxHubWhiteboard;
             CardAutoFoldInPPTSlideShow.IsOn = auto.IsAutoFoldInPPTSlideShow;
+            CardIgnoreBackgroundAutoFoldDuringPpt.IsOn = auto.IgnoreBackgroundAutoFoldDuringPpt;
 
             CardAutoKillPPTService.IsOn = auto.IsAutoKillPPTService;
             CardAutoKillEasiNote.IsOn = auto.IsAutoKillEasiNote;
@@ -270,6 +271,13 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 LogHelper.WriteLogToFile($"PPT自动收纳设置已变更: {auto.IsAutoFoldInPPTSlideShow}", LogHelper.LogType.Trace);
             SettingsManager.SaveSettingsToFile();
             SettingsActionHub.OnAutoFoldChanged();
+        }
+
+        private void ToggleSwitchIgnoreBackgroundAutoFoldDuringPpt_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_isLoaded) return;
+            SettingsManager.Settings.Automation.IgnoreBackgroundAutoFoldDuringPpt = CardIgnoreBackgroundAutoFoldDuringPpt.IsOn;
+            SettingsManager.SaveSettingsToFile();
         }
 
         #endregion

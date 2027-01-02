@@ -62,8 +62,9 @@ namespace Ink_Canvas
             _pptPresentationEndRequested = false;
             _activePptSessionToken = token;
             LogHelper.WriteLogToFile(
-                $"[PPT] 会话开始: kind={token.Kind}, generation={token.Generation}, presentation={presentationKey}",
-                LogHelper.LogType.Info);
+                $"[PPT] 会话开始: manager={_pptManager?.GetType().Name ?? "none"},kind={token.Kind}, generation={token.Generation}, presentation={presentationKey}," +
+                $"phase={PptLifecyclePhase},uiMode={IsInPPTPresentationMode},folded={isFloatingBarFolded},pptAutoFold={Settings.Automation.IsAutoFoldInPPTSlideShow},ignoreAppAutoFold={Settings.Automation.IgnoreBackgroundAutoFoldDuringPpt}",
+                LogHelper.LogType.Trace);
             _pptPresentationBeginTask = BeginPowerPointPresentationAsync(token, payload);
         }
 
@@ -84,6 +85,9 @@ namespace Ink_Canvas
                 if (_pptPresentationLifecycle.TryActivate(token))
                 {
                     _pptPresentationUiActive = IsInPPTPresentationMode;
+                    LogHelper.WriteLogToFile(
+                        $"[PPT] 会话已激活: manager={_pptManager?.GetType().Name ?? "none"},generation={token.Generation},phase={PptLifecyclePhase},folded={isFloatingBarFolded}",
+                        LogHelper.LogType.Trace);
                 }
                 else if (_pptPresentationLifecycle.Phase == PptPresentationPhase.Starting)
                 {
@@ -145,8 +149,9 @@ namespace Ink_Canvas
             _activePptSessionToken = token;
             _pptPresentationEndRequested = true;
             LogHelper.WriteLogToFile(
-                $"[PPT] 会话结束请求: kind={token.Kind}, generation={token.Generation}, reason={reason}",
-                LogHelper.LogType.Info);
+                $"[PPT] 会话结束请求: manager={_pptManager?.GetType().Name ?? "none"},kind={token.Kind}, generation={token.Generation}, reason={reason}," +
+                $"phase={PptLifecyclePhase},uiMode={IsInPPTPresentationMode},folded={isFloatingBarFolded}",
+                LogHelper.LogType.Trace);
             _pptPresentationEndTask = FinishPowerPointPresentationAsync(
                 token,
                 payload,
@@ -201,8 +206,8 @@ namespace Ink_Canvas
                 else
                 {
                     LogHelper.WriteLogToFile(
-                        $"[PPT] 会话已结束，状态回到 Idle: generation={token.Generation}",
-                        LogHelper.LogType.Info);
+                        $"[PPT] 会话已结束，状态回到 Idle: generation={token.Generation},folded={isFloatingBarFolded}",
+                        LogHelper.LogType.Trace);
                 }
             }
         }

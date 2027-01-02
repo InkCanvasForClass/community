@@ -16,6 +16,8 @@ namespace Ink_Canvas.Properties
         private static Dictionary<string, (string Group, string Key)> BuildKeyDict()
         {
             var dict = new Dictionary<string, (string, string)>(StringComparer.Ordinal);
+            dict["Automation_IgnoreBackgroundAutoFoldDuringPpt"] = ("AutomationStrings", "Automation_IgnoreBackgroundAutoFoldDuringPpt");
+            dict["Automation_IgnoreBackgroundAutoFoldDuringPptHint"] = ("AutomationStrings", "Automation_IgnoreBackgroundAutoFoldDuringPptHint");
             dict["About_Copyright"] = ("AboutStrings", "Copyright");
             dict["About_Dev_ICA"] = ("AboutStrings", "Dev_ICA");
             dict["About_Dev_ICC"] = ("AboutStrings", "Dev_ICC");
