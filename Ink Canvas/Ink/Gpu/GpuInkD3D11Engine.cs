@@ -613,6 +613,8 @@ namespace Ink_Canvas.Ink.Gpu
             UsingDirectComposition ? _dcompPresenter?.CompositionDevice3 : null;
         internal IDCompositionVisual DirectCompositionWetInkHost =>
             UsingDirectComposition ? _dcompPresenter?.WetInkVisualHost : null;
+        internal bool DirectCompositionCanvasContentCleared =>
+            UsingDirectComposition && _dcompPresenter.IsCanvasContentCleared;
         internal bool SetDirectCompositionBackground(Color4 color)
             => UsingDirectComposition && _dcompPresenter != null
                && _dcompPresenter.SetBackgroundColor(color);
@@ -7683,6 +7685,10 @@ namespace Ink_Canvas.Ink.Gpu
                 _usingDComp = false;
                 _dcompPresenter?.Dispose();
                 _dcompPresenter = null;
+            }
+            else
+            {
+                _dcompPresenter?.ClearInkContent();
             }
             if (!keepHwndPresenter)
             {

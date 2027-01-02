@@ -1534,6 +1534,8 @@ namespace InkCanvas.Calibration.Tests
                     IntPtr pinnedWetInkVisual =
                         host.Engine.DirectCompositionWetInkHost?.NativePointer
                         ?? IntPtr.Zero;
+                    Check(!host.Engine.DirectCompositionCanvasContentCleared,
+                        "Pinned presenter must still show its dry-ink content before clear");
                     inkCanvas.Strokes.Clear();
                     host.FlushNow();
                     host.ReleaseEmptySurfaceNow();
@@ -1545,6 +1547,8 @@ namespace InkCanvas.Calibration.Tests
                           && (host.Engine.DirectCompositionWetInkHost?.NativePointer
                               ?? IntPtr.Zero) == pinnedWetInkVisual,
                         "A pinned DComp presenter must survive clear so hosted WinRT keeps its shared visual host");
+                    Check(host.Engine.DirectCompositionCanvasContentCleared,
+                        "Clearing while the DComp presenter is pinned must detach the last dry-ink visual immediately");
 
                     inkCanvas.Strokes.Add(new Stroke(
                         new StylusPointCollection
@@ -1563,7 +1567,8 @@ namespace InkCanvas.Calibration.Tests
                     Check(host.UsingDirectComposition
                           && host.Engine.DirectCompositionTargetHandle == mainWindowHandle
                           && host.Engine.DirectCompositionPresenterInstance
-                              == pinnedPresenterInstance,
+                              == pinnedPresenterInstance
+                          && !host.Engine.DirectCompositionCanvasContentCleared,
                         "Drawing after a pinned clear must reuse the existing DComp presenter");
                 }
                 finally

@@ -309,6 +309,8 @@ namespace InkCanvas.Calibration.Tests
                       && (engine.DirectCompositionWetInkHost?.NativePointer
                           ?? IntPtr.Zero) == pinnedWetInkVisual,
                     "Pinned DComp presenter must survive empty-surface release for hosted WinRT");
+                Check(engine.DirectCompositionCanvasContentCleared,
+                    "Pinned DComp presenter must detach dry-ink content during empty-surface release");
                 Check(engine.EnsureSurfaceSize(320, 180),
                     "Pinned DComp presenter must resize for the next stroke");
 

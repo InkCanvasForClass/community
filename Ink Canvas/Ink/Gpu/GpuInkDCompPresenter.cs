@@ -125,6 +125,7 @@ namespace Ink_Canvas.Ink.Gpu
         private bool _visible;
         private bool _rootAttached;
         private bool _directCanvasContent;
+        private bool _canvasContentCleared;
         private bool _presentedAnyFrame;
         private bool _needsFullPresent = true;
         private bool _disposed;
@@ -154,6 +155,7 @@ namespace Ink_Canvas.Ink.Gpu
         internal long HandoffCount => _handoffCount;
         internal bool LastPresentWasSkipped => _lastPresentWasSkipped;
         internal bool NeedsFullPresent => _needsFullPresent;
+        internal bool IsCanvasContentCleared => _canvasContentCleared;
         internal long InstanceId => _instanceId;
         internal int CanvasTileCount => _directCanvasContent ? 1 : _canvasTileVisuals.Count;
         internal int ExclusionRectCount => _exclusionScreenRects.Count;
@@ -282,7 +284,9 @@ namespace Ink_Canvas.Ink.Gpu
                     return false;
                 }
 
-                bool deferBindUntilPresent = _rootAttached && _swapChain != null;
+                bool keepClearedContent = _canvasContentCleared;
+                bool deferBindUntilPresent =
+                    _rootAttached && _swapChain != null && !keepClearedContent;
                 if (deferBindUntilPresent)
                 {
                     DisposeRetiredSwapChain();
@@ -312,7 +316,15 @@ namespace Ink_Canvas.Ink.Gpu
                 else
                 {
                     _swapChainNeedsVisualBind = false;
-                    SetCanvasTileContents(_swapChain);
+                    if (keepClearedContent)
+                    {
+                        _canvasContentCleared = true;
+                        SetCanvasTileContents(null);
+                    }
+                    else
+                    {
+                        SetCanvasTileContents(_swapChain);
+                    }
                     PresentBackgroundCore(commit: false);
                     _compositionDevice.Commit().CheckError();
                 }
@@ -654,10 +666,11 @@ namespace Ink_Canvas.Ink.Gpu
                 }
 
                 bool visualChanged = false;
-                if (_swapChainNeedsVisualBind)
+                if (_swapChainNeedsVisualBind || _canvasContentCleared)
                 {
                     SetCanvasTileContents(_swapChain);
                     _swapChainNeedsVisualBind = false;
+                    _canvasContentCleared = false;
                     visualChanged = true;
                 }
                 if (transformAfterPresent.HasValue)
@@ -751,6 +764,7 @@ namespace Ink_Canvas.Ink.Gpu
                 RebuildCanvasTiles(commit: false);
                 SetCanvasTileContents(stagingChain);
                 _swapChainNeedsVisualBind = false;
+                _canvasContentCleared = false;
                 if (transformAfterPresent.HasValue)
                     SetTransformCore(transformAfterPresent.Value, dpiX, dpiY);
                 handoff?.PrepareForCommit();
@@ -1583,7 +1597,9 @@ float4 PSMain(PSInput input) : SV_Target
             if (_compositionDevice == null || _canvasVisual == null)
                 return;
 
-            IUnknown activeContent = _swapChainNeedsVisualBind ? _retiredSwapChain : _swapChain;
+            IUnknown activeContent = _canvasContentCleared
+                ? null
+                : (_swapChainNeedsVisualBind ? _retiredSwapChain : _swapChain);
 
             if (_exclusionScreenRects.Count == 0)
             {
@@ -1741,6 +1757,36 @@ float4 PSMain(PSInput input) : SV_Target
                 _canvasTileVisuals[i].SetContent(content);
         }
 
+        /// <summary>
+        /// Removes the dry-ink swapchain content from the retained composition tree without
+        /// releasing the presenter or its shared wet-ink visual host. Present() rebinds the
+        /// retained swapchain after the next complete frame is ready.
+        /// </summary>
+        internal bool ClearInkContent()
+        {
+            if (_disposed || _compositionDevice == null || _canvasVisual == null)
+                return false;
+            if (_canvasContentCleared)
+                return true;
+
+            try
+            {
+                SetCanvasTileContents(null);
+                _canvasContentCleared = true;
+                _needsFullPresent = true;
+                _compositionDevice.Commit().CheckError();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                LastFailure = "清空 DComp 干墨视觉失败: " + ex.Message;
+                GpuInkZoomDiagnostics.Warning(
+                    "dcomp-clear-ink",
+                    $"outcome=failed exception={ex.GetType().Name}:{ex.Message}");
+                return false;
+            }
+        }
+
         internal void SetVisible(bool visible)
         {
             if (_disposed)
@@ -1875,6 +1921,7 @@ float4 PSMain(PSInput input) : SV_Target
         {
             SetCanvasTileContents(null);
             _swapChainNeedsVisualBind = false;
+            _canvasContentCleared = false;
             DisposeRetiredSwapChain();
             _backBuffer?.Dispose();
             _backBuffer = null;
