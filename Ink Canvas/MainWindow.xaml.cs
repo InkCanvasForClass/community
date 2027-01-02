@@ -580,6 +580,11 @@ namespace Ink_Canvas
             _nativeCompositionRequested =
                 startApplicationServices && NativeCompositionWindow.IsSupported;
 
+            // Quick Draw and dynamic notifications are compact overlays rather than
+            // in-window chrome: whole-window WindowChrome pass-through must never decide
+            // whether they can receive mouse or first-touch input.
+            EnsureFloatingChromeHostWindows();
+
             // 工具栏视树在独立窗口里，必须在构造阶段就建好：
             // 后续初始化（插件按钮注入、定位、折叠）都会直接访问这些元素。
             EnsureFloatingToolbarWindow();
@@ -4376,12 +4381,13 @@ namespace Ink_Canvas
         {
             try
             {
-                var quickDrawButton = FindName("QuickDrawFloatingButton") as Controls.QuickDrawFloatingButtonControl;
+                var quickDrawButton = QuickDrawFloatingButton;
                 if (quickDrawButton == null) return;
 
                 // 检查设置是否启用快抽功能
                 if (Settings?.RandSettings?.EnableQuickDraw == true)
                 {
+                    SyncQuickDrawHostBounds();
                     quickDrawButton.Visibility = Visibility.Visible;
                 }
                 else

@@ -36,6 +36,16 @@ namespace InkCanvas.FloatingBar.Tests
                     app.Resources["MonoUIFontFamily"] = new System.Windows.Media.FontFamily("Consolas");
                     app.Resources["GlobalUIFontFamily"] = new System.Windows.Media.FontFamily("Microsoft YaHei UI");
                     app.Resources["ContentControlThemeFontFamily"] = app.Resources["GlobalUIFontFamily"];
+                    // Real startup merges Light/Dark.xaml; the headless fixture only merged
+                    // fallback dictionaries, leaving Quick Draw's brush keys unresolved.
+                    app.Resources["QuickDrawFloatingButtonBackground"] =
+                        new System.Windows.Media.SolidColorBrush(
+                            System.Windows.Media.Color.FromArgb(0xCC, 255, 255, 255));
+                    app.Resources["QuickDrawFloatingButtonBorderBrush"] =
+                        new System.Windows.Media.SolidColorBrush(
+                            System.Windows.Media.Color.FromArgb(0x33, 0, 0, 0));
+                    app.Resources["QuickDrawFloatingButtonIconForeground"] =
+                        System.Windows.Media.Brushes.Black;
                     app.Resources.MergedDictionaries.Add(new HandyControl.Themes.ThemeResources());
                     app.Resources.MergedDictionaries.Add(new HandyControl.Themes.Theme());
                     app.Resources.MergedDictionaries.Add(new ResourceDictionary

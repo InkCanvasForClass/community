@@ -13,6 +13,8 @@ using Ink_Canvas.Controls;
 using Ink_Canvas.Helpers;
 using Ink_Canvas.Ink.Composition;
 using Ink_Canvas.Ink.WinRT;
+using Ink_Canvas.Models;
+using Ink_Canvas.Windows;
 using static InkCanvas.FloatingBar.Tests.Frames;
 
 namespace InkCanvas.FloatingBar.Tests
@@ -320,19 +322,84 @@ namespace InkCanvas.FloatingBar.Tests
             _window.GridBackgroundCover.Visibility = Visibility.Collapsed;
             _window.ViewboxFloatingBar.Visibility = Visibility.Visible;
             _window.ShowQuickDrawFloatingButton();
+            _window.SetTransparentHitThrough();
             _window.UpdateLayout();
             await PumpForAsync(120);
 
             var quickDraw = _window.QuickDrawFloatingButton;
+            var quickDrawHost = _window.QuickDrawHostWindow;
             Check(quickDraw != null && quickDraw.Visibility == Visibility.Visible
                   && quickDraw.ActualWidth > 20 && quickDraw.ActualHeight > 20,
                 "Quick draw floating button is not visible in cursor mode");
+            Check(quickDrawHost != null && quickDrawHost.IsVisible
+                  && quickDrawHost.AllowsTransparency
+                  && !quickDrawHost.IsUsingWindowChromeRendering,
+                "Quick draw must live in its own compact layered host window");
+            IntPtr mainHwnd = new WindowInteropHelper(_window).Handle;
+            IntPtr quickDrawHostHwnd = new WindowInteropHelper(quickDrawHost).Handle;
+            Check(quickDrawHostHwnd != IntPtr.Zero && quickDrawHostHwnd != mainHwnd,
+                "Quick draw host must have an independent HWND");
+            Check(Window.GetWindow(quickDraw) == quickDrawHost
+                  && quickDrawHost.ActualWidth <= _window.ActualWidth / 2
+                  && quickDrawHost.ActualHeight <= _window.ActualHeight / 2,
+                "Quick draw host must be tightly sized to the overlay instead of full-screen");
+
             Point screen = quickDraw.PointToScreen(
                 new Point(quickDraw.ActualWidth - 12, quickDraw.ActualHeight / 2.0));
-            bool handled = (bool)InvokePrivate(_window,
-                "ShouldHandleWindowChromeHitTestAtScreen", screen);
-            Check(handled,
-                "Cursor-mode hit routing treats the quick draw floating button as click-through");
+            IntPtr hitWindow = WindowFromPoint(new NativePoint
+            {
+                X = (int)Math.Round(screen.X),
+                Y = (int)Math.Round(screen.Y)
+            });
+            Check(GetAncestor(hitWindow, GaRoot) == quickDrawHostHwnd,
+                $"OS hit testing did not select the quick draw host HWND (main=0x{mainHwnd.ToInt64():X}, " +
+                $"host=0x{quickDrawHostHwnd.ToInt64():X}, hit=0x{hitWindow.ToInt64():X} " +
+                $"{DescribeWindow(hitWindow)}, point=({screen.X:F0},{screen.Y:F0}), " +
+                $"hostRect=0x{quickDrawHostHwnd.ToInt64():X}:{WindowRect(quickDrawHostHwnd)}, " +
+                $"hostStyle=0x{GetWindowLong(quickDrawHostHwnd, -20):X8}, " +
+                $"opacity=(host {quickDrawHost.Opacity:F2}, control {quickDraw.Opacity:F2}), " +
+                $"rendered={quickDraw.IsVisible}/{quickDraw.ActualWidth:F0}x{quickDraw.ActualHeight:F0})");
+
+            _window.DynamicNotification.RefreshTheme(false);
+            InvokePrivate(_window, "ApplyDynamicNotificationPlacement", new object[] { null });
+            _window.DynamicNotification.Show(new NotificationMessage
+            {
+                Id = "host-hit-test",
+                Type = NotificationMessageType.Reminder,
+                Level = NotificationMessageLevel.Normal,
+                Title = "Host hit test",
+                Summary = "Clickable notification",
+                DisplaySeconds = 30
+            });
+            await PumpForAsync(260);
+
+            var notification = _window.DynamicNotification;
+            var notificationHost = _window.DynamicNotificationHostWindow;
+            Check(notification.Visibility == Visibility.Visible
+                  && notification.ActualWidth > 100 && notification.ActualHeight > 20,
+                "Dynamic notification did not become visible");
+            Check(notificationHost != null && notificationHost.IsVisible
+                  && notificationHost.AllowsTransparency
+                  && !notificationHost.IsUsingWindowChromeRendering,
+                "Dynamic notification must live in its own compact layered host window");
+            IntPtr notificationHostHwnd = new WindowInteropHelper(notificationHost).Handle;
+            Check(notificationHostHwnd != IntPtr.Zero
+                  && notificationHostHwnd != mainHwnd
+                  && Window.GetWindow(notification) == notificationHost,
+                "Dynamic notification host must have an independent HWND");
+            Point notificationPoint = notification.RootBorder.PointToScreen(
+                new Point(notification.RootBorder.ActualWidth / 2,
+                    notification.RootBorder.ActualHeight / 2));
+            IntPtr notificationHit = WindowFromPoint(new NativePoint
+            {
+                X = (int)Math.Round(notificationPoint.X),
+                Y = (int)Math.Round(notificationPoint.Y)
+            });
+            Check(GetAncestor(notificationHit, GaRoot) == notificationHostHwnd,
+                $"OS hit testing did not select the dynamic notification host HWND " +
+                $"(host=0x{notificationHostHwnd.ToInt64():X}, hit=0x{notificationHit.ToInt64():X})");
+            InvokePrivate(notification, "Close");
+            await PumpForAsync(240);
         }
 
         private static bool IsWithin(DependencyObject hit, DependencyObject ancestor)
@@ -386,6 +453,7 @@ namespace InkCanvas.FloatingBar.Tests
         }
 
         private static readonly IntPtr HwndTopmost = new IntPtr(-1);
+        private const uint GaRoot = 2;
         private const uint SwpNoSize = 0x0001;
         private const uint SwpNoMove = 0x0002;
         private const uint SwpNoActivate = 0x0010;
@@ -399,5 +467,57 @@ namespace InkCanvas.FloatingBar.Tests
             int cx,
             int cy,
             uint flags);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr WindowFromPoint(NativePoint point);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
+        private static uint GetWindowPid(IntPtr hwnd, out uint threadId)
+        {
+            uint pid;
+            threadId = GetWindowThreadProcessId(hwnd, out pid);
+            return pid;
+        }
+
+        private static string DescribeWindow(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return "<null>";
+            var className = new System.Text.StringBuilder(128);
+            var title = new System.Text.StringBuilder(128);
+            GetClassName(hwnd, className, className.Capacity);
+            GetWindowText(hwnd, title, title.Capacity);
+            uint pid = GetWindowPid(hwnd, out _);
+            return $"pid={pid} class='{className}' title='{title}' style=0x{GetWindowLong(hwnd, -20):X8}";
+        }
+
+        private static string WindowRect(IntPtr hwnd)
+        {
+            return GetWindowRect(hwnd, out RECT rect)
+                ? $"({rect.left},{rect.top})-({rect.right},{rect.bottom})"
+                : "<failed>";
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT
+        {
+            public int left;
+            public int top;
+            public int right;
+            public int bottom;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder className, int maxCount);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetWindowText(IntPtr hwnd, System.Text.StringBuilder title, int maxCount);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     }
 }

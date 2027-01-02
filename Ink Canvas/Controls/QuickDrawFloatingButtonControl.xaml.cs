@@ -19,6 +19,8 @@ namespace Ink_Canvas.Controls
         private bool _isDragging = false;
         private Point _dragStartPoint;
         private Point _controlStartPoint;
+        private Point _lastDragScreenPoint;
+        private ChromeElementHostWindow _dragHostWindow;
 
         public QuickDrawFloatingButtonControl()
         {
@@ -64,21 +66,26 @@ namespace Ink_Canvas.Controls
 
             // 记录鼠标在屏幕上的初始位置
             _dragStartPoint = this.PointToScreen(e.GetPosition(this));
+            _lastDragScreenPoint = _dragStartPoint;
+            _dragHostWindow = Window.GetWindow(this) as ChromeElementHostWindow;
 
-            // 记录控件的初始位置
-            var parent = this.Parent as FrameworkElement;
-            if (parent != null)
+            if (_dragHostWindow == null)
             {
-                var transform = this.TransformToVisual(parent);
-                var currentPos = transform.Transform(new Point(0, 0));
-                _controlStartPoint = currentPos;
-            }
-            else
-            {
-                var currentMargin = this.Margin;
-                _controlStartPoint = new Point(
-                    double.IsNaN(currentMargin.Left) ? 0 : currentMargin.Left,
-                    double.IsNaN(currentMargin.Top) ? 0 : currentMargin.Top);
+                // 兼容控件仍嵌在主窗口布局树中的旧路径。
+                var parent = this.Parent as FrameworkElement;
+                if (parent != null)
+                {
+                    var transform = this.TransformToVisual(parent);
+                    var currentPos = transform.Transform(new Point(0, 0));
+                    _controlStartPoint = currentPos;
+                }
+                else
+                {
+                    var currentMargin = this.Margin;
+                    _controlStartPoint = new Point(
+                        double.IsNaN(currentMargin.Left) ? 0 : currentMargin.Left,
+                        double.IsNaN(currentMargin.Top) ? 0 : currentMargin.Top);
+                }
             }
 
             ((UIElement)sender).CaptureMouse();
@@ -99,13 +106,24 @@ namespace Ink_Canvas.Controls
                 if (!_isDragging && (Math.Abs(diff.X) > 3 || Math.Abs(diff.Y) > 3))
                 {
                     _isDragging = true;
-                    // 切换到绝对定位模式
-                    this.HorizontalAlignment = HorizontalAlignment.Left;
-                    this.VerticalAlignment = VerticalAlignment.Top;
+                }
+
+                if (_dragHostWindow != null)
+                {
+                    if (_isDragging)
+                    {
+                        Vector step = currentScreenPoint - _lastDragScreenPoint;
+                        _dragHostWindow.MoveByScreenPixels(step);
+                    }
+                    _lastDragScreenPoint = currentScreenPoint;
+                    return;
                 }
 
                 if (_isDragging)
                 {
+                    // 切换到绝对定位模式
+                    this.HorizontalAlignment = HorizontalAlignment.Left;
+                    this.VerticalAlignment = VerticalAlignment.Top;
                     // 计算新位置
                     var parent = this.Parent as FrameworkElement;
                     if (parent != null)
@@ -138,6 +156,7 @@ namespace Ink_Canvas.Controls
         /// </summary>
         private void DragArea_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
         {
+            _dragHostWindow = null;
             if (((UIElement)sender).IsMouseCaptured)
             {
                 ((UIElement)sender).ReleaseMouseCapture();

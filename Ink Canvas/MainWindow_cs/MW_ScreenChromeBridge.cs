@@ -223,6 +223,8 @@ namespace Ink_Canvas
 
             Closed += (s, e) =>
             {
+                try { _dynamicNotificationHostWindow?.DisposeHost(); } catch { }
+                try { _quickDrawHostWindow?.DisposeHost(); } catch { }
                 try { _screenChromeWindow?.Close(); }
                 catch { /* 退出期间忽略 */ }
                 try { _drawingCursorWindow?.Close(); }
@@ -242,6 +244,8 @@ namespace Ink_Canvas
                 _drawingCursorWindow = null;
                 _leftSidePanelChromeWindow = null;
                 _rightSidePanelChromeWindow = null;
+                _dynamicNotificationHostWindow = null;
+                _quickDrawHostWindow = null;
             };
         }
 
@@ -251,6 +255,7 @@ namespace Ink_Canvas
             _drawingCursorWindow?.SyncToOwnerBounds();
             _leftSidePanelChromeWindow?.SyncToOwnerBounds();
             _rightSidePanelChromeWindow?.SyncToOwnerBounds();
+            SyncFloatingChromeHostGeometry();
 
             EnsureChromeWindowZOrderStack();
         }
@@ -263,6 +268,8 @@ namespace Ink_Canvas
         internal void EnsureChromeWindowZOrderStack()
         {
             _screenChromeWindow?.EnsureAboveOwner();
+            _dynamicNotificationHostWindow?.EnsureAboveOwner();
+            _quickDrawHostWindow?.EnsureAboveOwner();
             _drawingCursorWindow?.EnsureAboveOwner();
             _leftSidePanelChromeWindow?.EnsureAboveOwner();
             _rightSidePanelChromeWindow?.EnsureAboveOwner();
@@ -285,6 +292,10 @@ namespace Ink_Canvas
             hwnd = TryGetVisibleHwnd(_rightSidePanelChromeWindow);
             if (hwnd != IntPtr.Zero) return hwnd;
             hwnd = TryGetVisibleHwnd(_leftSidePanelChromeWindow);
+            if (hwnd != IntPtr.Zero) return hwnd;
+            hwnd = TryGetVisibleHwnd(_quickDrawHostWindow);
+            if (hwnd != IntPtr.Zero) return hwnd;
+            hwnd = TryGetVisibleHwnd(_dynamicNotificationHostWindow);
             if (hwnd != IntPtr.Zero) return hwnd;
             hwnd = TryGetVisibleHwnd(_drawingCursorWindow);
             if (hwnd != IntPtr.Zero) return hwnd;
@@ -451,9 +462,7 @@ namespace Ink_Canvas
             AdoptChromeElement(RightSidePanelForPPTNavigation);
             AdoptChromeElement(PPTTimeCapsuleContainer);
             AdoptChromeElement(PPTQuickPanelContainer);
-            AdoptChromeElement(DynamicNotification);
             AdoptChromeElement(PPTEnhancedPreviewLoadingOverlay);
-            AdoptChromeElement(QuickDrawFloatingButton);
 
             // 这些控件会显示在墨迹上方，并带有半透明/投影。放在主窗口里只能靠
             // DComp 瓦片矩形挖洞，既会切断画布，也会增加 DWM 合成层数；迁到
@@ -482,8 +491,6 @@ namespace Ink_Canvas
             RightSidePanelForPPTNavigation?.AttachExternalShadow(shadowHost);
             PPTTimeCapsule?.AttachExternalShadow(shadowHost);
             PPTQuickPanel?.AttachExternalShadow(shadowHost);
-            DynamicNotification?.AttachExternalShadow(shadowHost);
-            QuickDrawFloatingButton?.AttachExternalShadow(shadowHost);
         }
 
         private void AttachPopupShadowHost(

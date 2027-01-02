@@ -15,6 +15,16 @@ namespace Ink_Canvas
         private int lastNotificationShowTime;
         private int notificationShowTime = 2500;
         private bool _startupUnreadNotificationShown;
+        private DynamicNotificationAnchor _dynamicNotificationAnchor =
+            DynamicNotificationAnchor.TopCenter;
+
+        private enum DynamicNotificationAnchor
+        {
+            TopCenter,
+            TopLeft,
+            TopRight,
+            FloatingBarAbove
+        }
 
         public static void ShowNewMessage(string notice, bool isShowImmediately = true)
         {
@@ -161,72 +171,123 @@ namespace Ink_Canvas
         {
             if (DynamicNotification == null) return;
 
-            DynamicNotification.HorizontalAlignment = HorizontalAlignment.Center;
-            DynamicNotification.VerticalAlignment = VerticalAlignment.Top;
-            DynamicNotification.Margin = new Thickness(0);
+            var anchor = DynamicNotificationAnchor.TopCenter;
 
             if (message?.Source == "ppt-mode-prompt")
             {
-                ApplyDynamicNotificationFloatingBarPlacement();
-                return;
+                anchor = DynamicNotificationAnchor.FloatingBarAbove;
+            }
+            else
+            {
+                switch (Settings?.Notification?.Placement)
+                {
+                    case "TopLeft":
+                        anchor = DynamicNotificationAnchor.TopLeft;
+                        break;
+                    case "TopRight":
+                        anchor = DynamicNotificationAnchor.TopRight;
+                        break;
+                    case "FloatingBarAbove":
+                        anchor = DynamicNotificationAnchor.FloatingBarAbove;
+                        break;
+                }
             }
 
-            switch (Settings?.Notification?.Placement)
-            {
-                case "TopLeft":
-                    DynamicNotification.HorizontalAlignment = HorizontalAlignment.Left;
-                    DynamicNotification.Margin = new Thickness(16, 0, 0, 0);
-                    break;
-                case "TopRight":
-                    DynamicNotification.HorizontalAlignment = HorizontalAlignment.Right;
-                    DynamicNotification.Margin = new Thickness(0, 0, 16, 0);
-                    break;
-                case "FloatingBarAbove":
-                    ApplyDynamicNotificationFloatingBarPlacement();
-                    break;
-            }
+            _dynamicNotificationAnchor =
+                anchor == DynamicNotificationAnchor.FloatingBarAbove
+                && !CanPlaceDynamicNotificationAboveFloatingBar()
+                    ? DynamicNotificationAnchor.TopCenter
+                    : anchor;
+            SyncDynamicNotificationHostPlacement();
         }
 
-        private void ApplyDynamicNotificationFloatingBarPlacement()
+        private bool CanPlaceDynamicNotificationAboveFloatingBar()
         {
             // 收纳或收纳动画期间浮动栏已移出可用区域且白板未开启，保留默认的顶部居中位置，避免通知跟随到屏幕外。
-            if (DynamicNotification == null || ViewboxFloatingBar == null ||
-                ViewboxFloatingBar.Visibility != Visibility.Visible && BlackboardCenterSide.Visibility != Visibility.Visible ||
-                isFloatingBarFolded && BlackboardCenterSide.Visibility != Visibility.Visible || 
-                isFloatingBarChangingHideMode && BlackboardCenterSide.Visibility != Visibility.Visible||
-                BlackboardCenterSide.ActualWidth < 1 && isFloatingBarFolded || 
-                BlackboardCenterSide.ActualHeight < 1 && isFloatingBarFolded
-                )
+            if (ViewboxFloatingBar == null ||
+                (ViewboxFloatingBar.Visibility != Visibility.Visible
+                 && BlackboardCenterSide.Visibility != Visibility.Visible) ||
+                (isFloatingBarFolded && BlackboardCenterSide.Visibility != Visibility.Visible) ||
+                (isFloatingBarChangingHideMode && BlackboardCenterSide.Visibility != Visibility.Visible) ||
+                (BlackboardCenterSide.ActualWidth < 1 && isFloatingBarFolded) ||
+                (BlackboardCenterSide.ActualHeight < 1 && isFloatingBarFolded))
             {
+                return false;
+            }
+            return true;
+        }
+
+        private void SyncDynamicNotificationHostPlacement()
+        {
+            if (DynamicNotification == null || _dynamicNotificationHostWindow == null)
                 return;
+
+            double width = _dynamicNotificationHostWindow.ActualWidth > 1
+                ? _dynamicNotificationHostWindow.ActualWidth
+                : (DynamicNotification.Width > 0 ? DynamicNotification.Width : 460);
+            double height = _dynamicNotificationHostWindow.ActualHeight > 1
+                ? _dynamicNotificationHostWindow.ActualHeight
+                : (DynamicNotification.ActualHeight > 1
+                    ? DynamicNotification.ActualHeight
+                    : (DynamicNotification.DesiredSize.Height > 1
+                        ? DynamicNotification.DesiredSize.Height
+                        : 72));
+
+            double left;
+            double top = 0;
+
+            if (_dynamicNotificationAnchor == DynamicNotificationAnchor.FloatingBarAbove)
+            {
+                if (TryComputeDynamicNotificationFloatingBarBounds(width, height, out left, out top))
+                {
+                    _dynamicNotificationHostWindow.SetOwnerRelativePosition(left, top);
+                    return;
+                }
+                _dynamicNotificationAnchor = DynamicNotificationAnchor.TopCenter;
             }
 
+            switch (_dynamicNotificationAnchor)
+            {
+                case DynamicNotificationAnchor.TopLeft:
+                    left = 16;
+                    break;
+                case DynamicNotificationAnchor.TopRight:
+                    left = ActualWidth - width - 16;
+                    break;
+                default:
+                    left = (ActualWidth - width) / 2;
+                    break;
+            }
+
+            left = Math.Clamp(left, 0, Math.Max(0, ActualWidth - width));
+            top = Math.Clamp(top, 0, Math.Max(0, ActualHeight - height));
+            _dynamicNotificationHostWindow.SetOwnerRelativePosition(left, top);
+        }
+
+        private bool TryComputeDynamicNotificationFloatingBarBounds(
+            double notificationWidth,
+            double notificationHeight,
+            out double left,
+            out double top)
+        {
+            left = 0;
+            top = 0;
             try
             {
-                double notificationWidth, notificationHeight, left, top;
-
                 if (BlackboardCenterSide.Visibility == Visibility.Visible)
                 {
                     //进白板了
                     var topLeft = BlackboardCenterSide.TranslatePoint(new Point(0, 0), this);
                     var bottomRight = BlackboardCenterSide.TranslatePoint(
                         new Point(BlackboardCenterSide.ActualWidth, BlackboardCenterSide.ActualHeight), this);
-                    notificationWidth = DynamicNotification.ActualWidth > 0 ? DynamicNotification.ActualWidth : DynamicNotification.Width;
-                    notificationHeight = DynamicNotification.ActualHeight > 0 ? DynamicNotification.ActualHeight : 72;
                     left = (topLeft.X + bottomRight.X) / 2 - notificationWidth / 2;
                     top = topLeft.Y - notificationHeight - 12;
                     left = Math.Max(12, Math.Min(ActualWidth - notificationWidth - 12, left));
                     top = Math.Max(12, top);
-
-                    DynamicNotification.HorizontalAlignment = HorizontalAlignment.Left;
-                    DynamicNotification.VerticalAlignment = VerticalAlignment.Top;
-                    DynamicNotification.Margin = new Thickness(left, top, 0, 0);
-                    return;
+                    return true;
                 }
 
                 var position = GetFloatingBarBoundsInMainWindow().TopLeft;
-                notificationWidth = DynamicNotification.ActualWidth > 0 ? DynamicNotification.ActualWidth : DynamicNotification.Width;
-                notificationHeight = DynamicNotification.ActualHeight > 0 ? DynamicNotification.ActualHeight : 72;
                 // 浮动栏的 ActualWidth 不包含 LayoutTransform 缩放，使用视觉宽度定位通知。
                 double floatingBarWidth = GetFloatingBarScaledWidth();
                 left = position.X + floatingBarWidth / 2 - notificationWidth / 2;
@@ -234,14 +295,12 @@ namespace Ink_Canvas
 
                 left = Math.Max(12, Math.Min(ActualWidth - notificationWidth - 12, left));
                 top = Math.Max(12, top);
-
-                DynamicNotification.HorizontalAlignment = HorizontalAlignment.Left;
-                DynamicNotification.VerticalAlignment = VerticalAlignment.Top;
-                DynamicNotification.Margin = new Thickness(left, top, 0, 0);
+                return true;
             }
             catch (Exception ex)
             {
                 LogHelper.WriteLogToFile($"[Notification] 计算通知悬浮栏位置失败: {ex.Message}", LogHelper.LogType.Info);
+                return false;
             }
         }
         private void OnAnnouncementUnreadCountChanged()

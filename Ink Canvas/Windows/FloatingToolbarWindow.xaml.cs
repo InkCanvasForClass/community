@@ -888,6 +888,8 @@ namespace Ink_Canvas.Windows
             if (!IsAboveVisiblePeer(toolbar, _owner?.DrawingCursorWindowInstance)) return false;
             if (!IsAboveVisiblePeer(toolbar, _owner?.LeftSidePanelChromeWindowInstance)) return false;
             if (!IsAboveVisiblePeer(toolbar, _owner?.RightSidePanelChromeWindowInstance)) return false;
+            if (!IsAboveVisiblePeer(toolbar, _owner?.DynamicNotificationHostWindow)) return false;
+            if (!IsAboveVisiblePeer(toolbar, _owner?.QuickDrawHostWindow)) return false;
             if (!WindowTopmostManager.IsAboveAllMainWindowUnderlays(toolbar))
                 return false;
             return true;
@@ -931,6 +933,8 @@ namespace Ink_Canvas.Windows
             ConsiderWindow(_owner?.DrawingCursorWindowInstance);
             ConsiderWindow(_owner?.LeftSidePanelChromeWindowInstance);
             ConsiderWindow(_owner?.RightSidePanelChromeWindowInstance);
+            ConsiderWindow(_owner?.DynamicNotificationHostWindow);
+            ConsiderWindow(_owner?.QuickDrawHostWindow);
             return highest;
         }
 

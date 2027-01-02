@@ -749,6 +749,8 @@ namespace InkCanvas.FloatingBar.Tests
         private async Task ScreenChromeShadows()
         {
             var screen = _window.ScreenChromeWindowInstance;
+            var notificationHostWindow = _window.DynamicNotificationHostWindow;
+            var quickDrawHostWindow = _window.QuickDrawHostWindow;
             Window[] chromeWindows =
             {
                 screen,
@@ -778,7 +780,21 @@ namespace InkCanvas.FloatingBar.Tests
                 System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             await Prepare();
             var host = screen?.ShadowHost;
+            var notificationShadowHost = notificationHostWindow?.ShadowHost;
+            var quickDrawShadowHost = quickDrawHostWindow?.ShadowHost;
             Check(host != null, "screen chrome has no shadow host");
+            Check(notificationHostWindow != null && notificationShadowHost != null,
+                "dynamic notification has no independent compact host/shadow layer");
+            Check(quickDrawHostWindow != null && quickDrawShadowHost != null,
+                "quick-draw button has no independent compact host/shadow layer");
+            Check(notificationHostWindow.AllowsTransparency
+                  && !notificationHostWindow.IsUsingWindowChromeRendering
+                  && quickDrawHostWindow.AllowsTransparency
+                  && !quickDrawHostWindow.IsUsingWindowChromeRendering,
+                "compact overlay hosts must use the layered per-pixel hit-test path");
+            Check(Window.GetWindow(_window.DynamicNotification) == notificationHostWindow
+                  && Window.GetWindow(_window.QuickDrawFloatingButton) == quickDrawHostWindow,
+                "dynamic notification and quick-draw button must not remain in the main WindowChrome window");
 
             var bars = new[]
             {
@@ -804,19 +820,25 @@ namespace InkCanvas.FloatingBar.Tests
             var containers = new FrameworkElement[]
             {
                 _window.PPTTimeCapsuleContainer,
-                _window.PPTQuickPanelContainer,
-                _window.DynamicNotification,
-                _window.QuickDrawFloatingButton
+                _window.PPTQuickPanelContainer
             };
             var savedVisibility = containers.Select(element => element.Visibility).ToArray();
             var savedBarVisibility = bars.Select(bar => bar.Visibility).ToArray();
+            Visibility savedNotificationVisibility = _window.DynamicNotification.Visibility;
+            Visibility savedQuickDrawVisibility = _window.QuickDrawFloatingButton.Visibility;
             double savedNotificationOpacity = _window.DynamicNotification.Opacity;
             try
             {
                 foreach (var bar in bars) bar.Visibility = Visibility.Collapsed;
                 foreach (var element in containers) element.Visibility = Visibility.Collapsed;
+                _window.DynamicNotification.Visibility = Visibility.Collapsed;
+                _window.QuickDrawFloatingButton.Visibility = Visibility.Collapsed;
                 await Until("screen chrome shadows clear when targets are hidden",
-                    () => !host.IsShadowActive && host.ShadowLayerCount == 0);
+                    () => !host.IsShadowActive && host.ShadowLayerCount == 0
+                          && !notificationShadowHost.IsShadowActive
+                          && notificationShadowHost.ShadowLayerCount == 0
+                          && !quickDrawShadowHost.IsShadowActive
+                          && quickDrawShadowHost.ShadowLayerCount == 0);
 
                 var activeBar = bars[0];
                 activeBar.SetBarScale(1.0);
@@ -873,22 +895,32 @@ namespace InkCanvas.FloatingBar.Tests
                 _window.DynamicNotification.Opacity = 1;
                 _window.DynamicNotification.Visibility = Visibility.Visible;
                 await Until("notification shadow renders as an external layer", () =>
-                    host.IsShadowActive
-                    && host.ShadowLayerCount == 1
+                    notificationShadowHost.IsShadowActive
+                    && notificationShadowHost.ShadowLayerCount == 1
                     && RectNear(
-                        Bounds(_window.DynamicNotification.RootBorder, screen),
-                        host.ShadowGeometryBoundsDip,
+                        Bounds(_window.DynamicNotification.RootBorder, notificationHostWindow),
+                        notificationShadowHost.ShadowGeometryBoundsDip,
                         1));
+                CheckClickThroughShadowWindow(
+                    new WindowInteropHelper(notificationHostWindow).Handle,
+                    notificationShadowHost.ShadowHandle,
+                    new WindowInteropHelper(_window).Handle,
+                    "dynamic notification host");
                 _window.DynamicNotification.Visibility = Visibility.Collapsed;
 
                 _window.QuickDrawFloatingButton.Visibility = Visibility.Visible;
                 await Until("quick-draw button shadow renders as an external layer", () =>
-                    host.IsShadowActive
-                    && host.ShadowLayerCount == 1
+                    quickDrawShadowHost.IsShadowActive
+                    && quickDrawShadowHost.ShadowLayerCount == 1
                     && RectNear(
-                        Bounds(_window.QuickDrawFloatingButton.RootBorder, screen),
-                        host.ShadowGeometryBoundsDip,
+                        Bounds(_window.QuickDrawFloatingButton.RootBorder, quickDrawHostWindow),
+                        quickDrawShadowHost.ShadowGeometryBoundsDip,
                         1));
+                CheckClickThroughShadowWindow(
+                    new WindowInteropHelper(quickDrawHostWindow).Handle,
+                    quickDrawShadowHost.ShadowHandle,
+                    new WindowInteropHelper(_window).Handle,
+                    "quick draw host");
             }
             finally
             {
@@ -897,6 +929,8 @@ namespace InkCanvas.FloatingBar.Tests
                     bars[i].Visibility = savedBarVisibility[i];
                 for (int i = 0; i < containers.Length; i++)
                     containers[i].Visibility = savedVisibility[i];
+                _window.DynamicNotification.Visibility = savedNotificationVisibility;
+                _window.QuickDrawFloatingButton.Visibility = savedQuickDrawVisibility;
                 _window.DynamicNotification.Opacity = savedNotificationOpacity;
                 _window.ApplyPPTNavBarShadow();
                 for (int i = 0; i < chromeWindows.Length; i++)
