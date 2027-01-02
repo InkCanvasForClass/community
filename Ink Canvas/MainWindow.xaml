@@ -1025,6 +1025,10 @@
             <localControls:ImageSelectionOverlay x:Name="ImageSelectionOverlay"
                                             Visibility="Collapsed"  d:Visibility="Visible"
                                             Panel.ZIndex="1000" />
+            <!-- Parametric geometry definition handles -->
+            <Canvas x:Name="GeometryConstructionHandleOverlay"
+                    IsHitTestVisible="True"
+                    Panel.ZIndex="1001" />
 
         </Grid>
         <Grid Visibility="Collapsed"  d:Visibility="Visible">
