@@ -8970,24 +8970,55 @@ namespace InkCanvas.Calibration.Tests
             };
 
             Check(!fixture.Window.ShouldRunWinRTInkForCurrentTool(),
-                "Default WinRT laser mode must keep the existing WPF self-drawn neon path");
+                "WinRT InkPresenter must never draw the laser pen");
             Check(fixture.Window.ShouldUseManualLaserStrokeCollection(),
-                "Self-drawn WinRT laser must use the manual realtime neon collector");
+                "Self-drawn WinRT laser fallback must use the manual realtime neon collector");
+            fixture.Canvas.EditingMode = InkCanvasEditingMode.Ink;
+            Call(fixture.Window, "EnsureRealtimeStylusPipelineBinding");
+            Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.None,
+                "Self-drawn laser fallback must keep WPF InkCanvas out of native collection");
 
-            settings.Canvas.WinRtLaserWetBackend = WinRtLaserWetBackend.Native;
-            Check(fixture.Window.ShouldRunWinRTInkForCurrentTool(),
-                "Native WinRT laser mode must keep the InkPresenter pipeline active");
+            settings.Canvas.WinRtLaserWetBackend = WinRtLaserWetBackend.WpfInkCanvas;
+            Check(!fixture.Window.ShouldRunWinRTInkForCurrentTool(),
+                "Native WPF InkCanvas laser fallback must still keep WinRT InkPresenter off");
             Check(!fixture.Window.ShouldUseManualLaserStrokeCollection(),
-                "Native WinRT laser must not simultaneously run the manual neon collector");
+                "Native WPF InkCanvas laser fallback must not start the manual neon collector");
+            fixture.Canvas.DefaultDrawingAttributes.FitToCurve = false;
+            Call(fixture.Window, "SyncNativeCurveSmoothing");
+            Check(fixture.Canvas.DefaultDrawingAttributes.FitToCurve,
+                "WPF InkCanvas laser fallback must use native FitToCurve while smoothing is enabled");
+            fixture.Canvas.EditingMode = InkCanvasEditingMode.None;
+            Call(fixture.Window, "EnsureRealtimeStylusPipelineBinding");
+            Check(fixture.Canvas.EditingMode == InkCanvasEditingMode.Ink,
+                "WPF InkCanvas native laser fallback must restore WPF Ink collection");
 
+            settings.RealtimeInk.SmoothingEnabled = false;
+            Call(fixture.Window, "SyncNativeCurveSmoothing");
+            Check(!fixture.Canvas.DefaultDrawingAttributes.FitToCurve,
+                "Disabling smoothing must disable WPF InkCanvas laser fallback FitToCurve");
+
+            settings.RealtimeInk.SmoothingEnabled = true;
+            settings.Canvas.WinRtLaserWetBackend = WinRtLaserWetBackend.SelfDrawn;
+            Call(fixture.Window, "SyncNativeCurveSmoothing");
+            Check(!fixture.Canvas.DefaultDrawingAttributes.FitToCurve,
+                "Self-drawn laser must leave FitToCurve off because RealtimeStrokeModeler owns smoothing");
+
+            // WinRT 书写笔/荧光笔仍使用 FitToCurve，并与干墨转换保持一致。
+            Set(fixture.Window, "penType", 0);
+            fixture.Canvas.DefaultDrawingAttributes = new DrawingAttributes
+            {
+                Color = Colors.Black,
+                Width = 4,
+                Height = 4,
+                IgnorePressure = false
+            };
             var snapshot = fixture.Window.CaptureWinRTStrokeStyleSnapshot();
-            Check(snapshot.IsLaser && snapshot.IgnorePressure && snapshot.FitToCurve,
-                "Native WinRT laser snapshot must keep fixed width and curve smoothing");
+            Check(!snapshot.IsLaser && snapshot.FitToCurve,
+                "WinRT pen/highlighter snapshot must follow the smoothing toggle");
             var config = new Ink_Canvas.Ink.WinRT.WinRTInkConfig(
                 800, 450, snapshot, 1, 1, new Point(0, 0));
             Check(config.ToInkDrawingAttributes().FitToCurve,
-                "Native WinRT laser wet attributes must enable FitToCurve");
-
+                "WinRT wet attributes must mirror FitToCurve");
             var inkPoints = new List<global::Windows.UI.Input.Inking.InkPoint>
             {
                 new global::Windows.UI.Input.Inking.InkPoint(
@@ -8997,18 +9028,24 @@ namespace InkCanvas.Calibration.Tests
                 new global::Windows.UI.Input.Inking.InkPoint(
                     new global::Windows.Foundation.Point(110, 20), 0.5f, 0, 0, 1_016_000)
             };
-            var dryLaser = Ink_Canvas.Ink.WinRT.WinRTStrokeConverter.CreateStroke(
+            var dryStroke = Ink_Canvas.Ink.WinRT.WinRTStrokeConverter.CreateStroke(
                 inkPoints, snapshot, 1, 1, new Point(0, 0));
-            Check(dryLaser.DrawingAttributes.FitToCurve,
-                "WinRT laser dry stroke must keep the same FitToCurve state as the wet stroke");
-            Check(dryLaser.ContainsPropertyData(InkFadeManager.LaserRenderModeGuid),
-                "Native WinRT laser dry stroke must still enter the laser fade pipeline");
+            Check(dryStroke.DrawingAttributes.FitToCurve,
+                "WinRT dry stroke must keep the same FitToCurve state as the wet stroke");
+            settings.RealtimeInk.SmoothingEnabled = false;
+            var noSmoothSnapshot = fixture.Window.CaptureWinRTStrokeStyleSnapshot();
+            Check(!noSmoothSnapshot.FitToCurve
+                  && !new Ink_Canvas.Ink.WinRT.WinRTInkConfig(
+                          800, 450, noSmoothSnapshot, 1, 1, new Point(0, 0))
+                      .ToInkDrawingAttributes().FitToCurve,
+                "WinRT wet/dry style must turn FitToCurve off when smoothing is disabled");
 
             settings.Canvas.WetInkBackend = WetInkBackend.WpfInkCanvas;
             settings.Canvas.UseWinRTInk = false;
             settings.Input.InputProvider = InkInputProvider.Wpf;
             settings.Input.UseRawInputStack = false;
             settings.Canvas.EnableInkFade = false;
+            settings.RealtimeInk.SmoothingEnabled = true;
             Set(fixture.Window, "penType", 0);
             fixture.Canvas.DefaultDrawingAttributes.FitToCurve = false;
             Call(fixture.Window, "SyncNativeCurveSmoothing");
@@ -9025,17 +9062,6 @@ namespace InkCanvas.Calibration.Tests
             Call(fixture.Window, "SyncNativeCurveSmoothing");
             Check(!fixture.Canvas.DefaultDrawingAttributes.FitToCurve,
                 "WPF custom wet ink must leave FitToCurve off because RealtimeStrokeModeler owns smoothing");
-
-            settings.Canvas.WetInkBackend = WetInkBackend.WinRtInk;
-            settings.Canvas.UseWinRTInk = true;
-            settings.RealtimeInk.SmoothingEnabled = false;
-            var noSmoothSnapshot = fixture.Window.CaptureWinRTStrokeStyleSnapshot();
-            Check(!noSmoothSnapshot.FitToCurve,
-                "WinRT wet/dry style must turn FitToCurve off when smoothing is disabled");
-            Check(!new Ink_Canvas.Ink.WinRT.WinRTInkConfig(
-                    800, 450, noSmoothSnapshot, 1, 1, new Point(0, 0))
-                .ToInkDrawingAttributes().FitToCurve,
-                "WinRT InkDrawingAttributes must mirror the smoothing toggle");
         }
 
         private static void WinRTAndWpfStrokeThicknessMatchAcrossTouchMouseAndHardwareStylus()

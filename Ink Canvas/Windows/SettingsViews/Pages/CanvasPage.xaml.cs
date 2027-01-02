@@ -197,7 +197,7 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             if (mainWindow == null)
                 return;
 
-            if (mode == WinRtLaserWetBackend.Native
+            if (mode == WinRtLaserWetBackend.WpfInkCanvas
                 && InkWetInkRouteResolver.GetRequestedWetInkBackend(SettingsManager.Settings)
                     == WetInkBackend.WinRtInk)
             {
@@ -285,10 +285,10 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
         };
 
         private static int WinRtLaserWetBackendToIndex(WinRtLaserWetBackend backend) =>
-            backend == WinRtLaserWetBackend.Native ? 1 : 0;
+            backend == WinRtLaserWetBackend.WpfInkCanvas ? 1 : 0;
 
         private static WinRtLaserWetBackend IndexToWinRtLaserWetBackend(int index) =>
-            index == 1 ? WinRtLaserWetBackend.Native : WinRtLaserWetBackend.SelfDrawn;
+            index == 1 ? WinRtLaserWetBackend.WpfInkCanvas : WinRtLaserWetBackend.SelfDrawn;
 
         private static int DryInkPresenterToIndex(DryInkPresentationBackend backend) =>
             backend switch

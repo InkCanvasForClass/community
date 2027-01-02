@@ -13,13 +13,13 @@ namespace Ink_Canvas
     }
 
     /// <summary>
-    /// 湿墨后端为 WinRT 时激光笔的呈现方式。原生由 WinRT InkPresenter 绘制湿墨；
-    /// 自绘保留应用的三层霓虹与实时弹簧平滑。
+    /// 湿墨后端为 WinRT 时激光笔的呈现方式。WinRT InkPresenter 不支持激光笔，
+    /// 因此只能回退到 WPF InkCanvas 原生湿墨，或使用应用的三层霓虹自绘。
     /// </summary>
     public enum WinRtLaserWetBackend
     {
         SelfDrawn = 0,
-        Native = 1
+        WpfInkCanvas = 1
     }
 
     /// <summary>

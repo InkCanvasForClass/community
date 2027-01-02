@@ -43,6 +43,13 @@ namespace Ink_Canvas
         internal bool IsWpfNativeWetInkEffective
             => ResolveCurrentInkWetInkRoute().UsesWpfInkCanvas;
 
+        internal bool UsesWpfInkCanvasNativeWetForCurrentTool
+            => IsWpfNativeWetInkEffective
+               || (penType == 2
+                   && IsWinRtInkEffective
+                   && Settings?.Canvas?.WinRtLaserWetBackend
+                       == WinRtLaserWetBackend.WpfInkCanvas);
+
         internal bool IsRealtimeInkSmoothingEnabled
             => InkWetInkRouteResolver.ResolveRealtimeSmoothing(Settings);
 
@@ -55,7 +62,7 @@ namespace Ink_Canvas
             if (inkCanvas?.DefaultDrawingAttributes == null)
                 return;
 
-            bool useNativeCurve = IsWpfNativeWetInkEffective
+            bool useNativeCurve = UsesWpfInkCanvasNativeWetForCurrentTool
                                   && IsRealtimeInkSmoothingEnabled;
             if (inkCanvas.DefaultDrawingAttributes.FitToCurve != useNativeCurve)
                 inkCanvas.DefaultDrawingAttributes.FitToCurve = useNativeCurve;
@@ -75,7 +82,7 @@ namespace Ink_Canvas
         /// </summary>
         private void CompleteWpfNativeWetInkHandoff(Stroke stroke)
         {
-            if (!IsWpfNativeWetInkEffective || inkCanvas == null)
+            if (!UsesWpfInkCanvasNativeWetForCurrentTool || inkCanvas == null)
                 return;
             var attributes = stroke?.DrawingAttributes;
             if (attributes == null

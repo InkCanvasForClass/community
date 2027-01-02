@@ -508,13 +508,13 @@
     <value>WinRT 下激光笔</value>
   </data>
   <data name="Canvas_WinRtLaserWetBackendHint" xml:space="preserve">
-    <value>在 WinRT 湿墨后端下选择激光笔的呈现方式。原生由 WinRT InkPresenter 绘制；自绘使用应用三层霓虹与实时弹簧平滑。</value>
+    <value>在 WinRT 湿墨后端下，激光笔不使用 WinRT InkPresenter；可选择回退到 WPF InkCanvas 原生湿墨，或使用应用三层霓虹自绘与实时弹簧平滑。</value>
   </data>
   <data name="Canvas_WinRtLaserWetBackend_SelfDrawn" xml:space="preserve">
     <value>自绘（WPF 实时霓虹）</value>
   </data>
   <data name="Canvas_WinRtLaserWetBackend_Native" xml:space="preserve">
-    <value>原生（WinRT InkPresenter）</value>
+    <value>原生（WPF InkCanvas）</value>
   </data>
   <data name="Canvas_RealtimeSmoothing" xml:space="preserve">
     <value>启用平滑</value>

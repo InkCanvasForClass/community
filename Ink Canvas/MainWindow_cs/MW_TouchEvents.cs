@@ -242,8 +242,12 @@ namespace Ink_Canvas
 
         internal bool ShouldUseManualLaserStrokeCollection()
         {
+            bool useWpfInkCanvasNativeLaser =
+                IsWinRtInkEffective
+                && Settings?.Canvas?.WinRtLaserWetBackend
+                    == WinRtLaserWetBackend.WpfInkCanvas;
             return penType == 2
-                   && !(IsWinRtInkEffective && ShouldRunWinRTInkForCurrentTool())
+                   && !useWpfInkCanvasNativeLaser
                    && Settings?.Canvas?.EnableInkFade == true
                    && drawingShapeMode == 0
                    && !isPalmEraserActive
@@ -254,7 +258,7 @@ namespace Ink_Canvas
         }
 
         /// <summary>
-        /// 开启 WinRT 湿墨或未启用 RawInput 时，激光笔仍走 WPF 实时 3 层霓虹路径；
+        /// WinRT 下选择自绘（或未启用 RawInput）时，激光笔走 WPF 实时 3 层霓虹路径；
         /// 若用户开启了弹簧模型实时平滑（RawInputRealtimeSmoothing），让 WPF 激光笔共用同一套
         /// <see cref="RealtimeStrokeModeler"/>（Wobble + 弹簧-阻尼 + 360Hz 重采样 + 抬笔收尾 + 曲率预测）。
         /// </summary>

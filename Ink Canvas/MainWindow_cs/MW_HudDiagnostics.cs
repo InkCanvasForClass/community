@@ -153,8 +153,8 @@ namespace Ink_Canvas
                 backend = "WinRT InkPresenter · DComp · "
                     + DescribeWinRTInkPipelineState()
                     + " · 曲线平滑" + (IsRealtimeInkSmoothingEnabled ? "开" : "关")
-                    + (Settings?.Canvas?.WinRtLaserWetBackend == WinRtLaserWetBackend.Native
-                        ? " · 激光原生"
+                    + (Settings?.Canvas?.WinRtLaserWetBackend == WinRtLaserWetBackend.WpfInkCanvas
+                        ? " · 激光回退WPF原生"
                         : " · 激光自绘");
                 if (IsWinRTInkPipelineAvailable)
                 {

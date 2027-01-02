@@ -508,13 +508,13 @@
     <value>Laser pen under WinRT</value>
   </data>
   <data name="Canvas_WinRtLaserWetBackendHint" xml:space="preserve">
-    <value>Choose how the laser pen is rendered while the WinRT wet-ink backend is active. Native uses WinRT InkPresenter; self-drawn uses the app's three-layer neon renderer and realtime spring smoothing.</value>
+    <value>When the WinRT wet-ink backend is active, the laser pen is not drawn by WinRT InkPresenter. Choose the WPF InkCanvas native wet-ink fallback, or the app's self-drawn three-layer neon renderer with realtime spring smoothing.</value>
   </data>
   <data name="Canvas_WinRtLaserWetBackend_SelfDrawn" xml:space="preserve">
     <value>Self-drawn (WPF live neon)</value>
   </data>
   <data name="Canvas_WinRtLaserWetBackend_Native" xml:space="preserve">
-    <value>Native (WinRT InkPresenter)</value>
+    <value>Native (WPF InkCanvas)</value>
   </data>
   <data name="Canvas_RealtimeSmoothing" xml:space="preserve">
     <value>Enable smoothing</value>
