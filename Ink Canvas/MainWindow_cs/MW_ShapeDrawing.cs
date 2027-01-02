@@ -272,6 +272,7 @@ namespace Ink_Canvas
         private void ActivateShapeDrawingMode(int mode, bool pinned, bool closeMenu)
         {
             if (mode <= 0) return;
+            if (mode == 26) ClearAllSelection();
 
             ResetShapeToolButtonFeedback();
             CaptureShapeToolReturnStateIfNeeded();
