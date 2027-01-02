@@ -189,6 +189,7 @@ namespace Ink_Canvas
             public Point IniP;
             public Stroke LastTempStroke;
             public StrokeCollection LastTempStrokes;
+            public GeometryConstructionDescriptor PendingGeometryDescriptor;
         }
 
         private readonly Dictionary<int, ShapeDrawSession> _shapeDrawSessions = new();
@@ -207,6 +208,7 @@ namespace Ink_Canvas
             iniP = session.IniP;
             lastTempStroke = session.LastTempStroke;
             lastTempStrokeCollection = session.LastTempStrokes;
+            _pendingGeometryConstructionDescriptor = session.PendingGeometryDescriptor;
         }
 
         private void SaveShapeDrawSession(ShapeDrawSession session)
@@ -214,11 +216,13 @@ namespace Ink_Canvas
             session.IniP = iniP;
             session.LastTempStroke = lastTempStroke;
             session.LastTempStrokes = lastTempStrokeCollection;
+            session.PendingGeometryDescriptor = _pendingGeometryConstructionDescriptor?.Clone();
         }
 
         private void CancelShapeDrawSessions()
         {
             _shapeDrawSessions?.Clear();
+            _pendingGeometryConstructionDescriptor = null;
             isTouchDown = false;
             _activeShapeStylusId = -1;
             // 中止后必须解除“等下一次按下”的抑制，否则重新进入几何工具时第一笔移动会被吞掉。
@@ -608,7 +612,18 @@ namespace Ink_Canvas
                 if (collection != null)
                 {
                     _currentCommitType = CommitReason.UserInput;
-                    CommitDrawnShape(timeMachine, collection, completedMode);
+                    if (completedMode == 26 && _pendingGeometryConstructionDescriptor != null)
+                    {
+                        var descriptor = _pendingGeometryConstructionDescriptor.Clone();
+                        CommitDrawnShape(timeMachine, collection, 0);
+                        CompleteGeometryConstructionCreation(collection, descriptor);
+                        _pendingGeometryConstructionDescriptor = null;
+                    }
+                    else
+                    {
+                        CommitDrawnShape(timeMachine, collection, completedMode);
+                        completedCollection = collection;
+                    }
                     completedCollection = collection;
                 }
 
@@ -634,7 +649,8 @@ namespace Ink_Canvas
                 isWaitUntilNextTouchDown = false;
                 RestoreShapeToolAfterCompletedStroke();
             }
-            AutoSelectCompletedShapeIfEnabled(completedCollection);
+            if (completedMode != 26)
+                AutoSelectCompletedShapeIfEnabled(completedCollection);
             return true;
         }
 
