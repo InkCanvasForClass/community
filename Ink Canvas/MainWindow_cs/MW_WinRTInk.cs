@@ -141,6 +141,7 @@ namespace Ink_Canvas
             try
             {
                 var route = ResolveCurrentInkWetInkRoute();
+                SyncNativeCurveSmoothing();
                 if (!route.UsesWinRtInk)
                 {
                     ShutdownWinRTInkPipeline(disposeOverlay: true);
@@ -177,6 +178,7 @@ namespace Ink_Canvas
                         // Already running: tool switches (color / pen type / width) must refresh
                         // the presenter's drawing attributes, not just re-run the start guard.
                         UpdateWinRTInkStyle();
+                        EnsureWinRTInkPhysicalEditingMode();
                     }
                     else
                     {
@@ -194,11 +196,14 @@ namespace Ink_Canvas
 
         internal bool ShouldRunWinRTInkForCurrentTool()
         {
-            // WinRT InkPresenter 仅支持单层圆笔（书写笔）与矩形荧光笔，不支持 3 层外发光霓虹激光笔。
-            // 切换到激光笔时自动临时收起 WinRT 覆盖层，让激光笔走实时 3 层霓虹渲染管线；
-            // 切回书写笔或荧光笔时立即恢复 WinRT 湿墨。
-            return ResolveLogicalInkTool() == LogicalInkTool.Pen
-                   && penType != 2;
+            if (ResolveLogicalInkTool() != LogicalInkTool.Pen)
+                return false;
+            if (penType != 2)
+                return true;
+
+            // 激光笔在 WinRT 后端下可选：原生 WinRT InkPresenter，或沿用应用自绘的
+            // 三层霓虹湿墨（含实时弹簧平滑）。默认保持自绘，避免改变既有视觉。
+            return Settings?.Canvas?.WinRtLaserWetBackend == WinRtLaserWetBackend.Native;
         }
 
         private void ReassertHostedWinRTInkHitRouting()
@@ -1365,6 +1370,9 @@ namespace Ink_Canvas
                               && !isFixedWidthMode
                               && drawingShapeMode == 0
                               && !isPalmEraserActive;
+            var fitToCurve = IsRealtimeInkSmoothingEnabled
+                             && drawingShapeMode == 0
+                             && !isPalmEraserActive;
 
             return new WinRTStrokeStyleSnapshot(
                 color,
@@ -1375,7 +1383,8 @@ namespace Ink_Canvas
                 tipRectangle,
                 useVelocityBrushTip: useVelocity,
                 isLaser: penType == 2,
-                penPressureWidthMode: Settings.Canvas.PenPressureWidthMode);
+                penPressureWidthMode: Settings.Canvas.PenPressureWidthMode,
+                fitToCurve: fitToCurve);
         }
 
         private void PushWinRTInkGateSnapshots()
@@ -2048,7 +2057,9 @@ namespace Ink_Canvas
 
             var committedStrokes = new List<System.Windows.Ink.Stroke>();
             GpuDCompHandoffTransaction dcompHandoff = null;
-            bool isTranslucentHandoff = config.WetOverlayOpacity < 0.999f;
+            bool isLaserFadeHandoff = config.Style.IsLaser;
+            bool needsWetRetirementSync = config.WetOverlayOpacity < 0.999f
+                                          || isLaserFadeHandoff;
             try
             {
                 var strokes = new List<System.Windows.Ink.Stroke>(pointBatches.Count);
@@ -2115,7 +2126,8 @@ namespace Ink_Canvas
                     // share one DComp device. Arm a one-shot transaction so the dry swap-chain
                     // bind and wet-opacity hide are committed atomically, with no overlap frame
                     // and no gap frame regardless of GPU/CPU speed.
-                    if (isTranslucentHandoff
+                    if (needsWetRetirementSync
+                        && !isLaserFadeHandoff
                         && _gpuInkHost?.UsingDirectComposition == true
                         && _winRTInkOverlay?.IsHostedInNativeWindow == true)
                     {
@@ -2136,7 +2148,7 @@ namespace Ink_Canvas
 
                 inkCanvas.InvalidateVisual();
 
-                if (isTranslucentHandoff)
+                if (needsWetRetirementSync)
                 {
                     if (dcompHandoff?.IsCommitted == true)
                     {
@@ -2147,7 +2159,8 @@ namespace Ink_Canvas
                         return;
                     }
 
-                    if (_gpuInkHost?.UsingNativeHwndPresentation == true)
+                    if (!isLaserFadeHandoff
+                        && _gpuInkHost?.UsingNativeHwndPresentation == true)
                     {
                         // Native HWND swap-chain dry frame was presented synchronously above;
                         // hide the separate wet overlay in the same UI turn and only then queue EndDry.

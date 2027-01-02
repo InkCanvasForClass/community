@@ -85,6 +85,15 @@ namespace Ink_Canvas.Windows.SettingsViews.Helpers
             }
         }
 
+        public static void OnRealtimeSmoothingChanged()
+        {
+            var mw = GetMainWindow();
+            if (mw == null) return;
+
+            mw.SyncNativeCurveSmoothing();
+            mw.UpdateWinRTInkStyle();
+        }
+
         public static void OnEnablePressureTouchModeChanged(bool value)
         {
             var canvas = SettingsManager.Settings?.Canvas;

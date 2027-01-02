@@ -151,7 +151,11 @@ namespace Ink_Canvas
             if (route.UsesWinRtInk)
             {
                 backend = "WinRT InkPresenter · DComp · "
-                    + DescribeWinRTInkPipelineState();
+                    + DescribeWinRTInkPipelineState()
+                    + " · 曲线平滑" + (IsRealtimeInkSmoothingEnabled ? "开" : "关")
+                    + (Settings?.Canvas?.WinRtLaserWetBackend == WinRtLaserWetBackend.Native
+                        ? " · 激光原生"
+                        : " · 激光自绘");
                 if (IsWinRTInkPipelineAvailable)
                 {
                     bool hostedInNativeWindow =
@@ -176,7 +180,8 @@ namespace Ink_Canvas
             }
             else
             {
-                backend = "WPF InkCanvas 原生湿墨 · DynamicRenderer";
+                backend = "WPF InkCanvas 原生湿墨 · DynamicRenderer · 曲线平滑"
+                    + (IsRealtimeInkSmoothingEnabled ? "开" : "关");
             }
 
             if (route.RequestedBackend != route.EffectiveBackend)

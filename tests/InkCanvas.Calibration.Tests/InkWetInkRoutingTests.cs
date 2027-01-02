@@ -132,6 +132,7 @@ namespace InkCanvas.Calibration.Tests
         {
             var settings = new Settings();
             settings.Canvas.WetInkBackend = WetInkBackend.WpfCustom;
+            settings.Canvas.WinRtLaserWetBackend = WinRtLaserWetBackend.Native;
             settings.Input.InputProvider = InkInputProvider.Wpf;
             settings.Advanced.DryInkPresenter = DryInkPresentationBackend.HwndSwapChain;
             settings.RealtimeInk.SmoothingEnabled = false;
@@ -143,6 +144,8 @@ namespace InkCanvas.Calibration.Tests
 
             Check(restored.Canvas.WetInkBackend == WetInkBackend.WpfCustom,
                 "wetInkBackend did not survive JSON round-trip");
+            Check(restored.Canvas.WinRtLaserWetBackend == WinRtLaserWetBackend.Native,
+                "winRtLaserWetBackend did not survive JSON round-trip");
             Check(restored.Input.InputProvider == InkInputProvider.Wpf,
                 "inputProvider did not survive JSON round-trip");
             Check(restored.Advanced.DryInkPresenter == DryInkPresentationBackend.HwndSwapChain,

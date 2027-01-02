@@ -13,6 +13,16 @@ namespace Ink_Canvas
     }
 
     /// <summary>
+    /// 湿墨后端为 WinRT 时激光笔的呈现方式。原生由 WinRT InkPresenter 绘制湿墨；
+    /// 自绘保留应用的三层霓虹与实时弹簧平滑。
+    /// </summary>
+    public enum WinRtLaserWetBackend
+    {
+        SelfDrawn = 0,
+        Native = 1
+    }
+
+    /// <summary>
     /// 用户选择的输入来源。WmPointer 只作为 WinRT 后端的有效运行时来源出现。
     /// </summary>
     public enum InkInputProvider

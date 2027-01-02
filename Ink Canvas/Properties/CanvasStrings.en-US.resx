@@ -486,6 +486,12 @@
   <data name="Canvas_WetInkBackend" xml:space="preserve">
     <value>Wet ink backend</value>
   </data>
+  <data name="Canvas_WetInkEngine" xml:space="preserve">
+    <value>Wet ink engine</value>
+  </data>
+  <data name="Canvas_WetInkEngineHint" xml:space="preserve">
+    <value>Select the engine that draws ink before stroke commit. Expand to configure backend-specific options.</value>
+  </data>
   <data name="Canvas_WetInkBackendHint" xml:space="preserve">
     <value>Selects which renderer draws ink before the stroke is committed. Input source and dry-ink rendering are configured independently. RawInput automatically uses WPF custom wet ink; WinRT uses system Pointer and DComp only.</value>
   </data>
@@ -497,6 +503,27 @@
   </data>
   <data name="Canvas_WetInkBackend_WinRt" xml:space="preserve">
     <value>WinRT InkPresenter (WM_POINTER / DComp)</value>
+  </data>
+  <data name="Canvas_WinRtLaserWetBackend" xml:space="preserve">
+    <value>Laser pen under WinRT</value>
+  </data>
+  <data name="Canvas_WinRtLaserWetBackendHint" xml:space="preserve">
+    <value>Choose how the laser pen is rendered while the WinRT wet-ink backend is active. Native uses WinRT InkPresenter; self-drawn uses the app's three-layer neon renderer and realtime spring smoothing.</value>
+  </data>
+  <data name="Canvas_WinRtLaserWetBackend_SelfDrawn" xml:space="preserve">
+    <value>Self-drawn (WPF live neon)</value>
+  </data>
+  <data name="Canvas_WinRtLaserWetBackend_Native" xml:space="preserve">
+    <value>Native (WinRT InkPresenter)</value>
+  </data>
+  <data name="Canvas_RealtimeSmoothing" xml:space="preserve">
+    <value>Enable smoothing</value>
+  </data>
+  <data name="Canvas_RealtimeSmoothingHint" xml:space="preserve">
+    <value>WPF custom wet ink uses spring-damped resampling. WPF InkCanvas and WinRT native wet ink synchronize curve fitting (FitToCurve) with the committed dry stroke. Turning this off disables the active backend's smoothing.</value>
+  </data>
+  <data name="Canvas_RealtimeSmoothingSection" xml:space="preserve">
+    <value>Ink smoothing and live enhancements</value>
   </data>
   <data name="Canvas_DryInkPresenter" xml:space="preserve">
     <value>Dry ink presentation</value>

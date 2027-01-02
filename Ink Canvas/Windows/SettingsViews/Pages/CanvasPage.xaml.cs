@@ -50,6 +50,8 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                                 WetInkBackendToIndex(ResolveEffectiveWetBackend(settings));
                         }
                     }
+                    ComboBoxWinRtLaserWetBackend.SelectedIndex =
+                        WinRtLaserWetBackendToIndex(settings.Canvas.WinRtLaserWetBackend);
                     ComboBoxDryInkPresenter.SelectedIndex =
                         DryInkPresenterToIndex(
                             settings.Advanced?.DryInkPresenter
@@ -179,6 +181,32 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             mainWindow.EnsureRealtimeStylusPipelineBinding();
         }
 
+        private void ComboBoxWinRtLaserWetBackend_SelectionChanged(
+            object sender,
+            SelectionChangedEventArgs e)
+        {
+            if (!_isLoaded || ComboBoxWinRtLaserWetBackend.SelectedIndex < 0)
+                return;
+
+            var mode = IndexToWinRtLaserWetBackend(ComboBoxWinRtLaserWetBackend.SelectedIndex);
+            SettingsManager.Settings.Canvas.WinRtLaserWetBackend = mode;
+            SettingsManager.SaveSettingsToFile();
+            UpdateInkBackendDependentControls();
+
+            var mainWindow = Application.Current.MainWindow as MainWindow;
+            if (mainWindow == null)
+                return;
+
+            if (mode == WinRtLaserWetBackend.Native
+                && InkWetInkRouteResolver.GetRequestedWetInkBackend(SettingsManager.Settings)
+                    == WetInkBackend.WinRtInk)
+            {
+                mainWindow.ResetWinRTInkFailure();
+            }
+            mainWindow.ApplyRawInputModeChange();
+            mainWindow.EnsureRealtimeStylusPipelineBinding();
+        }
+
         private void ComboBoxDryInkPresenter_SelectionChanged(
             object sender,
             SelectionChangedEventArgs e)
@@ -197,18 +225,25 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
                 MainWindow.IsWinRtInkPlatformSupported
                 && InkWetInkRouteResolver.GetRequestedWetInkBackend(settings) == WetInkBackend.WinRtInk);
             bool enabled = route.UsesWpfCustomWetInk;
-            string tip = route.UsesWinRtInk
-                ? "WinRT InkPresenter 的平滑、预测和墨迹线程由系统管理。"
+            string smoothingTip = route.UsesWinRtInk
+                ? "WinRT 原生湿墨使用系统曲线平滑（FitToCurve），并同步到干墨。"
                 : route.UsesWpfInkCanvas
-                    ? "WPF InkCanvas 原生湿墨不使用应用自绘的实时平滑、预测和墨迹线程。"
+                    ? "WPF InkCanvas 原生湿墨使用 WPF 曲线拟合（FitToCurve），并同步到干墨。"
+                    : route.HasFallback
+                        ? route.FallbackReason
+                        : null;
+            string tip = route.UsesWinRtInk
+                ? "WinRT InkPresenter 的预测和墨迹线程由系统管理。"
+                : route.UsesWpfInkCanvas
+                    ? "WPF InkCanvas 原生湿墨不使用应用自绘的笔迹预测和墨迹线程。"
                     : route.HasFallback
                         ? route.FallbackReason
                         : null;
 
             if (CardRawInputSmoothing != null)
             {
-                CardRawInputSmoothing.IsEnabled = enabled;
-                CardRawInputSmoothing.ToolTip = tip;
+                CardRawInputSmoothing.IsEnabled = true;
+                CardRawInputSmoothing.ToolTip = smoothingTip;
             }
             if (CardRawInputPrediction != null)
             {
@@ -219,6 +254,18 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             {
                 ToggleSwitchMultithreadedInk.IsEnabled = enabled;
                 ToggleSwitchMultithreadedInk.ToolTip = tip;
+            }
+
+            if (CardWinRtLaserWetBackend != null)
+            {
+                bool winRtSelected =
+                    InkWetInkRouteResolver.GetRequestedWetInkBackend(settings)
+                        == WetInkBackend.WinRtInk
+                    && MainWindow.IsWinRtInkPlatformSupported;
+                CardWinRtLaserWetBackend.IsEnabled = winRtSelected;
+                CardWinRtLaserWetBackend.ToolTip = winRtSelected
+                    ? null
+                    : "仅当湿墨后端选择 WinRT InkPresenter 时生效。";
             }
         }
 
@@ -236,6 +283,12 @@ namespace Ink_Canvas.Windows.SettingsViews.Pages
             2 => WetInkBackend.WinRtInk,
             _ => WetInkBackend.WpfCustom
         };
+
+        private static int WinRtLaserWetBackendToIndex(WinRtLaserWetBackend backend) =>
+            backend == WinRtLaserWetBackend.Native ? 1 : 0;
+
+        private static WinRtLaserWetBackend IndexToWinRtLaserWetBackend(int index) =>
+            index == 1 ? WinRtLaserWetBackend.Native : WinRtLaserWetBackend.SelfDrawn;
 
         private static int DryInkPresenterToIndex(DryInkPresentationBackend backend) =>
             backend switch

@@ -577,8 +577,9 @@ namespace Ink_Canvas
                 CheckEraserTypeTab();
 
 
-                // 平滑统一由 raw 实时模型器负责；WPF 自带 FitToCurve 固定关闭。
-                drawingAttributes.FitToCurve = false;
+                // WPF 原生湿墨用 FitToCurve 与干墨保持一致；WPF 自绘仍由
+                // RealtimeStrokeModeler 负责，FitToCurve 保持关闭。
+                SyncNativeCurveSmoothing();
 
                 // 初始化直线自动拉直相关设置
                 // 直线拉直灵敏度也在这里初始化，即使它存储在InkToShape中

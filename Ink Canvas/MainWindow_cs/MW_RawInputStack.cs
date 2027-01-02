@@ -1016,6 +1016,7 @@ namespace Ink_Canvas
             try
             {
                 SyncWinRTInkPipelineWithLogicalTool();
+                SyncNativeCurveSmoothing();
                 var route = ResolveCurrentInkWetInkRoute();
                 if (route.EffectiveInputProvider == InkInputProvider.RawInput)
                 {

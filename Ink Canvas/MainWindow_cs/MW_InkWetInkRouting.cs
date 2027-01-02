@@ -46,6 +46,21 @@ namespace Ink_Canvas
         internal bool IsRealtimeInkSmoothingEnabled
             => InkWetInkRouteResolver.ResolveRealtimeSmoothing(Settings);
 
+        /// <summary>
+        /// WPF InkCanvas native wet ink 与它的 WPF 干墨共用 FitToCurve。WPF 自绘湿墨
+        /// 使用 RealtimeStrokeModeler，必须保持 FitToCurve 关闭以免二次拟合。
+        /// </summary>
+        internal void SyncNativeCurveSmoothing()
+        {
+            if (inkCanvas?.DefaultDrawingAttributes == null)
+                return;
+
+            bool useNativeCurve = IsWpfNativeWetInkEffective
+                                  && IsRealtimeInkSmoothingEnabled;
+            if (inkCanvas.DefaultDrawingAttributes.FitToCurve != useNativeCurve)
+                inkCanvas.DefaultDrawingAttributes.FitToCurve = useNativeCurve;
+        }
+
         internal bool IsRealtimeInkPredictionEnabled
             => InkWetInkRouteResolver.ResolveRealtimePrediction(Settings);
 

@@ -661,6 +661,10 @@ namespace InkCanvas.Calibration.Tests
             var canvasPage = new CanvasPage();
             var cursorCombo = (System.Windows.Controls.ComboBox)canvasPage.FindName("ComboBoxMouseCursorType");
             Check(cursorCombo != null, "CanvasPage ComboBoxMouseCursorType missing");
+            Check(canvasPage.FindName("ExpanderWetInkBackend") != null
+                  && canvasPage.FindName("ComboBoxWetInkBackend") is System.Windows.Controls.ComboBox
+                  && canvasPage.FindName("ComboBoxWinRtLaserWetBackend") is System.Windows.Controls.ComboBox,
+                "CanvasPage wet-ink expander or child backend selectors missing");
             var hcTheme = new HandyControl.Themes.Theme();
             if (hcTheme[typeof(System.Windows.Controls.ComboBox)] is Style hcComboStyle)
                 cursorCombo.Style = hcComboStyle;

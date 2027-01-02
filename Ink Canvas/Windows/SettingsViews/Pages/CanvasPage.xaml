@@ -149,21 +149,39 @@
                         </ComboBox>
                     </handy:SettingsCard>
 
-                    <handy:SettingsCard x:Name="CardWetInkBackend"
-                            Header="{x:Static props:CanvasStrings.Canvas_WetInkBackend}"
-                            Description="{x:Static props:CanvasStrings.Canvas_WetInkBackendHint}">
-                        <handy:SettingsCard.HeaderIcon>
+                    <handy:SettingsExpander x:Name="ExpanderWetInkBackend"
+                            Header="{x:Static props:CanvasStrings.Canvas_WetInkEngine}"
+                            Description="{x:Static props:CanvasStrings.Canvas_WetInkEngineHint}"
+                            IsExpanded="True"
+                            d:Visibility="Visible">
+                        <handy:SettingsExpander.HeaderIcon>
                             <handy:Icon Glyph="{x:Static handy:SettingsIcons.Edit}" />
-                        </handy:SettingsCard.HeaderIcon>
-                        <ComboBox x:Name="ComboBoxWetInkBackend"
-                                  MinWidth="320"
-                                  SelectionChanged="ComboBoxWetInkBackend_SelectionChanged">
-                            <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_WetInkBackend_WpfNative}" />
-                            <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_WetInkBackend_WpfCustom}" />
-                            <ComboBoxItem x:Name="ComboBoxItemWetInkBackendWinRt"
-                                          Content="{x:Static props:CanvasStrings.Canvas_WetInkBackend_WinRt}" />
-                        </ComboBox>
-                    </handy:SettingsCard>
+                        </handy:SettingsExpander.HeaderIcon>
+                        <handy:SettingsExpander.Items>
+                            <handy:SettingsCard x:Name="CardWetInkBackend"
+                                    Header="{x:Static props:CanvasStrings.Canvas_WetInkBackend}"
+                                    Description="{x:Static props:CanvasStrings.Canvas_WetInkBackendHint}">
+                                <ComboBox x:Name="ComboBoxWetInkBackend"
+                                          MinWidth="320"
+                                          SelectionChanged="ComboBoxWetInkBackend_SelectionChanged">
+                                    <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_WetInkBackend_WpfNative}" />
+                                    <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_WetInkBackend_WpfCustom}" />
+                                    <ComboBoxItem x:Name="ComboBoxItemWetInkBackendWinRt"
+                                                  Content="{x:Static props:CanvasStrings.Canvas_WetInkBackend_WinRt}" />
+                                </ComboBox>
+                            </handy:SettingsCard>
+                            <handy:SettingsCard x:Name="CardWinRtLaserWetBackend"
+                                    Header="{x:Static props:CanvasStrings.Canvas_WinRtLaserWetBackend}"
+                                    Description="{x:Static props:CanvasStrings.Canvas_WinRtLaserWetBackendHint}">
+                                <ComboBox x:Name="ComboBoxWinRtLaserWetBackend"
+                                          MinWidth="260"
+                                          SelectionChanged="ComboBoxWinRtLaserWetBackend_SelectionChanged">
+                                    <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_WinRtLaserWetBackend_SelfDrawn}" />
+                                    <ComboBoxItem Content="{x:Static props:CanvasStrings.Canvas_WinRtLaserWetBackend_Native}" />
+                                </ComboBox>
+                            </handy:SettingsCard>
+                        </handy:SettingsExpander.Items>
+                    </handy:SettingsExpander>
 
                     <handy:SettingsCard x:Name="CardDryInkPresenter"
                             Header="{x:Static props:CanvasStrings.Canvas_DryInkPresenter}"
@@ -432,16 +450,17 @@
                     </handy:SettingsCard>
 
                     <TextBlock Style="{StaticResource SettingsSectionHeaderStyle}"
-                               Text="实时墨迹（WPF / RawInput）" />
+                               Text="{x:Static props:CanvasStrings.Canvas_RealtimeSmoothingSection}" />
 
                     <!-- 实时墨迹平滑：滑动平均 + 弹簧阻尼 + 固定率重采样（TouchSuite.Ink 同款） -->
                     <handy:SettingsCard x:Name="CardRawInputSmoothing"
-                            Header="启用平滑（WPF/RawInput）"
-                            Description="仅用于 WPF/RawInput 实时墨迹：滑动平均 + 弹簧阻尼 + 固定率重采样。WinRT InkPresenter 使用系统内部平滑，不受此设置影响。">
+                            Header="{x:Static props:CanvasStrings.Canvas_RealtimeSmoothing}"
+                            Description="{x:Static props:CanvasStrings.Canvas_RealtimeSmoothingHint}">
                         <handy:SettingsCard.HeaderIcon>
                             <handy:Icon Glyph="{x:Static handy:SettingsIcons.InkingTool}" />
                         </handy:SettingsCard.HeaderIcon>
-                        <handy:Switch helpers:SettingsBinder.PropertyPath="RealtimeInk.SmoothingEnabled" />
+                        <handy:Switch helpers:SettingsBinder.PropertyPath="RealtimeInk.SmoothingEnabled"
+                                      helpers:SettingsBinder.SettingsChanged="OnRealtimeSmoothingChanged" />
                     </handy:SettingsCard>
 
                     <!-- 曲率感知前向预测：只画在独立预测层，不写入提交点 -->

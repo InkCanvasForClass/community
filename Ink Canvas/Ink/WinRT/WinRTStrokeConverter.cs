@@ -118,7 +118,7 @@ namespace Ink_Canvas.Ink.WinRT
                 Height = Math.Max(0.1, style.HeightDip),
                 IsHighlighter = style.IsHighlighter,
                 IgnorePressure = ignorePressure,
-                FitToCurve = false,
+                FitToCurve = style.FitToCurve,
                 StylusTip = style.TipRectangle ? StylusTip.Rectangle : StylusTip.Ellipse
             };
 
@@ -202,7 +202,8 @@ namespace Ink_Canvas.Ink.WinRT
             bool tipRectangle,
             bool useVelocityBrushTip,
             bool isLaser,
-            int penPressureWidthMode = 0)
+            int penPressureWidthMode = 0,
+            bool fitToCurve = false)
         {
             Color = color;
             WidthDip = widthDip;
@@ -213,6 +214,7 @@ namespace Ink_Canvas.Ink.WinRT
             UseVelocityBrushTip = useVelocityBrushTip;
             IsLaser = isLaser;
             PenPressureWidthMode = penPressureWidthMode;
+            FitToCurve = fitToCurve;
         }
 
         public Color Color { get; }
@@ -224,5 +226,6 @@ namespace Ink_Canvas.Ink.WinRT
         public bool UseVelocityBrushTip { get; }
         public bool IsLaser { get; }
         public int PenPressureWidthMode { get; }
+        public bool FitToCurve { get; }
     }
 }

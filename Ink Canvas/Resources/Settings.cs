@@ -640,6 +640,12 @@ namespace Ink_Canvas
         [JsonProperty("wetInkBackend")]
         public WetInkBackend? WetInkBackend { get; set; }
 
+        /// <summary>
+        /// WinRT 湿墨后端下激光笔的湿墨呈现方式；默认保持现有 WPF 自绘霓虹路径。
+        /// </summary>
+        [JsonProperty("winRtLaserWetBackend")]
+        public WinRtLaserWetBackend WinRtLaserWetBackend { get; set; } = WinRtLaserWetBackend.SelfDrawn;
+
         [JsonProperty("inkWidth")]
         public double InkWidth { get; set; } = 2.5;
 

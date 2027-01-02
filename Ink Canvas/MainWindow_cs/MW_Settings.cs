@@ -708,6 +708,7 @@ namespace Ink_Canvas
                 || penType == 2
                 || Settings.Canvas.DisablePressure
                 || (Settings.Canvas.PointerBrushTipMode == 1 && Settings.Canvas.PenPressureWidthMode == 2);
+            SyncNativeCurveSmoothing();
         }
 
 

@@ -243,6 +243,7 @@ namespace Ink_Canvas
         internal bool ShouldUseManualLaserStrokeCollection()
         {
             return penType == 2
+                   && !(IsWinRtInkEffective && ShouldRunWinRTInkForCurrentTool())
                    && Settings?.Canvas?.EnableInkFade == true
                    && drawingShapeMode == 0
                    && !isPalmEraserActive
@@ -631,6 +632,14 @@ namespace Ink_Canvas
             // 光标模式下绝不能把 EditingMode.None "恢复"成 Ink。
             if (string.Equals(_currentToolMode, "cursor", StringComparison.OrdinalIgnoreCase))
                 return;
+
+            // WinRT 原生湿墨由覆盖层接收 WM_POINTER，WPF InkCanvas 必须保持 None，
+            // 避免同一笔同时进入系统 InkPresenter 与 WPF DynamicRenderer。
+            if (IsWinRtInkEffective && ShouldRunWinRTInkForCurrentTool())
+            {
+                inkCanvas.EditingMode = InkCanvasEditingMode.None;
+                return;
+            }
 
             // 手动 StrokeVisual 采集（实时笔锋 / 实时激光笔 / 多指书写）要求 InkCanvas 自身不收集笔画；
             // 其余情况保持 Ink，由 InkCanvas 内建采集，两者不可同时生效。

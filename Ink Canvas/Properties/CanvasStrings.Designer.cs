@@ -348,6 +348,10 @@ namespace Ink_Canvas.Properties
 
         public static string Canvas_WetInkBackend => ResourceManager.GetString(nameof(Canvas_WetInkBackend), _resourceCulture);
 
+        public static string Canvas_WetInkEngine => ResourceManager.GetString(nameof(Canvas_WetInkEngine), _resourceCulture);
+
+        public static string Canvas_WetInkEngineHint => ResourceManager.GetString(nameof(Canvas_WetInkEngineHint), _resourceCulture);
+
         public static string Canvas_WetInkBackendHint => ResourceManager.GetString(nameof(Canvas_WetInkBackendHint), _resourceCulture);
 
         public static string Canvas_WetInkBackend_WpfNative => ResourceManager.GetString(nameof(Canvas_WetInkBackend_WpfNative), _resourceCulture);
@@ -355,6 +359,20 @@ namespace Ink_Canvas.Properties
         public static string Canvas_WetInkBackend_WpfCustom => ResourceManager.GetString(nameof(Canvas_WetInkBackend_WpfCustom), _resourceCulture);
 
         public static string Canvas_WetInkBackend_WinRt => ResourceManager.GetString(nameof(Canvas_WetInkBackend_WinRt), _resourceCulture);
+
+        public static string Canvas_WinRtLaserWetBackend => ResourceManager.GetString(nameof(Canvas_WinRtLaserWetBackend), _resourceCulture);
+
+        public static string Canvas_WinRtLaserWetBackendHint => ResourceManager.GetString(nameof(Canvas_WinRtLaserWetBackendHint), _resourceCulture);
+
+        public static string Canvas_WinRtLaserWetBackend_SelfDrawn => ResourceManager.GetString(nameof(Canvas_WinRtLaserWetBackend_SelfDrawn), _resourceCulture);
+
+        public static string Canvas_WinRtLaserWetBackend_Native => ResourceManager.GetString(nameof(Canvas_WinRtLaserWetBackend_Native), _resourceCulture);
+
+        public static string Canvas_RealtimeSmoothing => ResourceManager.GetString(nameof(Canvas_RealtimeSmoothing), _resourceCulture);
+
+        public static string Canvas_RealtimeSmoothingHint => ResourceManager.GetString(nameof(Canvas_RealtimeSmoothingHint), _resourceCulture);
+
+        public static string Canvas_RealtimeSmoothingSection => ResourceManager.GetString(nameof(Canvas_RealtimeSmoothingSection), _resourceCulture);
 
         public static string Canvas_DryInkPresenter => ResourceManager.GetString(nameof(Canvas_DryInkPresenter), _resourceCulture);
 

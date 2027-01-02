@@ -123,7 +123,7 @@ namespace Ink_Canvas.Ink.WinRT
                 PenTip = style.TipRectangle ? PenTipShape.Rectangle : PenTipShape.Circle,
                 DrawAsHighlighter = false,
                 IgnorePressure = ignorePressureOverride ?? defaultIgnorePressure,
-                FitToCurve = false
+                FitToCurve = style.FitToCurve
             };
             return attributes;
         }

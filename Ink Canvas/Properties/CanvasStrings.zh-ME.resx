@@ -486,6 +486,12 @@
   <data name="Canvas_WetInkBackend" xml:space="preserve">
     <value>濕墨後端</value>
   </data>
+  <data name="Canvas_WetInkEngine" xml:space="preserve">
+    <value>濕墨跡引擎</value>
+  </data>
+  <data name="Canvas_WetInkEngineHint" xml:space="preserve">
+    <value>選擇抬筆前繪製濕墨的引擎。展開後可設定各後端的獨立選項。</value>
+  </data>
   <data name="Canvas_WetInkBackendHint" xml:space="preserve">
     <value>選擇提交前由誰繪製濕墨。輸入來源與乾墨呈現分開設定；RawInput 自動搭配 WPF 自繪濕墨，WinRT 僅使用系統 Pointer 與 DComp。</value>
   </data>
@@ -497,6 +503,27 @@
   </data>
   <data name="Canvas_WetInkBackend_WinRt" xml:space="preserve">
     <value>WinRT InkPresenter（WM_POINTER / DComp）</value>
+  </data>
+  <data name="Canvas_WinRtLaserWetBackend" xml:space="preserve">
+    <value>WinRT 下雷射筆</value>
+  </data>
+  <data name="Canvas_WinRtLaserWetBackendHint" xml:space="preserve">
+    <value>在 WinRT 濕墨後端下選擇雷射筆的呈現方式。原生由 WinRT InkPresenter 繪製；自繪使用應用三層霓虹與即時彈簧平滑。</value>
+  </data>
+  <data name="Canvas_WinRtLaserWetBackend_SelfDrawn" xml:space="preserve">
+    <value>自繪（WPF 即時霓虹）</value>
+  </data>
+  <data name="Canvas_WinRtLaserWetBackend_Native" xml:space="preserve">
+    <value>原生（WinRT InkPresenter）</value>
+  </data>
+  <data name="Canvas_RealtimeSmoothing" xml:space="preserve">
+    <value>啟用平滑</value>
+  </data>
+  <data name="Canvas_RealtimeSmoothingHint" xml:space="preserve">
+    <value>WPF 自繪濕墨使用彈簧阻尼與固定率重採樣；WPF InkCanvas 與 WinRT 原生濕墨同步使用系統曲線擬合（FitToCurve），乾墨保持一致。關閉後依目前後端停用對應平滑。</value>
+  </data>
+  <data name="Canvas_RealtimeSmoothingSection" xml:space="preserve">
+    <value>墨跡平滑與即時增強</value>
   </data>
   <data name="Canvas_DryInkPresenter" xml:space="preserve">
     <value>乾墨呈現方式</value>
