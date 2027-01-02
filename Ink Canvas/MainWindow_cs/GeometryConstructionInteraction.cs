@@ -302,6 +302,25 @@ namespace Ink_Canvas
             return ApplyGeometryConstructionOverlayTransform(point => point + delta);
         }
 
+        private bool TryTransformSelectedGeometryConstruction(
+            Vector translation, double scale, double angleDegrees, Point pivot)
+        {
+            if (_geometryConstructionOverlayDescriptor == null ||
+                !double.IsFinite(scale) || scale <= 0 || !double.IsFinite(angleDegrees))
+                return false;
+
+            double radians = angleDegrees * Math.PI / 180.0;
+            double cos = Math.Cos(radians);
+            double sin = Math.Sin(radians);
+            return ApplyGeometryConstructionOverlayTransform(point =>
+            {
+                Vector offset = (point - pivot) * scale;
+                return pivot + new Vector(
+                    offset.X * cos - offset.Y * sin,
+                    offset.X * sin + offset.Y * cos) + translation;
+            });
+        }
+
         private bool TryRotateSelectedGeometryConstruction(double angleDegrees)
         {
             if (_geometryConstructionOverlayDescriptor == null) return false;
